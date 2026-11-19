@@ -34,6 +34,7 @@
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { portal } from "$lib/actions/portal";
   import { api } from "$lib/services/api";
+  import { mockApi } from "$lib/services/mock-api";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import { formatRupiah, formatPurchaseOrderNumber, calculateInvoiceLineNet } from "@apoteku/core";
@@ -53,6 +54,7 @@
     subtotal?: number;
     poItemId?: string;
     qtyOrdered?: number;
+    qtyRemaining?: number;
     estimatedHna?: number;
     discrepancyReason?: string;
     isRejected?: boolean;
@@ -342,6 +344,10 @@
           newInvoiceBranchId = branchRes.data[0].id;
           newSpForm.branchId = branchRes.data[0].id;
           newKsnForm.branchId = branchRes.data[0].id;
+        } else if (branchRes.data[0]?.id) {
+          if (newInvoiceBranchId === "ALL" || newInvoiceBranchId === "1") newInvoiceBranchId = branchRes.data[0].id;
+          if (newSpForm.branchId === "ALL" || newSpForm.branchId === "1") newSpForm.branchId = branchRes.data[0].id;
+          if (newKsnForm.branchId === "ALL" || newKsnForm.branchId === "1") newKsnForm.branchId = branchRes.data[0].id;
         }
       }
 
@@ -418,6 +424,10 @@
   let newInvoiceDate = $state("2025-10-28");
   let newInvoiceDueDate = $state("2025-11-18");
   let newInvoiceTaxIncluded = $state(true);
+
+  let fulfilledSpItemsCount = $state(0);
+  let showAllSpItems = $state(false);
+  let currentSelectedSpRawItems = $state<any[]>([]);
 
   let newInvoiceItems = $state<InvoiceItemRow[]>([
     {
@@ -642,13 +652,19 @@
 
   let branchConsignments = $derived(
     consignments.filter(
-      (c) => selectedBranchId === "ALL" || (c.branchId || "1") === selectedBranchId
+      (c) =>
+        selectedBranchId === "ALL" ||
+        c.branchId === selectedBranchId ||
+        (selectedBranchId === "1" && branches[0]?.id && c.branchId === branches[0].id)
     )
   );
 
   let branchSettlements = $derived(
     consignmentSettlements.filter(
-      (s) => selectedBranchId === "ALL" || (s.branchId || "1") === selectedBranchId
+      (s) =>
+        selectedBranchId === "ALL" ||
+        s.branchId === selectedBranchId ||
+        (selectedBranchId === "1" && branches[0]?.id && s.branchId === branches[0].id)
     )
   );
 
@@ -1109,7 +1125,7 @@
             poItemId: item.poItemId,
             productId: item.productId,
             productName: item.productName,
-            batchNo: item.batchNo,
+            batchNo: (item.batchNo || "").trim().toUpperCase() || `BCH-${Date.now().toString().slice(-4)}`,
             expiredDate: item.expiredDate,
             unitName: item.unit,
             conversionFactor: factor,
@@ -1183,24 +1199,23 @@
     }
   }
 
-  async function selectSpForInvoice(sp: PurchaseOrderRecord) {
-    newInvoiceBranchId = sp.branchId || selectedBranchId;
-    newInvoicePoNumber = sp.orderNumber;
-    newInvoiceSupplier = sp.supplierName;
-    updateDueDateFromSupplier(sp.supplierName, newInvoiceDate);
-
-    let itemsToLoad = sp.items || [];
-    if (itemsToLoad.length === 0) {
-      try {
-        const detailRes = await api.erp.getPurchaseOrderById(sp.id);
-        if (detailRes?.success && Array.isArray(detailRes.data?.items)) {
-          itemsToLoad = detailRes.data.items;
-        }
-      } catch (_) {}
-    }
-
+  function loadSpItemsIntoInvoice(itemsToLoad: any[], includeFulfilled = false) {
     if (itemsToLoad.length > 0) {
-      newInvoiceItems = itemsToLoad.map((it, idx) => {
+      const pendingItems = itemsToLoad.filter((it) => {
+        const ordered = it.qtyOrdered ?? it.qty;
+        const remaining = it.qtyRemaining !== undefined ? it.qtyRemaining : ordered;
+        return remaining > 0;
+      });
+
+      fulfilledSpItemsCount = itemsToLoad.length - pendingItems.length;
+
+      // Jika includeFulfilled false dan ada pendingItems, muat item yang masih membutuhkan penerimaan.
+      // Jika includeFulfilled true atau seluruh item memang sisa 0, muat semua itemsToLoad.
+      const targetItems = (!includeFulfilled && pendingItems.length > 0)
+        ? pendingItems
+        : itemsToLoad;
+
+      newInvoiceItems = targetItems.map((it, idx) => {
         const ordered = it.qtyOrdered ?? it.qty;
         const remaining = it.qtyRemaining !== undefined ? it.qtyRemaining : ordered;
         const estHna = Number(it.estimatedHna || 0);
@@ -1216,17 +1231,19 @@
           conversionFactor: meta.factor,
           baseUnit: meta.baseUnit,
           qtyOrdered: ordered,
+          qtyRemaining: remaining,
           qty: remaining > 0 ? remaining : 0,
           estimatedHna: estHna,
           hna: estHna,
           disc1: 0,
           disc2: 0,
-          isRejected: remaining <= 0,
-          discrepancyReason: remaining <= 0 ? "Sudah terpenuhi sebelumnya" : "",
+          isRejected: false, // JANGAN PERNAH OTOMATIS MENOLAK BARANG!
+          discrepancyReason: "",
           showDiscrepancyMenu: false
         };
       });
     } else {
+      fulfilledSpItemsCount = 0;
       const p = products[0];
       const meta = resolveInvoiceUnitMeta(p?.id || "");
       newInvoiceItems = [
@@ -1250,8 +1267,32 @@
     }
   }
 
+  async function selectSpForInvoice(sp: PurchaseOrderRecord) {
+    newInvoiceBranchId = sp.branchId || selectedBranchId;
+    newInvoicePoNumber = sp.orderNumber;
+    newInvoiceSupplier = sp.supplierName;
+    updateDueDateFromSupplier(sp.supplierName, newInvoiceDate);
+
+    let itemsToLoad = sp.items || [];
+    if (itemsToLoad.length === 0) {
+      try {
+        const detailRes = await api.erp.getPurchaseOrderById(sp.id);
+        if (detailRes?.success && Array.isArray(detailRes.data?.items)) {
+          itemsToLoad = detailRes.data.items;
+        }
+      } catch (_) {}
+    }
+
+    currentSelectedSpRawItems = itemsToLoad;
+    showAllSpItems = false;
+    loadSpItemsIntoInvoice(itemsToLoad, false);
+  }
+
   function resetInvoiceToDirectPurchase() {
     newInvoicePoNumber = "NONE";
+    fulfilledSpItemsCount = 0;
+    showAllSpItems = false;
+    currentSelectedSpRawItems = [];
     const p = products[0];
     newInvoiceItems = [
       {
@@ -1653,7 +1694,7 @@
     const dateTag = new Date().toISOString().slice(2, 10).replace(/-/g, "");
     newKsnForm.branchId =
       prefillSp?.branchId ||
-      (selectedBranchId !== "ALL" ? selectedBranchId : branches[0]?.id || "1");
+      (selectedBranchId !== "ALL" && selectedBranchId !== "1" ? selectedBranchId : branches[0]?.id || "1");
     newKsnForm.receiptNumber = `KSN-HF-${dateTag.slice(0, 4)}-${Math.floor(1000 + Math.random() * 9000)}`;
     newKsnForm.date = new Date().toISOString().slice(0, 10);
     newKsnForm.notes = "";
@@ -1783,7 +1824,11 @@
         operator: authStore.user?.fullName || "Staf Keuangan"
       });
       if (res?.success) {
-        await reloadConsignments();
+        mockApi.invalidateCache();
+        await Promise.all([
+          reloadConsignments(),
+          mockApi.ensureDataLoaded(selectedKsnForSettle?.branchId, true)
+        ]);
         alertStore.success(
           "Setor & Rekonsiliasi Berhasil",
           res.message || "Bagi hasil konsinyasi berhasil disetor dan tercatat di Keuangan."
@@ -1841,7 +1886,15 @@
 
       const res = await api.erp.createConsignment(payload);
       if (res?.success) {
-        await Promise.all([reloadConsignments(), reloadPurchaseOrders()]);
+        mockApi.invalidateCache();
+        await Promise.all([
+          reloadConsignments(),
+          reloadPurchaseOrders(),
+          api.erp.getProducts().then((pRes) => {
+            if (pRes?.success && Array.isArray(pRes.data)) products = pRes.data;
+          }),
+          mockApi.ensureDataLoaded(newKsnForm.branchId, true)
+        ]);
         isAddKsnModalOpen = false;
         alertStore.success(
           "Titipan Konsinyasi Diterima",
@@ -1870,7 +1923,15 @@
     try {
       const res = await api.erp.deleteConsignment(ksn.receiptId || ksn.id);
       if (res?.success) {
-        await Promise.all([reloadConsignments(), reloadPurchaseOrders()]);
+        mockApi.invalidateCache();
+        await Promise.all([
+          reloadConsignments(),
+          reloadPurchaseOrders(),
+          api.erp.getProducts().then((pRes) => {
+            if (pRes?.success && Array.isArray(pRes.data)) products = pRes.data;
+          }),
+          mockApi.ensureDataLoaded(ksn.branchId, true)
+        ]);
         alertStore.toast(res.message || "Titipan konsinyasi berhasil dibatalkan.", "success");
       } else {
         alertStore.danger("Gagal Membatalkan", res?.error || "Tidak dapat menghapus titipan.");
@@ -2131,10 +2192,6 @@
             <td class="py-3.5 px-4">
               <div class="font-bold text-slate-800">{inv.supplierName}</div>
               <div class="text-[11px] text-slate-400">{inv.branchName} • {inv.itemsCount} Item</div>
-              <div class="text-[11px] text-slate-600 font-medium flex items-center gap-1 mt-0.5">
-                <User class="w-3 h-3 text-slate-400 flex-shrink-0" />
-                <span>Penerima: {inv.receivedByName || "Petugas Gudang"}</span>
-              </div>
             </td>
             <td class="py-3.5 px-4 font-mono text-slate-600">{inv.invoiceDate}</td>
             <td class="py-3.5 px-4 font-mono">
@@ -2165,7 +2222,7 @@
               {formatRupiah(remainingDebt)}
             </td>
             <td class="py-3.5 px-4 text-center">
-              <div class="flex items-center justify-center gap-1.5">
+              <div class="flex items-start justify-start gap-1.5">
                 {#if remainingDebt > 0}
                   {#if canPayDebt}
                     <button
@@ -2296,7 +2353,7 @@
               </span>
             </td>
             <td class="py-3.5 px-4 text-center">
-              <div class="flex items-center justify-center gap-1.5">
+              <div class="flex items-end justify-end gap-1.5">
                 {#if sp.status !== "RECEIVED" && canReceiveInvoice}
                   {#if sp.orderType === "KONSINYASI"}
                     <button
@@ -2443,7 +2500,7 @@
           {@const canSettle = (ksn.unsettledSoldQty ?? 0) > 0 || ksn.remainingQty > 0}
           {@const canDelete = ksn.soldQty === 0 && (ksn.settledQty ?? 0) === 0 && (ksn.returnedQty ?? 0) === 0}
           <tr class="hover:bg-blue-50/40 transition-colors">
-            <td class="py-3.5 px-4 font-mono font-bold text-slate-900">
+            <td class="py-3.5 px-4 font-mono font-bold text-slate-900 min-w-[160px]">
               {ksn.receiptNumber}
               <div class="text-[10px] text-slate-400 font-normal">{ksn.date} • Batch: {ksn.batchNo || "-"}</div>
               {#if ksn.poNumber}
@@ -2454,7 +2511,7 @@
               {ksn.supplierName}
               <div class="text-[10px] text-slate-400 font-normal">{ksn.branchName || "Pusat"}</div>
             </td>
-            <td class="py-3.5 px-4 font-semibold text-slate-900">
+            <td class="py-3.5 px-4 font-semibold text-slate-900 min-w-[140px]">
               {ksn.productName}
               <div class="text-[10px] text-slate-400 font-normal">
                 ED: {ksn.expiredDate || "-"} • Satuan Dasar: {ksn.baseUnit || "PCS"}
@@ -2472,6 +2529,7 @@
             </td>
             <td class="py-3.5 px-4 text-center font-mono">
               <span class="font-bold text-amber-600">{ksn.remainingQty}</span>
+              <div class="text-[10px] text-slate-400 font-normal">{ksn.baseUnit || "PCS"}</div>
               {#if (ksn.returnedQty ?? 0) > 0}
                 <div class="text-[10px] text-slate-400">Retur: {ksn.returnedQty}</div>
               {/if}
@@ -2495,7 +2553,7 @@
                 <Badge type="INFO" label="DITITIP" />
               {/if}
             </td>
-            <td class="py-3.5 px-4 text-center">
+            <td class="py-3.5 px-4 text-center max-w-[100px]">
               <div class="flex items-center justify-center gap-1.5">
                 {#if canSettle && ksn.status !== "SETTLED"}
                   <button
@@ -2686,15 +2744,28 @@
           {/if}
 
           {#if newInvoicePoNumber !== "NONE"}
-            <div class="flex items-center justify-between pt-1 border-t border-blue-200/50 text-[11px]">
-              <div class="flex items-center gap-1.5 text-emerald-700 font-bold">
-                <CheckCircle2 class="w-4 h-4 text-emerald-600" />
-                <span>Memuat {newInvoiceItems.length} item obat dari {newInvoicePoNumber}</span>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between pt-1 border-t border-blue-200/50 text-[11px] gap-2">
+              <div class="flex items-center gap-1.5 text-emerald-700 font-bold flex-wrap">
+                <CheckCircle2 class="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                <span>Memuat {newInvoiceItems.length} item {fulfilledSpItemsCount > 0 && !showAllSpItems ? 'sisa pesanan' : 'obat'} dari {newInvoicePoNumber}</span>
+                {#if fulfilledSpItemsCount > 0}
+                  <span class="text-slate-500 font-normal">({fulfilledSpItemsCount} item sudah selesai diterima di faktur sebelumnya)</span>
+                  <button
+                    type="button"
+                    onclick={() => {
+                      showAllSpItems = !showAllSpItems;
+                      loadSpItemsIntoInvoice(currentSelectedSpRawItems, showAllSpItems);
+                    }}
+                    class="text-brand-blue hover:text-brand-blue-800 hover:underline font-bold text-[10px] ml-1"
+                  >
+                    {showAllSpItems ? 'Sembunyikan yang sudah selesai' : `Tampilkan semua (${currentSelectedSpRawItems.length} item)`}
+                  </button>
+                {/if}
               </div>
               <button
                 type="button"
                 onclick={resetInvoiceToDirectPurchase}
-                class="text-brand-red-600 hover:text-brand-red-700 hover:underline font-bold"
+                class="text-brand-red-600 hover:text-brand-red-700 hover:underline font-bold text-left sm:text-right shrink-0"
               >
                 Batalkan Pilihan SP (Input Faktur Bebas)
               </button>
@@ -2813,14 +2884,14 @@
           <div class="p-3 rounded-xl bg-amber-50/80 border border-amber-200/90 text-[11px] text-amber-900 flex items-start gap-2.5">
             <Info class="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
             <div>
-              <span class="font-bold">Mode Input Faktur Bebas (Non-SP):</span> Digunakan untuk <strong>Pembelian Darurat (CITO)</strong> langsung antar-apotek rekanan secara tunai/bon, <strong>Pengadaan Alkes / Perlengkapan Umum</strong> non-obat keras yang tidak mensyaratkan SP BPOM, atau input faktur manual/arsip lama.
+              <span class="font-bold">Mode Non-SP:</span> Digunakan untuk <strong>Pembelian Darurat (CITO)</strong> langsung secara tunai/bon, Pengadaan yang tidak mensyaratkan SP BPOM, atau input faktur manual/arsip lama.
             </div>
           </div>
         {:else}
           <div class="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200/90 text-[11px] text-emerald-900 flex items-start gap-2.5">
             <CheckCircle2 class="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
             <div class="flex-1">
-              <span class="font-bold">Mode Penerimaan Berdasarkan SP ({newInvoicePoNumber}):</span> Memverifikasi fisik obat terhadap SP resmi. Jika ada barang rusak, kadaluarsa dekat, atau kosong di PBF, gunakan tombol <span class="font-bold text-brand-red-600 bg-red-100 px-1 py-0.5 rounded">"Tolak / Beda"</span> agar barang tersebut tidak tercatat hutang dan status pemenuhan SP terekonsiliasi otomatis.
+              <span class="font-bold">Berdasarkan SP:</span> Memverifikasi fisik obat. Jika ada barang rusak, kadaluarsa dekat, atau kosong di PBF, gunakan tombol <span class="font-bold text-brand-red-600 px-1 py-0.5 rounded"><BanIcon class="w-3.5 h-3.5 inline" /></span> agar tidak tercatat hutang dan terekonsiliasi.
             </div>
           </div>
         {/if}
@@ -2844,8 +2915,8 @@
               <thead class="bg-slate-100 text-slate-600 font-bold border-b border-slate-200 text-[11px]">
                 <tr>
                   <th class="py-2.5 px-3">Nama Obat</th>
-                  <th class="py-2.5 px-3 w-28">Kadaluarsa (ED)</th>
-                  <th class="py-2.5 px-3 w-28 text-center">Diterima</th>
+                  <th class="py-2.5 px-3 w-40">No. Batch & ED</th>
+                  <th class="py-2.5 px-3 w-28 text-center">Qty Diterima</th>
                   <th class="py-2.5 px-3 w-28 text-right">HNA Beli</th>
                   <th class="py-2.5 px-3 w-14 text-center">Disc%</th>
                   <th class="py-2.5 px-2 w-28 text-center">Subtotal</th>
@@ -2871,7 +2942,7 @@
                       }))
                     : [{ value: item.unit || "BOX", label: item.unit || "BOX" }]}
                   {@const activeFactor = Math.max(1, Number(item.conversionFactor || rowMeta.factor || 1))}
-                  <tr class="transition-colors {item.isRejected ? 'bg-red-50/50 text-slate-500' : 'hover:bg-slate-50/50'}">
+                  <tr class="transition-colors {item.isRejected ? 'bg-red-50/50 text-slate-500' : (item.qtyRemaining !== undefined && item.qtyRemaining <= 0 ? 'bg-slate-50/70 text-slate-600' : 'hover:bg-slate-50/50')}">
                     <td class="p-2">
                       {#if item.isRejected}
                         <div class="py-1">
@@ -2879,6 +2950,14 @@
                           <div class="inline-flex items-center gap-1 text-[10px] text-red-600 font-bold bg-red-100 px-1.5 py-0.5 rounded mt-0.5">
                             <Ban class="w-3 h-3" />
                             <span>Ditolak: {item.discrepancyReason || "Barang tidak diterima"}</span>
+                          </div>
+                        </div>
+                      {:else if item.qtyRemaining !== undefined && item.qtyRemaining <= 0}
+                        <div class="py-1">
+                          <div class="font-bold text-slate-800">{item.productName}</div>
+                          <div class="inline-flex items-center gap-1 text-[10px] text-emerald-700 font-bold bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 rounded mt-0.5">
+                            <CheckCircle2 class="w-3 h-3 text-emerald-600" />
+                            <span>Sudah Selesai Diterima ({item.qtyOrdered} {item.unit})</span>
                           </div>
                         </div>
                       {:else}
@@ -2911,14 +2990,23 @@
                         />
                       {/if}
                     </td>
-                    <td class="p-2">
-                      <input
-                        type="date"
-                        bind:value={item.expiredDate}
-                        class="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 font-mono text-xs disabled:opacity-40 disabled:bg-slate-100 {item.isRejected ? 'hidden' : ''}"
-                      />
-                      <div class="text-[9px] font-bold text-brand-blue-700 w-full text-center rounded-md bg-blue-50 border border-blue-100 mt-0.5 font-mono {item.isRejected ? 'hidden' : ''}">
-                        {item.batchNo}
+                    <td class="p-2 w-40">
+                      <div class={item.isRejected ? 'hidden' : 'space-y-1.5'}>
+                        <div class="relative">
+                          <input
+                            type="text"
+                            bind:value={item.batchNo}
+                            placeholder="No. Batch"
+                            title="Nomor Batch Fisik Kemasan Obat"
+                            class="w-full bg-slate-50 hover:bg-white focus:bg-white border border-slate-200 focus:border-brand-blue-500 rounded-lg px-2 py-1 font-mono font-bold text-xs uppercase placeholder:normal-case placeholder:font-normal placeholder:text-slate-400 tracking-wider transition-colors disabled:opacity-40 disabled:bg-slate-100"
+                          />
+                        </div>
+                        <input
+                          type="date"
+                          bind:value={item.expiredDate}
+                          title="Tanggal Kadaluarsa (ED)"
+                          class="w-full bg-slate-50 hover:bg-white focus:bg-white border border-slate-200 focus:border-brand-blue-500 rounded-lg px-2 py-1 font-mono text-xs transition-colors disabled:opacity-40 disabled:bg-slate-100"
+                        />
                       </div>
                     </td>
                     <td class="p-2 item-center">
@@ -2955,17 +3043,18 @@
                             {/each}
                           </select>
                           {#if newInvoicePoNumber !== "NONE" && item.qtyOrdered !== undefined}
-                            {#if  item.qty === item.qtyOrdered}
+                            {@const expectedTarget = item.qtyRemaining !== undefined ? item.qtyRemaining : item.qtyOrdered}
+                            {#if item.qty === expectedTarget}
                               <div class="text-[9px] font-bold text-center rounded-md bg-emerald-50 border border-emerald-100 text-emerald-600 mt-0.5">
-                                ✓ Pas {item.qtyOrdered} {item.unit}
+                                ✓ Pas {expectedTarget} {item.unit}
                               </div>
-                            {:else if item.qty < item.qtyOrdered}
+                            {:else if item.qty < expectedTarget}
                               <div class="text-[9px] font-bold text-amber-700 rounded-md bg-amber-50 border border-amber-100 text-center mt-0.5">
-                                ⚠ Kurang {item.qtyOrdered - item.qty}
+                                ⚠ Kurang {expectedTarget - item.qty}
                               </div>
                             {:else}
                               <div class="text-[9px] font-bold text-blue-700 text-center rounded-md bg-blue-50 border border-blue-100 mt-0.5">
-                                ⚠ Lebih {item.qty - item.qtyOrdered}
+                                ⚠ Lebih {item.qty - expectedTarget}
                               </div>
                             {/if}
                           {/if}
@@ -3005,7 +3094,7 @@
                             type="button"
                             onclick={() => {
                               item.isRejected = false;
-                              item.qty = item.qtyOrdered || 1;
+                              item.qty = item.qtyRemaining !== undefined && item.qtyRemaining > 0 ? item.qtyRemaining : (item.qtyOrdered || 1);
                               item.discrepancyReason = "";
                             }}
                             class="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[10px] border border-emerald-300 shadow-xs transition-colors"
@@ -4030,7 +4119,7 @@
     }}
     role="presentation"
   >
-    <div class="bg-white/95 backdrop-blur-xl rounded-2xl max-w-4xl w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto max-h-[92vh] flex flex-col text-xs">
+    <div class="bg-white/95 backdrop-blur-xl rounded-2xl max-w-5xl w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto max-h-[92vh] flex flex-col text-xs">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3 flex-shrink-0">
         <div class="font-bold text-slate-900 flex items-center gap-2 text-sm">
           <Truck class="w-5 h-5 text-purple-600" />
@@ -4202,7 +4291,7 @@
                         options={unitOpts}
                       />
                     </td>
-                    <td class="p-2">
+                    <td class="p-2 w-36">
                       <input
                         type="text"
                         bind:value={kItem.batchNo}
@@ -4216,7 +4305,7 @@
                         class="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 font-mono text-[11px]"
                       />
                     </td>
-                    <td class="p-2">
+                    <td class="p-2 w-24">
                       <input
                         type="number"
                         min="1"

@@ -119,24 +119,42 @@
   // Filter States
   let searchQuery = $state("");
   let selectedCategory = $state("ALL");
-  let selectedBranchId = $state(!authStore.user?.branchId || authStore.user.branchId === "ALL" ? "1" : authStore.user.branchId);
+  let selectedBranchId = $state(
+    authStore.user?.branchId && authStore.user.branchId !== "ALL"
+      ? authStore.user.branchId
+      : "1"
+  );
   let selectedProductIdForCard = $state<string>("");
 
   async function fetchProducts(force = true) {
     try {
+      if (selectedBranchId === "1" && branches.length > 0) {
+        selectedBranchId = branches[0].id;
+      }
       await mockApi.ensureDataLoaded(selectedBranchId, force);
       const [liveProds, liveBranches] = await Promise.all([
         mockApi.searchProducts({ branchId: selectedBranchId, forceReload: force }),
         mockApi.getBranches()
       ]);
+      if (liveBranches && liveBranches.length > 0) {
+        branches = liveBranches as any;
+        if (
+          selectedBranchId === "1" ||
+          selectedBranchId === "ALL" ||
+          !branches.some((b) => b.id === selectedBranchId)
+        ) {
+          if (authStore.user?.branchId && authStore.user.branchId !== "ALL" && branches.some((b) => b.id === authStore.user?.branchId)) {
+            selectedBranchId = authStore.user.branchId;
+          } else if (branches[0]?.id) {
+            selectedBranchId = branches[0].id;
+          }
+        }
+      }
       if (liveProds && liveProds.length > 0) {
         products = liveProds as any;
         if (!selectedProductIdForCard && products[0]) {
           selectedProductIdForCard = products[0].id;
         }
-      }
-      if (liveBranches && liveBranches.length > 0) {
-        branches = liveBranches as any;
       }
     } catch (_) {}
   }
@@ -189,11 +207,11 @@
   }
 
   onMount(async () => {
-    if (authStore.user?.branchId) {
+    if (authStore.user?.branchId && authStore.user.branchId !== "ALL") {
       selectedBranchId = authStore.user.branchId;
     }
+    await fetchProducts();
     await Promise.all([
-      fetchProducts(),
       loadOpnameHistory(),
       loadStockLedger()
     ]);

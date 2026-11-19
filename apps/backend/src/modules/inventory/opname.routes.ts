@@ -397,7 +397,12 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
 
         const conditions = [];
         if (targetBranch && targetBranch !== "ALL") {
-          conditions.push(eq(schema.stockLedger.branchId, targetBranch));
+          let resolvedBranch = targetBranch;
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetBranch)) {
+            const [b] = await db.select({ id: schema.branches.id }).from(schema.branches).limit(1);
+            if (b) resolvedBranch = b.id;
+          }
+          conditions.push(eq(schema.stockLedger.branchId, resolvedBranch));
         }
         if (targetProduct) {
           conditions.push(eq(schema.stockLedger.productId, targetProduct));

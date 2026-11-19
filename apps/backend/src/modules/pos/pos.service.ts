@@ -805,6 +805,19 @@ export class PosService {
     const serverTimestamp = new Date().toISOString();
 
     try {
+      const isUuid = (val?: string | null) =>
+        Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim()));
+
+      let targetBranchId = branchId;
+      if (!isUuid(targetBranchId)) {
+        const [b] = await db
+          .select({ id: schema.branches.id })
+          .from(schema.branches)
+          .where(eq(schema.branches.tenantId, tenantId))
+          .limit(1);
+        if (b) targetBranchId = b.id;
+      }
+
       const sinceDate = since ? new Date(since) : new Date(0);
 
       const updatedProducts = await db
@@ -822,7 +835,7 @@ export class PosService {
         .from(schema.branchStocks)
         .where(
           and(
-            eq(schema.branchStocks.branchId, branchId),
+            eq(schema.branchStocks.branchId, targetBranchId),
             gt(schema.branchStocks.updatedAt, sinceDate)
           )
         );
@@ -845,7 +858,7 @@ export class PosService {
         )
         .where(
           and(
-            eq(schema.branchBatchStocks.branchId, branchId),
+            eq(schema.branchBatchStocks.branchId, targetBranchId),
             gt(schema.branchBatchStocks.updatedAt, sinceDate)
           )
         );

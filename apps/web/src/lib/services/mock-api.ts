@@ -194,6 +194,11 @@ class MockApiService {
   private isSuppliersLoaded = false;
   private loadPromise: Promise<void> | null = null;
 
+  invalidateCache(): void {
+    this.isLoadedFromApi = false;
+    this.loadedBranchId = undefined;
+  }
+
   async ensureDataLoaded(branchId?: string, force = false): Promise<void> {
     while (this.loadPromise) {
       await this.loadPromise;
@@ -549,9 +554,10 @@ class MockApiService {
       );
     }
 
+    const shouldFilterBranch = Boolean(branchId && branchId !== "ALL");
     return result.map((p) => {
-      const branchBatches = branchId
-        ? p.batches.filter((b) => b.branchId === branchId)
+      const branchBatches = shouldFilterBranch
+        ? p.batches.filter((b) => b.branchId === branchId || (branchId === "1" && (b.branchId === this.loadedBranchId || !b.branchId)))
         : p.batches;
       return {
         ...p,
@@ -560,7 +566,7 @@ class MockApiService {
     });
   }
 
-  async getProductByBarcode(barcode: string, branchId = '1'): Promise<Product | null> {
+  async getProductByBarcode(barcode: string, branchId?: string): Promise<Product | null> {
     await this.ensureDataLoaded(branchId);
     const trimmed = barcode.trim();
     const product = this.products.find(
@@ -568,19 +574,25 @@ class MockApiService {
     );
     if (!product) return null;
 
-    const branchBatches = product.batches.filter((b) => b.branchId === branchId);
+    const shouldFilterBranch = Boolean(branchId && branchId !== "ALL");
+    const branchBatches = shouldFilterBranch
+      ? product.batches.filter((b) => b.branchId === branchId || (branchId === "1" && (b.branchId === this.loadedBranchId || !b.branchId)))
+      : product.batches;
     return {
       ...product,
       batches: branchBatches
     };
   }
 
-  async getProductById(id: string, branchId = '1'): Promise<Product | null> {
+  async getProductById(id: string, branchId?: string): Promise<Product | null> {
     await this.ensureDataLoaded(branchId);
     const product = this.products.find((p) => p.id === id);
     if (!product) return null;
 
-    const branchBatches = product.batches.filter((b) => b.branchId === branchId);
+    const shouldFilterBranch = Boolean(branchId && branchId !== "ALL");
+    const branchBatches = shouldFilterBranch
+      ? product.batches.filter((b) => b.branchId === branchId || (branchId === "1" && (b.branchId === this.loadedBranchId || !b.branchId)))
+      : product.batches;
     return {
       ...product,
       batches: branchBatches

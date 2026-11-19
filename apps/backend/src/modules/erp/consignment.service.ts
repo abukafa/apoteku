@@ -721,6 +721,7 @@ export class ConsignmentService {
           .from(schema.branchStocks)
           .where(
             and(
+              eq(schema.branchStocks.branchId, branchId),
               eq(schema.branchStocks.locationId, locationId),
               eq(schema.branchStocks.productId, product.id)
             )
@@ -1207,6 +1208,7 @@ export class ConsignmentService {
           .from(schema.branchStocks)
           .where(
             and(
+              eq(schema.branchStocks.branchId, receipt.branchId),
               eq(schema.branchStocks.locationId, receipt.locationId),
               eq(schema.branchStocks.productId, it.productId)
             )

@@ -13,6 +13,7 @@
     Store,
     Clock,
     FileText,
+    User,
     X
   } from "lucide-svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
@@ -1022,48 +1023,52 @@
     breadcrumbs={[{ label: "Retur" }]}
   >
     {#snippet actions()}
-      <!-- Shift Status Indicator (Live dari API) -->
-      {#if activeShift}
-        <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold" title="Status Shift Kasir Aktif">
-          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span>Shift #{activeShift.shiftNumber} Buka</span>
-        </div>
-      {:else if selectedBranchId !== "ALL"}
-        <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold" title="Kasir belum membuka shift">
-          <Clock class="w-3.5 h-3.5 text-amber-600" />
-          <span>Shift Kasir Tutup</span>
-        </div>
-      {/if}
+      <div class="grid grid-rows-2 sm:justify-items-end gap-2">
+        <div class="flex sm:justify-end gap-2">
+          <!-- Shift Status Indicator (Live dari API) -->
+          {#if activeShift}
+            <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold" title="Status Shift Kasir Aktif">
+              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span>Shift #{activeShift.shiftNumber} Buka</span>
+            </div>
+          {:else if selectedBranchId !== "ALL"}
+            <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold" title="Kasir belum membuka shift">
+              <Clock class="w-3.5 h-3.5 text-amber-600" />
+              <span>Shift Kasir Tutup</span>
+            </div>
+          {/if}
 
-      <!-- Branch selector (for Multi-branch User) or locked badge (for Single Branch Staff) -->
-      {#if authStore.canSelectBranch}
-        <div class="w-56">
-          <Select
-            value={selectedBranchId}
-            onchange={handleBranchChange}
-            options={[
-              { value: "ALL", label: "Semua Cabang Apotek" },
-              ...branches.map((b) => ({ value: b.id, label: b.name }))
-            ]}
-          />
+          {#if canProcessAnyReturn}
+            <button
+              type="button"
+              onclick={() => openAddReturModal(activeTab === "pembelian" ? "PEMBELIAN" : "PENJUALAN")}
+              class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm"
+            >
+              <Plus class="w-4 h-4" />
+              <span>Input Retur Baru</span>
+            </button>
+          {/if}
         </div>
-      {:else}
-        <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs" title="Cabang Penugasan">
-          <Store class="w-3.5 h-3.5 text-brand-blue" />
-          <span>{authStore.user?.branchName || branches.find((b) => b.id === selectedBranchId)?.name || tenantStore.current.name || "Apotek Hafidz Farma"}</span>
-        </div>
-      {/if}
 
-      {#if canProcessAnyReturn}
-        <button
-          type="button"
-          onclick={() => openAddReturModal(activeTab === "pembelian" ? "PEMBELIAN" : "PENJUALAN")}
-          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm"
-        >
-          <Plus class="w-4 h-4" />
-          <span>Input Retur Baru</span>
-        </button>
-      {/if}
+        <!-- Branch selector (for Multi-branch User) or locked badge (for Single Branch Staff) -->
+        {#if authStore.canSelectBranch}
+          <div class="w-56">
+            <Select
+              value={selectedBranchId}
+              onchange={handleBranchChange}
+              options={[
+                { value: "ALL", label: "Semua Cabang Apotek" },
+                ...branches.map((b) => ({ value: b.id, label: b.name }))
+              ]}
+            />
+          </div>
+        {:else}
+          <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs" title="Cabang Penugasan">
+            <Store class="w-3.5 h-3.5 text-brand-blue" />
+            <span>{authStore.user?.branchName || branches.find((b) => b.id === selectedBranchId)?.name || tenantStore.current.name || "Apotek Hafidz Farma"}</span>
+          </div>
+        {/if}
+      </div>
     {/snippet}
   </PageHeader>
 
@@ -1229,7 +1234,11 @@
               </td>
               <td class="py-3.5 px-4 text-slate-500 text-[11px] max-w-xs">
                 <div class="font-bold text-slate-800">{r.customerName}</div>
-                {r.reason}
+                <div>{r.reason}</div>
+                <div class="text-[10px] text-slate-600 font-medium flex items-center gap-1 mt-0.5">
+                  <User class="w-2.5 h-2.5 text-slate-400 flex-shrink-0" />
+                  <span>Kasir: {r.cashier || "Kasir"}</span>
+                </div>
               </td>
               <td class="py-3.5 px-4 text-right">
                 <div class="font-mono font-black text-brand-red-600">{formatRupiah(r.refundAmount)}</div>
@@ -1366,7 +1375,13 @@
                   <div class="text-[10px] text-emerald-700 font-bold">CN: {r.creditNoteNo}</div>
                 {/if}
               </td>
-              <td class="py-3.5 px-4 font-bold text-slate-800">{r.supplierName}</td>
+              <td class="py-3.5 px-4 font-bold text-slate-800">
+                <div>{r.supplierName}</div>
+                <div class="text-[10px] text-slate-600 font-medium flex items-center gap-1 mt-0.5">
+                  <User class="w-2.5 h-2.5 text-slate-400 flex-shrink-0" />
+                  <span>PIC: {r.pic || "Apoteker"}</span>
+                </div>
+              </td>
               <td class="py-3.5 px-4">
                 <div class="font-bold text-slate-800">{r.productName} ({r.qty} {r.unit})</div>
                 <div class="text-[10px] font-mono text-slate-500">Batch: {r.batchNo}</div>

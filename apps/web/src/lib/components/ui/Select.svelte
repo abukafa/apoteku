@@ -95,6 +95,14 @@
     menuStyle = styles.join("; ");
   }
 
+  function scrollHighlightedIntoView(index: number) {
+    if (typeof window === "undefined") return;
+    requestAnimationFrame(() => {
+      const el = menuEl?.querySelector(`[data-index="${index}"]`) as HTMLElement | null;
+      el?.scrollIntoView({ block: "nearest" });
+    });
+  }
+
   function toggleMenu() {
     if (disabled) return;
     isOpen = !isOpen;
@@ -102,6 +110,7 @@
       const idx = normalizedOptions.findIndex((o) => o.value === value);
       highlightedIndex = idx >= 0 ? idx : 0;
       updatePosition();
+      scrollHighlightedIntoView(highlightedIndex);
     }
   }
 
@@ -130,11 +139,13 @@
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
       highlightedIndex = (highlightedIndex + 1) % Math.max(1, normalizedOptions.length);
+      scrollHighlightedIntoView(highlightedIndex);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       highlightedIndex =
         (highlightedIndex - 1 + Math.max(1, normalizedOptions.length)) %
         Math.max(1, normalizedOptions.length);
+      scrollHighlightedIntoView(highlightedIndex);
     } else if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       if (normalizedOptions[highlightedIndex]) {
@@ -236,34 +247,39 @@
             <button
               type="button"
               role="option"
+              data-index={idx}
               aria-selected={isSelected}
               onclick={() => selectOption(opt)}
               onmouseenter={() => (highlightedIndex = idx)}
-              class="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs transition-colors cursor-pointer {isSelected
-                ? 'bg-blue-50/90 text-[#0c2e7a] font-bold'
-                : isHighlighted
-                  ? 'bg-slate-100/80 text-slate-900 font-semibold'
+              class="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs transition-all cursor-pointer {isHighlighted
+                ? 'bg-[#1d63d8] text-white font-bold shadow-xs scale-[0.995]'
+                : isSelected
+                  ? 'bg-blue-50 text-[#0c2e7a] font-bold border border-blue-200/90'
                   : 'text-slate-700 font-medium hover:bg-slate-50'}"
             >
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-2">
-                  <span class="truncate">{opt.label}</span>
+                  <span class="truncate {isHighlighted ? 'text-white font-bold' : isSelected ? 'text-[#0c2e7a] font-bold' : 'text-slate-800'}">
+                    {opt.label}
+                  </span>
                   {#if opt.badge}
-                    <span class="px-1.5 py-0.5 text-[9px] font-bold rounded flex-shrink-0 {opt.badgeClass || 'bg-blue-50 text-[#1d63d8] border border-blue-200'}">
+                    <span class="px-1.5 py-0.5 text-[9px] font-bold rounded flex-shrink-0 {isHighlighted
+                      ? 'bg-white/20 text-white border border-white/30'
+                      : opt.badgeClass || 'bg-blue-50 text-[#1d63d8] border border-blue-200'}">
                       {opt.badge}
                     </span>
                   {/if}
                 </div>
                 {#if opt.sublabel}
-                  <div class="text-[10px] text-slate-400 font-normal truncate mt-0.5">
+                  <div class="text-[10px] font-normal truncate mt-0.5 {isHighlighted ? 'text-blue-100' : isSelected ? 'text-blue-700/80' : 'text-slate-400'}">
                     {opt.sublabel}
                   </div>
                 {/if}
               </div>
 
               {#if isSelected}
-                <span class="w-5 h-5 rounded-full bg-[#1d63d8] text-white flex items-center justify-center flex-shrink-0">
-                  <Check class="w-3 h-3" />
+                <span class="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 {isHighlighted ? 'bg-white text-[#1d63d8]' : 'bg-[#1d63d8] text-white'}">
+                  <Check class="w-3 h-3 stroke-[2.5]" />
                 </span>
               {/if}
             </button>

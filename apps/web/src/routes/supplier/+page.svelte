@@ -594,7 +594,7 @@
   <!-- PAGE HEADER -->
   <PageHeader
     title="Supplier & Distributor PBF"
-    subtitle="Pedagang besar farmasi dan kontrol hutang dagang apotek"
+    subtitle="Pedagang besar farmasi dan hutang dagang"
     icon={Building2}
     breadcrumbs={[{ label: "Supplier / PBF" }]}
   >

@@ -1,6 +1,7 @@
 import { Elysia, t } from "elysia";
 import { db, schema } from "@apoteku/db";
 import { desc, count, sql, eq, and } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { generateOrderNumber, inferPurchaseOrderType, calculateDebtSettlement } from "@apoteku/core";
 import { consignmentService } from "./consignment.service.js";
 
@@ -1353,6 +1354,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         conditions.push(eq(schema.salesTransactions.branchId, targetBranch));
       }
 
+      const voidUsers = alias(schema.users, "void_users");
       const salesData = await db
         .select({
           id: schema.salesTransactions.id,
@@ -1381,7 +1383,8 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           status: schema.salesTransactions.status,
           voidReason: schema.salesTransactions.voidReason,
           voidedAt: schema.salesTransactions.voidedAt,
-          voidedBy: schema.salesTransactions.voidedBy
+          voidedBy: schema.salesTransactions.voidedBy,
+          voidedByName: voidUsers.fullName
         })
         .from(schema.salesTransactions)
         .leftJoin(
@@ -1399,6 +1402,10 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         .leftJoin(
           schema.cashierShifts,
           eq(schema.salesTransactions.cashierShiftId, schema.cashierShifts.id)
+        )
+        .leftJoin(
+          voidUsers,
+          eq(schema.salesTransactions.voidedBy, voidUsers.id)
         )
         .where(conditions.length > 0 ? and(...conditions) : undefined)
         .orderBy(desc(schema.salesTransactions.createdAt))
@@ -1476,6 +1483,8 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             status: s.status || "COMPLETED",
             voidReason: s.voidReason || null,
             voidedAt: s.voidedAt ? s.voidedAt.toISOString() : null,
+            voidedBy: s.voidedBy || null,
+            voidedByName: s.voidedByName || null,
             createdAt: s.createdAt.toLocaleString("id-ID", {
               dateStyle: "medium",
               timeStyle: "short"
@@ -1664,7 +1673,9 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           taxAmount: schema.purchaseInvoices.taxAmount,
           grandTotal: schema.purchaseInvoices.grandTotal,
           paidAmount: schema.purchaseInvoices.paidAmount,
-          isPaidOff: schema.purchaseInvoices.isPaidOff
+          isPaidOff: schema.purchaseInvoices.isPaidOff,
+          receivedBy: schema.purchaseInvoices.receivedBy,
+          receivedByName: schema.users.fullName
         })
         .from(schema.purchaseInvoices)
         .leftJoin(
@@ -1678,6 +1689,10 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         .leftJoin(
           schema.purchaseOrders,
           eq(schema.purchaseInvoices.purchaseOrderId, schema.purchaseOrders.id)
+        )
+        .leftJoin(
+          schema.users,
+          eq(schema.purchaseInvoices.receivedBy, schema.users.id)
         )
         .orderBy(desc(schema.purchaseInvoices.receiveDate), desc(schema.purchaseInvoices.createdAt))
         .limit(limit);
@@ -1721,6 +1736,8 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           totalAmount: Number(p.grandTotal),
           paidAmount: Number(p.paidAmount),
           isPaidOff: p.isPaidOff,
+          receivedBy: p.receivedBy,
+          receivedByName: p.receivedByName || "Petugas Gudang",
           itemsCount: itemsCountMap.get(p.id) || 1,
           taxPercent: 11,
           notes: "Faktur Pembelian PBF Terverifikasi"
@@ -1753,12 +1770,15 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           taxAmount: schema.purchaseInvoices.taxAmount,
           grandTotal: schema.purchaseInvoices.grandTotal,
           paidAmount: schema.purchaseInvoices.paidAmount,
-          isPaidOff: schema.purchaseInvoices.isPaidOff
+          isPaidOff: schema.purchaseInvoices.isPaidOff,
+          receivedBy: schema.purchaseInvoices.receivedBy,
+          receivedByName: schema.users.fullName
         })
         .from(schema.purchaseInvoices)
         .leftJoin(schema.suppliers, eq(schema.purchaseInvoices.supplierId, schema.suppliers.id))
         .leftJoin(schema.branches, eq(schema.purchaseInvoices.branchId, schema.branches.id))
         .leftJoin(schema.purchaseOrders, eq(schema.purchaseInvoices.purchaseOrderId, schema.purchaseOrders.id))
+        .leftJoin(schema.users, eq(schema.purchaseInvoices.receivedBy, schema.users.id))
         .where(eq(schema.purchaseInvoices.id, params.id))
         .limit(1);
 
@@ -1808,6 +1828,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           grandTotal: Number(invoice.grandTotal),
           totalAmount: Number(invoice.grandTotal),
           paidAmount: Number(invoice.paidAmount),
+          receivedByName: invoice.receivedByName || "Petugas Gudang",
           itemsCount: items.length,
           taxPercent: 11,
           notes: "Faktur Pembelian PBF Terverifikasi",
@@ -2085,7 +2106,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
   })
 
   // 5B. INPUT FAKTUR PEMBELIAN MASUK PBF (GOOD RECEIPT & AUTO-FILL STOK KELOMPOK C)
-  .post("/purchases", async ({ body }: { body: any }) => {
+  .post("/purchases", async ({ body, userId }: { body: any; userId?: string }) => {
     try {
       const isUuid = (val?: string) =>
         Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
@@ -2155,8 +2176,21 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
       }
 
       // 5. Resolve User (ReceivedBy)
-      const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
-      const receivedBy = u ? u.id : crypto.randomUUID();
+      let receivedByCandidate = isUuid(body.receivedBy)
+        ? body.receivedBy
+        : isUuid(userId)
+          ? userId
+          : undefined;
+
+      if (!receivedByCandidate && (userId === "usr-superadmin" || body.receivedBy === "usr-superadmin")) {
+        receivedByCandidate = "3432e172-c93c-4bbf-b920-83235c2cad79";
+      }
+
+      if (!receivedByCandidate) {
+        const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
+        receivedByCandidate = u ? u.id : crypto.randomUUID();
+      }
+      const receivedBy = receivedByCandidate;
 
       const invoiceId = crypto.randomUUID();
       const invoiceNumber = (body.invoiceNumber || `INV-${Date.now().toString().slice(-6)}`).trim().toUpperCase();
@@ -2565,11 +2599,14 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           supplierName: schema.suppliers.name,
           supplierId: schema.suppliers.id,
           branchName: schema.branches.name,
-          branchId: schema.branches.id
+          branchId: schema.branches.id,
+          createdBy: schema.purchaseOrders.createdBy,
+          createdByName: schema.users.fullName
         })
         .from(schema.purchaseOrders)
         .leftJoin(schema.suppliers, eq(schema.purchaseOrders.supplierId, schema.suppliers.id))
         .leftJoin(schema.branches, eq(schema.purchaseOrders.branchId, schema.branches.id))
+        .leftJoin(schema.users, eq(schema.purchaseOrders.createdBy, schema.users.id))
         .orderBy(desc(schema.purchaseOrders.orderDate))
         .limit(limit);
 
@@ -2639,6 +2676,8 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             status: o.status,
             pharmacistName: defaultPharmacist,
             sipa: defaultSipa,
+            createdBy: o.createdBy,
+            createdByName: o.createdByName || "Petugas Pengadaan",
             totalItems: items.length > 0 ? items.length : 1,
             estimatedAmount: Number(o.totalAmount || 0),
             items
@@ -2665,11 +2704,14 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           supplierAddress: schema.suppliers.address,
           supplierPhone: schema.suppliers.phone,
           branchName: schema.branches.name,
-          branchAddress: schema.branches.address
+          branchAddress: schema.branches.address,
+          createdBy: schema.purchaseOrders.createdBy,
+          createdByName: schema.users.fullName
         })
         .from(schema.purchaseOrders)
         .leftJoin(schema.suppliers, eq(schema.purchaseOrders.supplierId, schema.suppliers.id))
         .leftJoin(schema.branches, eq(schema.purchaseOrders.branchId, schema.branches.id))
+        .leftJoin(schema.users, eq(schema.purchaseOrders.createdBy, schema.users.id))
         .where(eq(schema.purchaseOrders.id, params.id))
         .limit(1);
 
@@ -2699,6 +2741,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         success: true,
         data: {
           ...order,
+          createdByName: order.createdByName || "Petugas Pengadaan",
           items: items.map((it) => {
             const ord = Number(it.qtyOrdered || 0);
             const rcv = Number(it.qtyReceived || 0);
@@ -2724,7 +2767,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
   })
 
   // 7. BUAT SURAT PESANAN (PO) BARU BESERTA DETAIL ITEMS
-  .post("/purchase-orders", async ({ body }: { body: any }) => {
+  .post("/purchase-orders", async ({ body, userId }: { body: any; userId?: string }) => {
     try {
       const isUuid = (val?: string) =>
         Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
@@ -2754,8 +2797,21 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         supplierId = anySup ? anySup.id : crypto.randomUUID();
       }
 
-      const [adminUser] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
-      const createdBy = adminUser ? adminUser.id : crypto.randomUUID();
+      let createdByCandidate = isUuid(body.createdBy)
+        ? body.createdBy
+        : isUuid(userId)
+          ? userId
+          : undefined;
+
+      if (!createdByCandidate && (userId === "usr-superadmin" || body.createdBy === "usr-superadmin")) {
+        createdByCandidate = "3432e172-c93c-4bbf-b920-83235c2cad79";
+      }
+
+      if (!createdByCandidate) {
+        const [adminUser] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
+        createdByCandidate = adminUser ? adminUser.id : crypto.randomUUID();
+      }
+      const createdBy = createdByCandidate;
       const poId = crypto.randomUUID();
 
       let poNumber = (

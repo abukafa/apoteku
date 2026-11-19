@@ -1408,13 +1408,13 @@
   <!-- PAGE HEADER -->
   <PageHeader
     title="Stok Obat & Inventori"
-    subtitle="Katalog obat, audit kartu stok, rekonsiliasi stok opname"
+    subtitle="Katalog obat, kartu stok, stok opname"
     icon={Package}
     breadcrumbs={[{ label: "Stok Obat" }]}
   >
     {#snippet actions()}
-      <div class="grid grid-rows-2 justify-items-end gap-2">
-        <div class="flex justify-end gap-2">
+      <div class="grid grid-rows-2 sm:justify-items-end gap-2">
+        <div class="flex sm:justify-end gap-2">
           {#if canManageStock}
             <button
               type="button"
@@ -1438,23 +1438,25 @@
         
         <!-- Branch selector (for Multi-branch User) or locked badge (for Single Branch Staff) -->
         {#if authStore.canSelectBranch}
-          <Select
-            bind:value={selectedBranchId}
-            icon={Store}
-            variant="soft"
-            size="sm"
-            align="right"
-            onchange={() => {
-              fetchProducts();
-              loadOpnameHistory();
-              loadStockLedger();
-            }}
-            options={branches.map((b) => ({
-              value: b.id,
-              label: `${b.name}`,
-              sublabel: b.address
-            }))}
-          />
+          <div class="w-56">
+            <Select
+              bind:value={selectedBranchId}
+              icon={Store}
+              variant="soft"
+              size="sm"
+              align="left"
+              onchange={() => {
+                fetchProducts();
+                loadOpnameHistory();
+                loadStockLedger();
+              }}
+              options={branches.map((b) => ({
+                value: b.id,
+                label: `${b.name}`,
+                sublabel: b.address
+              }))}
+            />
+          </div>  
         {:else}
           <div class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs" title="Cabang Penugasan">
             <Store class="w-3.5 h-3.5 text-brand-blue" />

@@ -78,11 +78,15 @@ class FinanceService {
     const paymentDateStr = payload.paymentDate || now.toISOString().slice(0, 10);
 
     // Pastikan paidBy & branchId valid dengan relasi foreign key
-    let paidBy = isUuid(payload.paidBy) ? (payload.paidBy as string) : undefined;
-    if (!paidBy) {
-      const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
-      paidBy = u ? u.id : crypto.randomUUID();
+    let paidByCandidate = isUuid(payload.paidBy) ? (payload.paidBy as string) : undefined;
+    if (!paidByCandidate && payload.paidBy === "usr-superadmin") {
+      paidByCandidate = "3432e172-c93c-4bbf-b920-83235c2cad79";
     }
+    if (!paidByCandidate) {
+      const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
+      paidByCandidate = u ? u.id : crypto.randomUUID();
+    }
+    const paidBy = paidByCandidate;
 
     let branchId = (isUuid(payload.branchId) ? payload.branchId : invoice.branchId) || undefined;
     if (!branchId) {
@@ -167,7 +171,9 @@ class FinanceService {
         createdAt: schema.debtPayments.createdAt,
         invoiceNumber: schema.purchaseInvoices.invoiceNumber,
         supplierName: schema.suppliers.name,
-        branchName: schema.branches.name
+        branchName: schema.branches.name,
+        paidBy: schema.debtPayments.paidBy,
+        paidByName: schema.users.fullName
       })
       .from(schema.debtPayments)
       .leftJoin(
@@ -176,6 +182,7 @@ class FinanceService {
       )
       .leftJoin(schema.suppliers, eq(schema.purchaseInvoices.supplierId, schema.suppliers.id))
       .leftJoin(schema.branches, eq(schema.debtPayments.branchId, schema.branches.id))
+      .leftJoin(schema.users, eq(schema.debtPayments.paidBy, schema.users.id))
       .where(whereClause)
       .orderBy(desc(schema.debtPayments.createdAt))
       .limit(limit);
@@ -191,7 +198,8 @@ class FinanceService {
       invoiceNumber: p.invoiceNumber || "-",
       supplierName: p.supplierName || "Distributor PBF",
       branchName: p.branchName || "Cabang",
-      paidByName: "Bagian Keuangan"
+      paidBy: p.paidBy,
+      paidByName: p.paidByName || "Bagian Keuangan"
     }));
   }
 

@@ -468,8 +468,21 @@ export class PosService {
           }
         }
 
-        const validCashierUserId = isValidUuid(trx.cashierUserId) ? trx.cashierUserId : null;
-        const cashierAuditUserId = validCashierUserId || "01931818-8000-7000-8000-000000000003";
+        let validCashierUserId = isValidUuid(trx.cashierUserId)
+          ? trx.cashierUserId
+          : isValidUuid(payload.cashierUserId)
+            ? payload.cashierUserId
+            : null;
+
+        if (!validCashierUserId && (trx.cashierUserId === "usr-superadmin" || payload.cashierUserId === "usr-superadmin")) {
+          validCashierUserId = "3432e172-c93c-4bbf-b920-83235c2cad79";
+        }
+
+        if (!validCashierUserId) {
+          const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
+          validCashierUserId = u ? u.id : "3432e172-c93c-4bbf-b920-83235c2cad79";
+        }
+        const cashierAuditUserId = validCashierUserId;
 
         // 1B. Validasi satuan jual POS: tolak jika item secara eksplisit ditandai isSellable = false
         for (const item of trx.items) {

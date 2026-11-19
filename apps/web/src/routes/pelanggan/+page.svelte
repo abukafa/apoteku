@@ -431,7 +431,7 @@
   <!-- PAGE HEADER -->
   <PageHeader
     title="Pelanggan & Pasien"
-    subtitle="Loyalitas member, data pasien, dan manajemen piutang"
+    subtitle="Data member, pasien, dan piutang"
     icon={Users}
     breadcrumbs={[{ label: "Pelanggan" }]}
   >

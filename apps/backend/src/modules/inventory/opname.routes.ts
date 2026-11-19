@@ -32,10 +32,13 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
           status: schema.stockAdjustments.status,
           branchId: schema.stockAdjustments.branchId,
           branchName: schema.branches.name,
-          createdAt: schema.stockAdjustments.createdAt
+          createdAt: schema.stockAdjustments.createdAt,
+          performedBy: schema.stockAdjustments.performedBy,
+          performedByName: schema.users.fullName
         })
         .from(schema.stockAdjustments)
         .leftJoin(schema.branches, eq(schema.stockAdjustments.branchId, schema.branches.id))
+        .leftJoin(schema.users, eq(schema.stockAdjustments.performedBy, schema.users.id))
         .where(whereClause)
         .orderBy(desc(schema.stockAdjustments.createdAt))
         .limit(limit);
@@ -98,6 +101,9 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
           branchName: a.branchName || "Cabang",
           reason: a.reason,
           status: a.status,
+          performedBy: a.performedBy,
+          performedByName: a.performedByName || "Petugas Apotek",
+          operator: a.performedByName || "Petugas Apotek",
           items: itemsByAdjId.get(a.id) || []
         }))
       };
@@ -161,11 +167,18 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
       }
 
       // 4. Resolve User
-      let performedBy = isUuid(userId) ? userId : undefined;
-      if (!performedBy) {
-        const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
-        performedBy = u ? u.id : crypto.randomUUID();
+      let performedByCandidate = isUuid(userId) ? userId : undefined;
+      if (!performedByCandidate && (userId === "usr-superadmin" || body.performedBy === "usr-superadmin")) {
+        performedByCandidate = "3432e172-c93c-4bbf-b920-83235c2cad79";
       }
+      if (!performedByCandidate && isUuid(body.performedBy)) {
+        performedByCandidate = body.performedBy;
+      }
+      if (!performedByCandidate) {
+        const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
+        performedByCandidate = u ? u.id : crypto.randomUUID();
+      }
+      const performedBy = performedByCandidate;
 
       const adjustmentId = crypto.randomUUID();
       const now = new Date();
@@ -408,12 +421,15 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             mutationType: schema.stockLedger.mutationType,
             quantityBase: schema.stockLedger.quantityBase,
             referenceId: schema.stockLedger.referenceId,
-            notes: schema.stockLedger.notes
+            notes: schema.stockLedger.notes,
+            createdBy: schema.stockLedger.createdBy,
+            operatorName: schema.users.fullName
           })
           .from(schema.stockLedger)
           .leftJoin(schema.products, eq(schema.stockLedger.productId, schema.products.id))
           .leftJoin(schema.branches, eq(schema.stockLedger.branchId, schema.branches.id))
           .leftJoin(schema.productBatches, eq(schema.stockLedger.batchId, schema.productBatches.id))
+          .leftJoin(schema.users, eq(schema.stockLedger.createdBy, schema.users.id))
           .where(whereClause)
           .orderBy(asc(schema.stockLedger.createdAt))
           .limit(limit);
@@ -478,7 +494,7 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             qtyChange: qty,
             unit: r.baseUnit || "PCS",
             notes,
-            operator: "Sistem / Petugas"
+            operator: r.operatorName || "Petugas Apotek"
           };
         });
 

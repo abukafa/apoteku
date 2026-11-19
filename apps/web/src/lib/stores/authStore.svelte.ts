@@ -40,7 +40,7 @@ const STORAGE_KEY_TOKEN = "apoteku_session_token";
 const STORAGE_KEY_LOCKED = "apoteku_pos_terminal_locked";
 
 const DEFAULT_SUPERADMIN: ActiveUser = {
-  id: "usr-superadmin",
+  id: "3432e172-c93c-4bbf-b920-83235c2cad79",
   username: "superadmin",
   fullName: "Darajat Rahmatulloh",
   email: "admin@hafidzfarma.com",

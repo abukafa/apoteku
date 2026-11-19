@@ -1001,54 +1001,58 @@
 <div class="space-y-6">
   <!-- PAGE HEADER -->
   <PageHeader
-    title="Pengiriman & Mutasi Antar Cabang"
-    subtitle="Surat jalan pengiriman (RKB), verifikasi terima fisik (RTB), dan audit selisih mutasi"
+    title="Pengiriman Antar Cabang"
+    subtitle="Surat jalan, verifikasi terima, dan audit selisih"
     icon={ArrowLeftRight}
     breadcrumbs={[{ label: "Pengiriman" }]}
   >
     {#snippet actions()}
-      <!-- Branch selector (for Superadmin/Owner) or locked badge (for Staff) -->
-      {#if isAdminRole}
-        <Select
-          bind:value={selectedBranchFilter}
-          icon={Store}
-          variant="soft"
-          size="sm"
-          align="right"
-          onchange={() => loadTransfers()}
-          options={[
-            { value: "ALL", label: "Semua Cabang (Konsolidasi)" },
-            ...branches.map((b) => ({
-              value: b.id,
-              label: b.name,
-              sublabel: b.address || b.code
-            }))
-          ]}
-        />
-      {:else}
-        <div
-          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs"
-          title="Cabang Penugasan"
-        >
-          <Store class="w-3.5 h-3.5 text-brand-blue" />
-          <span>
-            {authStore.user?.branchName ||
-              branches.find((b) => b.id === selectedBranchFilter)?.name ||
-              "Cabang Aktif"}
-          </span>
+      <div class="grid grid-rows-2 sm:justify-items-end gap-2">
+        <div class="flex sm:justify-end gap-2">
+          {#if canTransfer}
+            <button
+              type="button"
+              onclick={openAddTransferModal}
+              class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm"
+            >
+              <Plus class="w-4 h-4" />
+              <span>Kirim Barang Baru</span>
+            </button>
+          {/if}
         </div>
-      {/if}
-
-      {#if canTransfer}
-        <button
-          type="button"
-          onclick={openAddTransferModal}
-          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm"
-        >
-          <Plus class="w-4 h-4" />
-          <span>Kirim Barang Baru</span>
-        </button>
-      {/if}
+        
+        <!-- Branch selector (for Superadmin/Owner) or locked badge (for Staff) -->
+        {#if isAdminRole}
+          <Select
+            bind:value={selectedBranchFilter}
+            icon={Store}
+            variant="soft"
+            size="sm"
+            align="right"
+            onchange={() => loadTransfers()}
+            options={[
+              { value: "ALL", label: "Semua Cabang (Konsolidasi)" },
+              ...branches.map((b) => ({
+                value: b.id,
+                label: b.name,
+                sublabel: b.address || b.code
+              }))
+            ]}
+          />
+        {:else}
+          <div
+            class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs"
+            title="Cabang Penugasan"
+          >
+            <Store class="w-3.5 h-3.5 text-brand-blue" />
+            <span>
+              {authStore.user?.branchName ||
+                branches.find((b) => b.id === selectedBranchFilter)?.name ||
+                "Cabang Aktif"}
+            </span>
+          </div>
+        {/if}
+      </div>  
     {/snippet}
   </PageHeader>
 

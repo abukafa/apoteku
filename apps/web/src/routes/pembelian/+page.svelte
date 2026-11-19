@@ -18,7 +18,10 @@
     Store,
     X,
     Info,
-    Ban
+    Ban,
+    RefreshCw,
+    Sparkles,
+    User
   } from "lucide-svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import MetricCard from "$lib/components/ui/MetricCard.svelte";
@@ -72,6 +75,8 @@
     itemsCount: number;
     taxPercent: number;
     notes: string;
+    receivedBy?: string;
+    receivedByName?: string;
     items?: InvoiceItemRow[];
     payments?: {
       paymentNumber: string;
@@ -93,6 +98,8 @@
     estimatedHna: number;
     subtotal?: number;
     notes?: string;
+    selected?: boolean;
+    isFromPreviousOrder?: boolean;
   }
 
   interface PurchaseOrderRecord {
@@ -108,6 +115,8 @@
     sipa: string;
     totalItems: number;
     estimatedAmount: number;
+    createdBy?: string;
+    createdByName?: string;
     items?: SpItemRow[];
   }
 
@@ -433,6 +442,31 @@
     sipa: tenantStore.current.sipaNumber,
     items: [] as SpItemRow[]
   });
+
+  let lastOrderInfo = $state<{
+    found: boolean;
+    sourceType: "SP" | "INVOICE";
+    referenceNumber: string;
+    orderDate: string;
+    itemCount: number;
+    rawItems: SpItemRow[];
+  } | null>(null);
+  let isLoadingLastOrder = $state(false);
+
+  let selectedSpItems = $derived(
+    newSpForm.items.filter((it) => it.selected !== false)
+  );
+
+  let totalEstimatedSpAmount = $derived(
+    selectedSpItems.reduce(
+      (sum, it) => sum + Number(it.qty || 0) * Number(it.estimatedHna || 0),
+      0
+    )
+  );
+
+  let allSpItemsSelected = $derived(
+    newSpForm.items.length > 0 && newSpForm.items.every((it) => it.selected !== false)
+  );
 
   let draftSpProductName = $state("");
   let draftSpQty = $state(1);
@@ -1320,22 +1354,234 @@
     }
   }
 
+  function formatSpDate(dateStr?: string | null): string {
+    if (!dateStr) return "-";
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) return String(dateStr);
+    return d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  function toggleSelectAllSpItems(val: boolean) {
+    newSpForm.items.forEach((it) => (it.selected = val));
+  }
+
+  function reloadLastOrderItems() {
+    if (!lastOrderInfo?.rawItems) return;
+    newSpForm.items = lastOrderInfo.rawItems.map((it) => ({
+      ...it,
+      selected: true
+    }));
+    alertStore.toast("Daftar obat dikembalikan sesuai pesanan terakhir.", "info");
+  }
+
+  function clearSpItems() {
+    newSpForm.items = [];
+  }
+
+  function updateSpItemQty(idx: number, delta: number) {
+    if (!newSpForm.items[idx]) return;
+    const current = Number(newSpForm.items[idx].qty || 1);
+    newSpForm.items[idx].qty = Math.max(1, current + delta);
+  }
+
+  async function detectAndLoadLastOrderForSp(supplierName: string, branchId: string) {
+    if (!supplierName || !branchId) {
+      lastOrderInfo = null;
+      return;
+    }
+
+    isLoadingLastOrder = true;
+    try {
+      const targetSupplier = suppliers.find(
+        (s) => s.name.trim().toLowerCase() === supplierName.trim().toLowerCase()
+      );
+      const targetSupId = targetSupplier?.id;
+      const targetSupName = supplierName.trim().toLowerCase();
+
+      // 1. Cari riwayat SP (Purchase Orders) dari cabang ini ke PBF ini
+      const matchingPOs = purchaseOrders.filter((sp) => {
+        const branchMatch = branchId === "ALL" || sp.branchId === branchId;
+        const supMatch =
+          sp.supplierName?.trim().toLowerCase() === targetSupName ||
+          Boolean(targetSupId && sp.supplierId === targetSupId);
+        return branchMatch && supMatch;
+      });
+
+      // 2. Cari riwayat Faktur Pembelian (Purchase Invoices) dari cabang ini ke PBF ini
+      const matchingInvoices = invoices.filter((inv) => {
+        const branchMatch = branchId === "ALL" || inv.branchId === branchId;
+        const supMatch =
+          inv.supplierName?.trim().toLowerCase() === targetSupName ||
+          Boolean(targetSupId && inv.supplierId === targetSupId);
+        return branchMatch && supMatch;
+      });
+
+      let latestPO: PurchaseOrderRecord | undefined;
+      if (matchingPOs.length > 0) {
+        latestPO = [...matchingPOs].sort(
+          (a, b) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime()
+        )[0];
+      }
+
+      let latestInv: PurchaseInvoiceRecord | undefined;
+      if (matchingInvoices.length > 0) {
+        latestInv = [...matchingInvoices].sort(
+          (a, b) => new Date(b.invoiceDate).getTime() - new Date(a.invoiceDate).getTime()
+        )[0];
+      }
+
+      // Tentukan mana yang paling baru
+      let chosenType: "SP" | "INVOICE" | null = null;
+      if (latestPO && latestInv) {
+        const poTime = new Date(latestPO.orderDate).getTime();
+        const invTime = new Date(latestInv.invoiceDate).getTime();
+        chosenType = poTime >= invTime ? "SP" : "INVOICE";
+      } else if (latestPO) {
+        chosenType = "SP";
+      } else if (latestInv) {
+        chosenType = "INVOICE";
+      }
+
+      if (chosenType === "SP" && latestPO) {
+        let items: SpItemRow[] = [];
+        if (Array.isArray(latestPO.items) && latestPO.items.length > 0) {
+          items = latestPO.items;
+        } else {
+          try {
+            const poDetailRes = await api.erp.getPurchaseOrderById(latestPO.id);
+            if (poDetailRes?.success && Array.isArray(poDetailRes.data?.items)) {
+              items = poDetailRes.data.items;
+            }
+          } catch (_) {}
+        }
+
+        if (items.length > 0) {
+          const mapped: SpItemRow[] = items.map((it) => {
+            const prod = products.find((p) => p.id === it.productId || p.name === it.productName);
+            const meta = resolvePurchaseUnitMeta(prod, it.unit);
+            return {
+              productId: it.productId || prod?.id || crypto.randomUUID(),
+              productName: it.productName,
+              unit: it.unit || meta.unit,
+              qty: Math.max(1, Number(it.qty || it.qtyOrdered || 1)),
+              estimatedHna: Number(it.estimatedHna || meta.buyPrice || 0),
+              selected: true,
+              isFromPreviousOrder: true
+            };
+          });
+
+          lastOrderInfo = {
+            found: true,
+            sourceType: "SP",
+            referenceNumber: latestPO.orderNumber,
+            orderDate: latestPO.orderDate,
+            itemCount: mapped.length,
+            rawItems: mapped
+          };
+
+          newSpForm.items = mapped.map((it) => ({ ...it }));
+          return;
+        }
+      } else if (chosenType === "INVOICE" && latestInv) {
+        let invoiceItems: any[] = [];
+        try {
+          const invDetailRes = await api.erp.getPurchaseById(latestInv.id);
+          if (invDetailRes?.success && Array.isArray(invDetailRes.data?.items)) {
+            invoiceItems = invDetailRes.data.items;
+          }
+        } catch (_) {}
+
+        if (invoiceItems.length > 0) {
+          const mapped: SpItemRow[] = invoiceItems.map((it) => {
+            const prod = products.find((p) => p.id === it.productId || p.name === it.productName);
+            const meta = resolvePurchaseUnitMeta(prod, it.unit);
+            return {
+              productId: it.productId || prod?.id || crypto.randomUUID(),
+              productName: it.productName,
+              unit: it.unit || meta.unit,
+              qty: Math.max(1, Number(it.qty || 1)),
+              estimatedHna: Number(it.hna || meta.buyPrice || 0),
+              selected: true,
+              isFromPreviousOrder: true
+            };
+          });
+
+          lastOrderInfo = {
+            found: true,
+            sourceType: "INVOICE",
+            referenceNumber: latestInv.invoiceNumber,
+            orderDate: latestInv.invoiceDate,
+            itemCount: mapped.length,
+            rawItems: mapped
+          };
+
+          newSpForm.items = mapped.map((it) => ({ ...it }));
+          return;
+        }
+      }
+
+      // Jika belum pernah ada riwayat pembelian ke PBF ini di cabang ini
+      lastOrderInfo = null;
+      newSpForm.items = [];
+    } finally {
+      isLoadingLastOrder = false;
+    }
+  }
+
+  function handleSpSupplierChange(val: string) {
+    newSpForm.supplierName = val;
+    detectAndLoadLastOrderForSp(val, newSpForm.branchId);
+  }
+
+  function handleSpBranchChange(val: string) {
+    newSpForm.branchId = val;
+    detectAndLoadLastOrderForSp(newSpForm.supplierName, val);
+  }
+
+  function openAddSpModal() {
+    const branchToUse =
+      selectedBranchId !== "ALL"
+        ? selectedBranchId
+        : authStore.user?.branchId || branches[0]?.id || "1";
+    newSpForm.branchId = branchToUse;
+    if (!newSpForm.supplierName && suppliers.length > 0) {
+      newSpForm.supplierName = suppliers[0].name;
+    }
+    newSpForm.pharmacistName = tenantStore.current.pharmacistName;
+    newSpForm.sipa = tenantStore.current.sipaNumber;
+    isAddSpModalOpen = true;
+    detectAndLoadLastOrderForSp(newSpForm.supplierName, newSpForm.branchId);
+  }
+
   function addDraftItemToSp() {
     if (!draftSpProductName.trim() || draftSpQty <= 0) {
       alertStore.warning("Obat Belum Dipilih", "Pilih nama obat dan tentukan jumlah pesanan.");
       return;
     }
     const prod = products.find((p) => p.name === draftSpProductName);
-    newSpForm.items = [
-      ...newSpForm.items,
-      {
-        productId: prod?.id || crypto.randomUUID(),
-        productName: draftSpProductName,
-        qty: Number(draftSpQty),
-        unit: draftSpUnit,
-        estimatedHna: Math.max(0, Number(draftSpHna) || 0)
-      }
-    ];
+    const existingIdx = newSpForm.items.findIndex(
+      (it) =>
+        it.productName.toLowerCase() === draftSpProductName.trim().toLowerCase() &&
+        it.unit === draftSpUnit
+    );
+    if (existingIdx >= 0) {
+      newSpForm.items[existingIdx].qty += Number(draftSpQty);
+      newSpForm.items[existingIdx].selected = true;
+      alertStore.toast(`Jumlah ${draftSpProductName} ditambahkan ke item yang sudah ada.`, "info");
+    } else {
+      newSpForm.items = [
+        ...newSpForm.items,
+        {
+          productId: prod?.id || crypto.randomUUID(),
+          productName: draftSpProductName,
+          qty: Number(draftSpQty),
+          unit: draftSpUnit,
+          estimatedHna: Math.max(0, Number(draftSpHna) || 0),
+          selected: true,
+          isFromPreviousOrder: false
+        }
+      ];
+    }
     draftSpQty = 1;
   }
 
@@ -1348,8 +1594,8 @@
       alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang membuat Surat Pesanan (purchase:order:create).");
       return;
     }
-    if (newSpForm.items.length === 0) {
-      alertStore.warning("Item SP Kosong", "Tambahkan minimal 1 item obat pada Surat Pesanan.");
+    if (selectedSpItems.length === 0) {
+      alertStore.warning("Item SP Kosong", "Pilih atau centang minimal 1 obat yang akan dipesan pada Surat Pesanan.");
       return;
     }
     const currentYear = new Date().getFullYear();
@@ -1361,10 +1607,7 @@
       sequence: existingYearPos.length + 1
     });
     const today = new Date().toISOString().slice(0, 10);
-    const estimatedTotal = newSpForm.items.reduce(
-      (sum, it) => sum + it.qty * it.estimatedHna,
-      0
-    );
+    const estimatedTotal = totalEstimatedSpAmount;
 
     const sup = suppliers.find((s) => s.name === newSpForm.supplierName);
 
@@ -1377,7 +1620,7 @@
         poNumber,
         orderDate: today,
         totalAmount: estimatedTotal,
-        items: newSpForm.items.map((it) => ({
+        items: selectedSpItems.map((it) => ({
           productId: it.productId,
           productName: it.productName,
           unit: it.unit,
@@ -1391,11 +1634,12 @@
       if (res?.success) {
         await reloadPurchaseOrders();
         newSpForm.items = [];
+        lastOrderInfo = null;
         isAddSpModalOpen = false;
         const savedPoNumber = res?.data?.order?.poNumber || poNumber;
         alertStore.success(
           "Surat Pesanan Diterbitkan",
-          `Surat Pesanan ${savedPoNumber} (${newSpForm.orderType}) berhasil disimpan ke database dan siap dicetak.`
+          `Surat Pesanan ${savedPoNumber} (${newSpForm.orderType}) berisi ${selectedSpItems.length} obat berhasil disimpan ke database dan siap dicetak.`
         );
       } else {
         alertStore.danger("Gagal Menerbitkan SP", res?.error || "Gagal menyimpan surat pesanan.");
@@ -1655,55 +1899,59 @@
   <!-- PAGE HEADER -->
   <PageHeader
     title="Riwayat Pembelian"
-    subtitle="Surat pesanan (SP), Pengadaan (PBF), dan konsinyasi."
+    subtitle="SP, PBF, dan konsinyasi."
     icon={ShoppingBag}
     breadcrumbs={[{ label: "Pembelian" }]}
   >
     {#snippet actions()}
-      <!-- Branch selector (for Multi-branch User) or locked badge (for Single Branch Staff) -->
-      {#if authStore.canSelectBranch}
-        <div class="w-56">
-          <Select
-            value={selectedBranchId}
-            onchange={(val) => (selectedBranchId = val)}
-            options={[
-              { value: "ALL", label: "Semua Cabang Apotek" },
-              ...branches.map((b) => ({ value: b.id, label: b.name }))
-            ]}
-          />
-        </div>
-      {:else}
-        <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs" title="Cabang Penugasan">
-          <Store class="w-3.5 h-3.5 text-brand-blue" />
-          <span>{authStore.user?.branchName || branches.find((b) => b.id === selectedBranchId)?.name || (tenantStore.current.name ? `${tenantStore.current.name} Pusat` : "Apotek Hafidz Farma Pusat")}</span>
-        </div>
-      {/if}
+      <div class="grid grid-rows-2 sm:justify-items-end gap-2">
+        <div class="flex sm:justify-end gap-2">
+          {#if canCreatePO}
+            <button
+              type="button"
+              onclick={openAddSpModal}
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all shadow-xs cursor-pointer"
+            >
+              <FileText class="w-4 h-4 text-brand-blue" />
+              <span>Buat Pesanan (SP)</span>
+            </button>
+          {/if}
 
-      {#if canCreatePO}
-        <button
-          type="button"
-          onclick={() => (isAddSpModalOpen = true)}
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all shadow-xs"
-        >
-          <FileText class="w-4 h-4 text-brand-blue" />
-          <span>Buat Pesanan (SP)</span>
-        </button>
-      {/if}
-
-      {#if canReceiveInvoice}
-        <button
-          type="button"
-          onclick={() => {
-            newInvoiceNumber = `FP-${new Date().toISOString().slice(2, 7).replace("-", "")}-${Math.floor(1000 + Math.random() * 9000)}`;
-            updateDueDateFromSupplier(newInvoiceSupplier, newInvoiceDate);
-            isAddInvoiceModalOpen = true;
-          }}
-          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm"
-        >
-          <Plus class="w-4 h-4" />
-          <span>Faktur Masuk PBF</span>
-        </button>
-      {/if}
+          {#if canReceiveInvoice}
+            <button
+              type="button"
+              onclick={() => {
+                newInvoiceNumber = `FP-${new Date().toISOString().slice(2, 7).replace("-", "")}-${Math.floor(1000 + Math.random() * 9000)}`;
+                updateDueDateFromSupplier(newInvoiceSupplier, newInvoiceDate);
+                isAddInvoiceModalOpen = true;
+              }}
+              class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm"
+            >
+              <Plus class="w-4 h-4" />
+              <span>Faktur Masuk PBF</span>
+            </button>
+          {/if}
+        </div>
+      
+        <!-- Branch selector (for Multi-branch User) or locked badge (for Single Branch Staff) -->
+        {#if authStore.canSelectBranch}
+          <div class="w-56">
+            <Select
+              value={selectedBranchId}
+              onchange={(val) => (selectedBranchId = val)}
+              options={[
+                { value: "ALL", label: "Semua Cabang Apotek" },
+                ...branches.map((b) => ({ value: b.id, label: b.name }))
+              ]}
+            />
+          </div>
+        {:else}
+          <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs" title="Cabang Penugasan">
+            <Store class="w-3.5 h-3.5 text-brand-blue" />
+            <span>{authStore.user?.branchName || branches.find((b) => b.id === selectedBranchId)?.name || (tenantStore.current.name ? `${tenantStore.current.name} Pusat` : "Apotek Hafidz Farma Pusat")}</span>
+          </div>
+        {/if}
+      </div>
     {/snippet}
   </PageHeader>
 
@@ -1883,6 +2131,10 @@
             <td class="py-3.5 px-4">
               <div class="font-bold text-slate-800">{inv.supplierName}</div>
               <div class="text-[11px] text-slate-400">{inv.branchName} • {inv.itemsCount} Item</div>
+              <div class="text-[11px] text-slate-600 font-medium flex items-center gap-1 mt-0.5">
+                <User class="w-3 h-3 text-slate-400 flex-shrink-0" />
+                <span>Penerima: {inv.receivedByName || "Petugas Gudang"}</span>
+              </div>
             </td>
             <td class="py-3.5 px-4 font-mono text-slate-600">{inv.invoiceDate}</td>
             <td class="py-3.5 px-4 font-mono">
@@ -2029,6 +2281,10 @@
             <td class="py-3.5 px-4">
               <div class="font-bold text-slate-800 text-xs">{sp.pharmacistName}</div>
               <div class="text-[10px] text-slate-400">{sp.sipa}</div>
+              <div class="text-[10px] text-slate-600 font-medium flex items-center gap-1 mt-0.5">
+                <User class="w-2.5 h-2.5 text-slate-400 flex-shrink-0" />
+                <span>Dibuat: {sp.createdByName || "Petugas Pengadaan"}</span>
+              </div>
             </td>
             <td class="py-3.5 px-4 text-center font-bold text-slate-800">{sp.totalItems} Obat</td>
             <td class="py-3.5 px-4 text-right font-mono font-bold text-slate-800">
@@ -2942,10 +3198,11 @@
 
       <div class="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
         <div>Cabang: <strong>{selectedInvoiceDetail.branchName}</strong></div>
+        <div>Petugas Penerima: <strong>{selectedInvoiceDetail.receivedByName || "Petugas Gudang"}</strong></div>
         <div>Tgl Faktur: <strong class="font-mono">{selectedInvoiceDetail.invoiceDate}</strong></div>
         <div>Jatuh Tempo: <strong class="font-mono text-brand-red-600">{selectedInvoiceDetail.dueDate}</strong></div>
         <div>PPN: <strong>{selectedInvoiceDetail.taxPercent}% ({selectedInvoiceDetail.itemsCount} Item)</strong></div>
-        <div class="col-span-2">Catatan: <strong>{selectedInvoiceDetail.notes}</strong></div>
+        <div>Catatan: <strong>{selectedInvoiceDetail.notes}</strong></div>
       </div>
 
       <div class="grid grid-cols-3 gap-2 text-center text-xs">
@@ -3164,7 +3421,7 @@
             <Select
               id="sp-branch"
               value={newSpForm.branchId}
-              onchange={(val) => (newSpForm.branchId = val)}
+              onchange={handleSpBranchChange}
               options={branches.map((b) => ({ value: b.id, label: b.name }))}
             />
           {:else}
@@ -3181,7 +3438,7 @@
             id="sp-target"
             variant="default"
             value={newSpForm.supplierName}
-            onchange={(val) => (newSpForm.supplierName = val)}
+            onchange={handleSpSupplierChange}
             searchPlaceholder="Cari distributor PBF..."
             options={suppliers.map((s) => ({
               value: s.name,
@@ -3194,104 +3451,215 @@
 
       <!-- DAFTAR ITEM SP -->
       <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-3 text-xs">
-        <div class="font-bold text-slate-800 flex justify-between">
-          <span>Daftar Obat yang Dipesan</span>
-          <span class="font-mono text-brand-blue">{newSpForm.items.length} Item</span>
-        </div>
+        <!-- Header Card & Quick Actions -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1 border-b border-slate-200/80">
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-slate-800 text-sm">Daftar Item SP</span>
+            {#if newSpForm.items.length > 0}
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-blue/10 text-brand-blue font-mono">
+                {selectedSpItems.length} dari {newSpForm.items.length} dipilih
+              </span>
+            {/if}
+          </div>
 
-        <div class="grid grid-cols-12 gap-2 items-end">
-          <div class="col-span-5">
-            <label for="sp-item-prod" class="text-[11px] font-semibold text-slate-600 block mb-1">Nama Obat</label>
-            <SearchableSelect
-              id="sp-item-prod"
-              value={draftSpProductName}
-              onchange={handleSpProductChange}
-              searchPlaceholder="Pilih atau cari nama obat..."
-              options={products.map((p) => {
-                const spMeta = resolvePurchaseUnitMeta(p);
-                return {
-                  value: p.name,
-                  label: p.name,
-                  sublabel: `Beli: ${spMeta.unit} (${spMeta.factor} ${p.baseUnit}) • HNA: ${formatRupiah(spMeta.buyPrice)}`
-                };
-              })}
-            />
-          </div>
-          <div class="col-span-2">
-            <label for="sp-item-qty" class="text-[11px] font-semibold text-slate-600 block mb-1">Qty</label>
-            <input
-              id="sp-item-qty"
-              type="number"
-              min="1"
-              bind:value={draftSpQty}
-              class="w-full bg-white border border-slate-200 rounded-xl px-2 py-2 font-mono font-bold text-center"
-            />
-          </div>
-          <div class="col-span-2">
-            <div class="flex items-center justify-between mb-1 gap-1">
-              <label for="sp-item-unit" class="text-[11px] font-semibold text-slate-600">Satuan Beli</label>
+          {#if newSpForm.items.length > 0}
+            <div class="flex items-center gap-1.5 self-end sm:self-auto">
               <button
                 type="button"
-                onclick={() => (showAllSpUnits = !showAllSpUnits)}
-                class="text-[9px] font-bold {showAllSpUnits ? 'text-brand-blue underline' : 'text-slate-400 hover:text-slate-600'}"
-                title="Tampilkan juga satuan eceran"
+                onclick={() => toggleSelectAllSpItems(!allSpItemsSelected)}
+                class="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 font-bold text-[11px] transition-colors cursor-pointer"
               >
-                {showAllSpUnits ? "Semua" : "Beli saja"}
+                {allSpItemsSelected ? "Batal Pilih Semua" : "Pilih Semua"}
+              </button>
+              {#if lastOrderInfo}
+                <button
+                  type="button"
+                  onclick={reloadLastOrderItems}
+                  class="px-2 py-1 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-[11px] transition-colors cursor-pointer flex items-center gap-1"
+                  title="Muat ulang seluruh item dari pesanan terakhir"
+                >
+                  <RefreshCw class="w-3 h-3" />
+                  <span>Reset Terakhir</span>
+                </button>
+              {/if}
+              <button
+                type="button"
+                onclick={clearSpItems}
+                class="px-2 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 font-bold text-[11px] transition-colors cursor-pointer"
+                title="Hapus semua item"
+              >
+                Kosongkan
               </button>
             </div>
-            <Select
-              id="sp-item-unit"
-              value={draftSpUnit}
-              onchange={handleSpUnitChange}
-              options={availableSpUnits}
-            />
+          {/if}
+        </div>
+
+        <!-- Input Tambah Manual Obat Lain -->
+        <div class="p-2.5 bg-white rounded-xl border border-slate-200 space-y-1.5">
+          <div class="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+            <Plus class="w-3.5 h-3.5 text-brand-blue" />
+            <span>Tambah Manual Obat Lain ke Surat Pesanan:</span>
           </div>
-          <div class="col-span-2">
-            <label for="sp-item-hna" class="text-[11px] font-semibold text-slate-600 block mb-1">HNA Beli (Rp)</label>
-            <input
-              id="sp-item-hna"
-              type="number"
-              min="0"
-              step="500"
-              bind:value={draftSpHna}
-              class="w-full bg-white border border-slate-200 rounded-xl px-2 py-2 font-mono font-bold text-right text-xs"
-            />
-          </div>
-          <div class="col-span-1">
-            <button
-              type="button"
-              onclick={addDraftItemToSp}
-              class="w-full py-2.5 rounded-xl bg-brand-blue-700 hover:bg-brand-blue-800 text-white font-bold flex items-center justify-center shadow-xs"
-              title="Tambah ke SP"
-            >
-              <Plus class="w-4 h-4" />
-            </button>
+          <div class="grid grid-cols-12 gap-2 items-end">
+            <div class="col-span-5">
+              <label for="sp-item-prod" class="text-[10px] font-semibold text-slate-500 block mb-0.5">Pilih Obat</label>
+              <SearchableSelect
+                id="sp-item-prod"
+                value={draftSpProductName}
+                onchange={handleSpProductChange}
+                searchPlaceholder="Pilih atau cari nama obat..."
+                options={products.map((p) => {
+                  const spMeta = resolvePurchaseUnitMeta(p);
+                  return {
+                    value: p.name,
+                    label: p.name,
+                    sublabel: `Beli: ${spMeta.unit} (${spMeta.factor} ${p.baseUnit}) • HNA: ${formatRupiah(spMeta.buyPrice)}`
+                  };
+                })}
+              />
+            </div>
+            <div class="col-span-2">
+              <label for="sp-item-qty" class="text-[10px] font-semibold text-slate-500 block mb-0.5">Jumlah Qty</label>
+              <input
+                id="sp-item-qty"
+                type="number"
+                min="1"
+                bind:value={draftSpQty}
+                class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 font-mono font-bold text-center text-xs focus:bg-white"
+              />
+            </div>
+            <div class="col-span-2">
+              <div class="flex items-center justify-between mb-0.5 gap-1">
+                <label for="sp-item-unit" class="text-[10px] font-semibold text-slate-500">Satuan Beli</label>
+                <button
+                  type="button"
+                  onclick={() => (showAllSpUnits = !showAllSpUnits)}
+                  class="text-[9px] font-bold {showAllSpUnits ? 'text-brand-blue underline' : 'text-slate-400 hover:text-slate-600'} cursor-pointer"
+                  title="Tampilkan juga satuan eceran"
+                >
+                  {showAllSpUnits ? "Semua" : "Beli"}
+                </button>
+              </div>
+              <Select
+                id="sp-item-unit"
+                value={draftSpUnit}
+                onchange={handleSpUnitChange}
+                options={availableSpUnits}
+              />
+            </div>
+            <div class="col-span-2">
+              <label for="sp-item-hna" class="text-[10px] font-semibold text-slate-500 block mb-0.5">Estimasi HNA</label>
+              <input
+                id="sp-item-hna"
+                type="number"
+                min="0"
+                step="500"
+                bind:value={draftSpHna}
+                class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 font-mono font-bold text-right text-xs focus:bg-white"
+              />
+            </div>
+            <div class="col-span-1">
+              <button
+                type="button"
+                onclick={addDraftItemToSp}
+                class="w-full py-2.5 rounded-xl bg-brand-blue-700 hover:bg-brand-blue-800 text-white font-bold flex items-center justify-center shadow-xs cursor-pointer transition-colors"
+                title="Tambah ke Daftar SP"
+              >
+                <Plus class="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
 
-        <div class="divide-y divide-slate-200 bg-white rounded-xl border border-slate-200 overflow-hidden max-h-56 overflow-y-auto">
+        <!-- LIST ITEM OBAT -->
+        <div class="divide-y divide-slate-200 bg-white rounded-xl border border-slate-200 overflow-hidden max-h-72 overflow-y-auto scrollbar-minimalist shadow-inner">
           {#if newSpForm.items.length === 0}
-            <div class="py-8 text-center text-slate-400 space-y-1">
-              <ShoppingBag class="w-6 h-6 mx-auto text-slate-300" />
-              <div class="font-medium text-xs">Belum ada obat dalam Surat Pesanan ini</div>
-              <div class="text-[11px] text-slate-400">Pilih nama obat di atas, atur jumlah dan satuan, lalu klik tombol (+)</div>
+            <div class="py-10 text-center text-slate-400 space-y-1.5">
+              <ShoppingBag class="w-7 h-7 mx-auto text-slate-300" />
+              <div class="font-medium text-xs text-slate-600">Daftar Item Surat Pesanan Masih Kosong</div>
+              <div class="text-[11px] text-slate-400 max-w-sm mx-auto">
+                {lastOrderInfo ? "Pilih obat di atas untuk ditambahkan, atau klik 'Reset Terakhir'." : "Pilih nama obat di atas, atur jumlah dan satuan, lalu klik tombol (+)."}
+              </div>
             </div>
           {:else}
             {#each newSpForm.items as item, idx}
-              <div class="px-3 py-2.5 flex items-center justify-between hover:bg-slate-50 transition-colors">
-                <div>
-                  <div class="font-bold text-slate-800">{idx + 1}. {item.productName}</div>
-                  <div class="text-[10px] text-slate-500 font-mono">
-                    HNA: {formatRupiah(item.estimatedHna)} / {item.unit} • Subtotal: {formatRupiah(item.estimatedHna * item.qty)}
+              <div
+                class="px-3 py-2.5 flex items-center justify-between gap-3 transition-colors {item.selected === false
+                  ? 'bg-slate-50/70 opacity-60'
+                  : 'hover:bg-slate-50/80 bg-white'}"
+              >
+                <!-- Checkbox & Drug Info -->
+                <div class="flex items-center gap-3 min-w-0 flex-1">
+                  <label class="flex items-center cursor-pointer p-1 -m-1" title={item.selected === false ? "Centang untuk memesan obat ini" : "Batal memesan obat ini"}>
+                    <input
+                      type="checkbox"
+                      bind:checked={item.selected}
+                      class="w-4 h-4 rounded text-brand-blue focus:ring-brand-blue border-slate-300 cursor-pointer"
+                    />
+                  </label>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="font-bold text-slate-800 text-xs {item.selected === false ? 'line-through text-slate-400' : ''}">
+                        {idx + 1}. {item.productName}
+                      </span>
+                      {#if item.isFromPreviousOrder}
+                        <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                          Riwayat
+                        </span>
+                      {:else}
+                        <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-50 text-brand-blue border border-blue-200">
+                          Manual
+                        </span>
+                      {/if}
+                    </div>
+                    <div class="text-[10px] text-slate-500 font-mono mt-0.5">
+                      HNA: {formatRupiah(item.estimatedHna)} / {item.unit}
+                    </div>
                   </div>
                 </div>
-                <div class="flex items-center gap-3">
-                  <span class="font-mono font-bold text-brand-blue">{item.qty} {item.unit}</span>
+
+                <!-- Quantity, Subtotal, & Delete Button -->
+                <div class="flex items-center gap-3 flex-shrink-0">
+                  <div class="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200">
+                    <button
+                      type="button"
+                      disabled={item.selected === false}
+                      onclick={() => updateSpItemQty(idx, -1)}
+                      class="w-6 h-6 rounded-lg bg-white hover:bg-slate-200 text-slate-700 disabled:opacity-40 flex items-center justify-center font-bold text-xs shadow-2xs cursor-pointer"
+                      title="Kurangi Qty"
+                    >
+                      -
+                    </button>
+                    <input
+                      type="number"
+                      min="1"
+                      disabled={item.selected === false}
+                      bind:value={item.qty}
+                      class="w-12 bg-transparent text-center font-mono font-bold text-xs text-slate-900 border-none p-0 focus:ring-0 disabled:text-slate-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={item.selected === false}
+                      onclick={() => updateSpItemQty(idx, 1)}
+                      class="w-6 h-6 rounded-lg bg-white hover:bg-slate-200 text-slate-700 disabled:opacity-40 flex items-center justify-center font-bold text-xs shadow-2xs cursor-pointer"
+                      title="Tambah Qty"
+                    >
+                      +
+                    </button>
+                    <span class="text-[10.5px] font-bold text-slate-600 px-1">{item.unit}</span>
+                  </div>
+
+                  <div class="text-right min-w-[90px]">
+                    <div class="font-mono font-bold text-xs {item.selected === false ? 'text-slate-300 line-through' : 'text-slate-900'}">
+                      {formatRupiah(item.estimatedHna * item.qty)}
+                    </div>
+                  </div>
+
                   <button
                     type="button"
                     onclick={() => removeDraftItemFromSp(idx)}
-                    class="p-1 rounded hover:bg-red-50 text-slate-400 hover:text-brand-red-600 transition-colors"
-                    title="Hapus Obat Ini"
+                    class="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-600 transition-colors cursor-pointer"
+                    title="Hapus obat ini dari daftar"
                   >
                     <Trash2 class="w-3.5 h-3.5" />
                   </button>
@@ -3302,10 +3670,15 @@
         </div>
 
         {#if newSpForm.items.length > 0}
-          <div class="flex justify-between items-center px-1 font-bold text-xs pt-1 border-t border-slate-200">
-            <span class="text-slate-600">Total Estimasi Nilai Pesanan:</span>
-            <span class="font-mono text-brand-blue text-sm">
-              {formatRupiah(newSpForm.items.reduce((s, it) => s + (it.qty * it.estimatedHna), 0))}
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1 font-bold text-xs pt-2 border-t border-slate-200">
+            <div class="text-slate-600 flex items-center gap-1.5">
+              <span>Total Estimasi Nilai Pesanan:</span>
+              <span class="text-[11px] font-normal text-slate-500">
+                ({selectedSpItems.length} dari {newSpForm.items.length} obat dipesan)
+              </span>
+            </div>
+            <span class="font-mono text-brand-blue text-base font-black">
+              {formatRupiah(totalEstimatedSpAmount)}
             </span>
           </div>
         {/if}
@@ -3431,6 +3804,7 @@
           <div>• Lembar 1: PBF Asli (Distributor)</div>
           <div>• Lembar 2: Balai Besar POM / Dinkes</div>
           <div>• Lembar 3: Arsip Apotek (Dokumen Kendali)</div>
+          <div class="pt-1 text-slate-500">Dibuat oleh: <strong class="text-slate-800">{selectedSpForPrint.createdByName || "Petugas Pengadaan"}</strong></div>
         </div>
         <div class="text-right space-y-1">
           <div>{tenantStore.current.city}, {selectedSpForPrint.orderDate}</div>

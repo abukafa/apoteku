@@ -16,6 +16,7 @@
     X,
     Truck,
     Users,
+    User,
     Stethoscope,
     ChevronRight,
     CreditCard,
@@ -354,47 +355,51 @@
     breadcrumbs={[{ label: "Penjualan" }]}
   >
     {#snippet actions()}
-      <!-- Branch selector (for Multi-branch User) or locked badge (for Single Branch Staff) -->
-      {#if authStore.canSelectBranch}
-        <div class="w-56">
-          <Select
-            value={selectedBranchId}
-            onchange={(val) => {
-              selectedBranchId = val;
-              currentPage = 1;
-              loadSalesData(val);
-            }}
-            options={[
-              { value: "ALL", label: "Semua Cabang Apotek" },
-              ...branches.map((b) => ({ value: b.id, label: b.name }))
-            ]}
-          />
-        </div>
-      {:else}
-        <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs" title="Cabang Penugasan">
-          <Store class="w-3.5 h-3.5 text-brand-blue" />
-          <span>{authStore.user?.branchName || branches.find((b) => b.id === selectedBranchId)?.name || (tenantStore.current.name ? `${tenantStore.current.name} Pusat` : "Apotek Hafidz Farma Pusat")}</span>
-        </div>
-      {/if}
+      <div class="grid grid-rows-2 sm:justify-items-end gap-2">
+        <div class="flex justify-end gap-2">
+          <button
+            type="button"
+            onclick={() => alertStore.toast("Mengunduh rekapan data penjualan format CSV / Excel...", "info", "Ekspor Data")}
+            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all shadow-xs"
+          >
+            <Download class="w-4 h-4 text-slate-500" />
+            <span class="hidden sm:inline">Ekspor CSV</span>
+          </button>
 
-      <button
-        type="button"
-        onclick={() => alertStore.toast("Mengunduh rekapan data penjualan format CSV / Excel...", "info", "Ekspor Data")}
-        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all shadow-xs"
-      >
-        <Download class="w-4 h-4 text-slate-500" />
-        <span class="hidden sm:inline">Ekspor CSV</span>
-      </button>
-
-      <!-- CTA BUTTON MENUJU KASIR POS STANDALONE FULLSCREEN -->
-      <a
-        href="/pos"
-        class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-md hover:shadow-lg active:scale-95 group"
-      >
-        <Store class="w-4 h-4 transition-transform group-hover:scale-110" />
-        <span>Buka Kasir POS</span>
-        <ArrowUpRight class="w-4 h-4 opacity-80 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-      </a>
+          <!-- CTA BUTTON MENUJU KASIR POS STANDALONE FULLSCREEN -->
+          <a
+            href="/pos"
+            class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-md hover:shadow-lg active:scale-95 group"
+          >
+            <Store class="w-4 h-4 transition-transform group-hover:scale-110" />
+            <span>Buka Kasir POS</span>
+            <ArrowUpRight class="w-4 h-4 opacity-80 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+          </a>
+        </div>
+        
+        <!-- Branch selector (for Multi-branch User) or locked badge (for Single Branch Staff) -->
+        {#if authStore.canSelectBranch}
+          <div class="w-56">
+            <Select
+              value={selectedBranchId}
+              onchange={(val) => {
+                selectedBranchId = val;
+                currentPage = 1;
+                loadSalesData(val);
+              }}
+              options={[
+                { value: "ALL", label: "Semua Cabang Apotek" },
+                ...branches.map((b) => ({ value: b.id, label: b.name }))
+              ]}
+            />
+          </div>
+        {:else}
+          <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs" title="Cabang Penugasan">
+            <Store class="w-3.5 h-3.5 text-brand-blue" />
+            <span>{authStore.user?.branchName || branches.find((b) => b.id === selectedBranchId)?.name || (tenantStore.current.name ? `${tenantStore.current.name} Pusat` : "Apotek Hafidz Farma Pusat")}</span>
+          </div>
+        {/if}
+      </div>
     {/snippet}
   </PageHeader>
 
@@ -590,7 +595,7 @@
 
     {#snippet header()}
       <SortableTh key="invoiceNo" label="Faktur" {sortKey} {sortDirection} onsort={handleSort} />
-      <SortableTh key="createdAt" label="Waktu & Sif" {sortKey} {sortDirection} onsort={handleSort} />
+      <SortableTh key="createdAt" label="Waktu & Kasir" {sortKey} {sortDirection} onsort={handleSort} />
       <SortableTh key="customerName" label="Pelanggan / Pasien" {sortKey} {sortDirection} onsort={handleSort} />
       <SortableTh key="transactionType" label="Jenis" align="center" {sortKey} {sortDirection} onsort={handleSort} />
       <SortableTh key="grandTotal" label="Total" align="right" dataType="currency" {sortKey} {sortDirection} onsort={handleSort} />
@@ -613,9 +618,13 @@
             {/if}
           </td>
 
-          <!-- Waktu & Sif -->
+          <!-- Waktu & Kasir -->
           <td class="py-3.5 px-4">
             <div class="font-medium text-slate-800 text-xs">{trx.createdAt}</div>
+            <div class="text-[11px] text-slate-700 font-semibold flex items-center gap-1 mt-0.5">
+              <User class="w-3 h-3 text-slate-400 flex-shrink-0" />
+              <span>{trx.cashierName || "Kasir"}</span>
+            </div>
             <div class="text-[10px] text-slate-400">{trx.cashierShift}</div>
           </td>
 
@@ -777,6 +786,9 @@
             <div class="font-bold text-red-800">TRANSAKSI INI TELAH DIBATALKAN (VOID)</div>
             <div class="text-[11px] text-red-700 mt-0.5">
               Alasan: <strong>{selectedTransaction.voidReason || "Pembatalan transaksi kasir"}</strong><br />
+              {#if selectedTransaction.voidedByName}
+                Dibatalkan oleh: <strong>{selectedTransaction.voidedByName}</strong><br />
+              {/if}
               Waktu Pembatalan: {selectedTransaction.voidedAt ? new Date(selectedTransaction.voidedAt).toLocaleString("id-ID") : "-"}
             </div>
           </div>

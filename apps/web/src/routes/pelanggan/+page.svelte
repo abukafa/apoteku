@@ -901,7 +901,7 @@
             bind:value={debtPaymentMethod}
             options={[
               "KAS_TUNAI (Tunai Kasir)",
-              "TRANSFER_BCA (Rekening BCA Apotek)",
+              "TRANSFER_BANK (Transfer Rekening Apotek)",
               "QRIS_DINAMIS (Scan QRIS Kasir)"
             ]}
           />

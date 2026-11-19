@@ -37,7 +37,7 @@
     time: string;
     type: "IN" | "OUT";
     category: string;
-    account: "KAS_LACI" | "KAS_BRANKAS" | "BANK_BCA";
+    account: "KAS_LACI" | "KAS_BRANKAS" | "BANK_BCA" | "BANK_TRANSFER" | string;
     refNumber: string;
     amount: number;
     balance: number;
@@ -106,7 +106,7 @@
   let totalKasBank = $state(0);
   let kasLaci = $state(0);
   let kasBrankas = $state(0);
-  let bcaBalance = $state(0);
+  let bankBalance = $state(0);
   let totalDebt = $state(0);
 
   let isPayoutModalOpen = $state(false);
@@ -124,7 +124,7 @@
     branchId: authStore.user?.branchId || "1",
     type: "OUT" as "IN" | "OUT",
     category: "Perlengkapan",
-    account: "KAS_LACI" as "KAS_LACI" | "KAS_BRANKAS" | "BANK_BCA",
+    account: "KAS_LACI" as string,
     amount: 50000,
     operator: authStore.user?.fullName || "Staf Keuangan",
     description: ""
@@ -149,7 +149,7 @@
         payoutAmount = qrisBalance;
         kasLaci = Number(d.kasLaci || 0);
         kasBrankas = Number(d.kasBrankas || 0);
-        bcaBalance = Number(d.bcaBalance || 0);
+        bankBalance = Number(d.bankBalance ?? d.bcaBalance ?? 0);
         totalKasBank = Number(d.totalKasBank || 0);
         totalDebt = Number(d.totalDebt || 0);
         if (Array.isArray(d.entries)) {
@@ -243,7 +243,7 @@
       .filter((e) => e.type === "OUT")
       .reduce((a, b) => a + b.amount, 0)
   );
-  let currentBalance = $derived(kasLaci + bcaBalance);
+  let currentBalance = $derived(kasLaci + bankBalance);
 
   // Pagination & Sorting State
   const PAGE_SIZE = 25;
@@ -593,8 +593,8 @@
     <MetricCard
       title="Saldo Kas & Bank"
       value={formatRupiah(currentBalance, false)}
-      subtext={bcaBalance > 0
-        ? `Laci: ${formatRupiah(kasLaci)} • Bank: ${formatRupiah(bcaBalance)}`
+      subtext={bankBalance > 0
+        ? `Laci: ${formatRupiah(kasLaci)} • Bank: ${formatRupiah(bankBalance)}`
         : `Saldo Kasir: ${formatRupiah(kasLaci)}`}
       icon={Wallet}
       variant="brand"
@@ -633,7 +633,7 @@
         {formatRupiah(qrisBalance)}
       </div>
       <div class="text-xs text-blue-100/80">
-        Rekening Tujuan: <strong>{tenantStore.current.bankName} {tenantStore.current.bankAccountNumber}</strong> ({tenantStore.current.bankAccountHolder}) &bull; Auto-sweep setiap 23:00 WIB
+        Rekening Tujuan: <strong>{tenantStore.primaryBankAccount.bank} {tenantStore.primaryBankAccount.accountNumber}</strong> ({tenantStore.primaryBankAccount.accountHolder}) &bull; Auto-sweep setiap 23:00 WIB
       </div>
     </div>
 
@@ -961,11 +961,16 @@
             id="exp-acc"
             value={expenseForm.account}
             onchange={(val) =>
-              (expenseForm.account = val as "KAS_LACI" | "KAS_BRANKAS" | "BANK_BCA")}
+              (expenseForm.account = String(val))}
             options={[
               { value: "KAS_LACI", label: "Kas Kecil / Laci Kasir" },
               { value: "KAS_BRANKAS", label: "Kas Brankas Apotek" },
-              { value: "BANK_BCA", label: "Rekening Bank BCA" }
+              ...(tenantStore.current.bankAccounts && tenantStore.current.bankAccounts.length > 0
+                ? tenantStore.current.bankAccounts.map((a) => ({
+                    value: `BANK_${a.bank.toUpperCase()}`,
+                    label: `Rekening ${a.bank} (${a.accountNumber})`
+                  }))
+                : [{ value: "BANK_TRANSFER", label: "Rekening Bank Operasional" }])
             ]}
           />
           {#if expenseForm.account === "KAS_LACI"}
@@ -1217,9 +1222,9 @@
         <div class="space-y-3 text-xs">
           <div class="bg-slate-50 p-3 rounded-xl border border-slate-100 space-y-1.5">
             <div class="text-slate-500 text-[11px]">Rekening Bank Tujuan:</div>
-            <div class="font-bold text-slate-800 text-sm">{tenantStore.current.bankName}</div>
-            <div class="font-mono text-slate-700">No. Rek: <strong>{tenantStore.current.bankAccountNumber}</strong></div>
-            <div class="text-[11px] text-slate-500">A/N: {tenantStore.current.bankAccountHolder}</div>
+            <div class="font-bold text-slate-800 text-sm">{tenantStore.primaryBankAccount.bank}</div>
+            <div class="font-mono text-slate-700">No. Rek: <strong>{tenantStore.primaryBankAccount.accountNumber}</strong></div>
+            <div class="text-[11px] text-slate-500">A/N: {tenantStore.primaryBankAccount.accountHolder}</div>
           </div>
 
           <div>

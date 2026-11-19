@@ -1185,7 +1185,8 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         })
         .where(eq(schema.salesTransactions.id, transactionId));
 
-      const acc = (paymentMethod || "KAS_TUNAI").toUpperCase().includes("BCA") ? "BANK_BCA" : "KAS_LACI";
+      const upperMethod = (paymentMethod || "KAS_TUNAI").toUpperCase();
+      const acc = upperMethod.includes("TRANSFER") || upperMethod.includes("BANK") || upperMethod.includes("BCA") || upperMethod.includes("BRI") || upperMethod.includes("MANDIRI") ? "BANK_TRANSFER" : "KAS_LACI";
       await db.insert(schema.cashMutations).values({
         id: crypto.randomUUID(),
         tenantId: sale.tenantId,

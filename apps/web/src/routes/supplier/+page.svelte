@@ -254,7 +254,7 @@
   let isPayPbfDebtModalOpen = $state(false);
   let selectedPbfDebt = $state<any>(null);
   let pbfPaymentAmount = $state(0);
-  let pbfPaymentMethod = $state("TRANSFER_BCA");
+  let pbfPaymentMethod = $state("TRANSFER_BRI");
   let pbfPaymentRef = $state("");
   let isSavingPayment = $state(false);
 
@@ -262,7 +262,7 @@
     selectedPbfDebt = d;
     pbfPaymentAmount = d.totalDebt;
     pbfPaymentRef = "";
-    pbfPaymentMethod = "TRANSFER_BCA";
+    pbfPaymentMethod = "TRANSFER_BRI";
     isPayPbfDebtModalOpen = true;
   }
 
@@ -1198,7 +1198,7 @@
             id="pbf-pay-meth"
             bind:value={pbfPaymentMethod}
             options={[
-              "TRANSFER_BCA (Rekening BCA Apotek)",
+              "TRANSFER_BRI (Rekening BRI Apotek)",
               "TRANSFER_MANDIRI (Rekening Mandiri)",
               "BILYET_GIRO (Giro Bank)",
               "KAS_KASIR (Kas Operasional)"
@@ -1239,7 +1239,7 @@
             id="pbf-pay-ref"
             type="text"
             bind:value={pbfPaymentRef}
-            placeholder="Contoh: TF-BCA-99821 atau No. Warkat Giro"
+            placeholder="Contoh: TF-BRI-99821 atau No. Warkat Giro"
             class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono text-xs"
           />
         </div>

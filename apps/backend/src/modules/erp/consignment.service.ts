@@ -1060,8 +1060,8 @@ export class ConsignmentService {
       if (totalPaidAmount > 0) {
         const upperMethod = paymentMethod.toUpperCase();
         const account =
-          upperMethod.includes("BCA") || upperMethod.includes("TRANSFER") || upperMethod.includes("BANK")
-            ? "BANK_BCA"
+          upperMethod.includes("TRANSFER") || upperMethod.includes("BANK") || upperMethod.includes("BCA") || upperMethod.includes("BRI") || upperMethod.includes("MANDIRI")
+            ? "BANK_TRANSFER"
             : "KAS_LACI";
 
         await tx.insert(schema.cashMutations).values({

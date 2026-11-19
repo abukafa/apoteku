@@ -102,9 +102,9 @@ export class PosService {
         const tenant = {
           id: t0.id,
           name: t0.name,
-          legalName: t0.legalName || "PT Hafidz Farma Medika",
+          legalName: t0.legalName || "PT Putra Mufti Sejahtera",
           tagline: t0.tagline || "Ikhtiar Sehat Keluarga",
-          logoUrl: t0.logoUrl || "/img/brand.png",
+          logoUrl: t0.logoUrl || "/uploads/branding/1794931507963_ahf.png",
           pharmacistName: t0.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
           responsiblePerson: t0.responsiblePerson || t0.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
           sipaNumber: t0.sipaNumber || "500.16.7.2/0289/SIPA/DPMPTSP/II/2026",
@@ -112,22 +112,35 @@ export class PosService {
           siaNumber: t0.siaNumber || "503/0124/SIA/DPMPTSP/2024",
           nib: t0.nib || "1234000567891",
           npwp: t0.npwp || "01.234.567.8-123.000",
-          address: t0.address || "Jl. Raya Cirebon - Kuningan No. 45, Cilimus",
-          city: t0.city || "Kuningan",
+          address: t0.address || "Jl. Letjen Ibrahim Adjie No. 125 Indihiang",
+          city: t0.city || "Tasikmalaya",
           province: t0.province || "Jawa Barat",
-          postalCode: t0.postalCode || "45553",
-          phone: t0.phone || "(0232) 876543",
-          whatsapp: t0.whatsapp || "0812-3456-7890",
-          email: t0.email || "info@hafidzfarma.com",
+          postalCode: t0.postalCode || "46151",
+          phone: t0.phone || "081221672110",
+          whatsapp: t0.whatsapp || "081221672110",
+          email: t0.email || "hafidzfarmaapotek@gmail.com",
           website: t0.website || "https://hafidzfarma.com",
-          bankName: t0.bankName || "BCA",
-          bankAccountNumber: t0.bankAccountNumber || "0541238910",
-          bankAccountHolder: t0.bankAccountHolder || t0.name,
-          bankAccounts: t0.bankAccounts || "[]",
-          signatureUrl: t0.signatureUrl || "/signatures/apt-ghina.png",
-          stampUrl: t0.stampUrl || "/stamps/apotek-hafidz-farma.png",
-          receiptHeader: t0.receiptHeader || "APOTEK HAFIDZ FARMA\nJl. Raya Cirebon - Kuningan No. 45\nTelp: (0232) 876543 / WA: 0812-3456-7890",
-          receiptFooter: t0.receiptFooter || "Semoga Lekas Sembuh • Terima Kasih atas Kepercayaan Anda\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
+          ...(() => {
+            const rawBankAccounts = Array.isArray(t0.bankAccounts)
+              ? t0.bankAccounts
+              : (typeof t0.bankAccounts === "string" ? JSON.parse(t0.bankAccounts || "[]") : []);
+            const primaryAcc = rawBankAccounts.find((a: any) => a?.isDefault) || rawBankAccounts[0] || {
+              bank: "BRI",
+              accountNumber: "0123-01-000456-50-8",
+              accountHolder: t0.name || "Apotek Hafidz Farma",
+              isDefault: true
+            };
+            return {
+              bankName: primaryAcc.bank || "BRI",
+              bankAccountNumber: primaryAcc.accountNumber || "0123-01-000456-50-8",
+              bankAccountHolder: primaryAcc.accountHolder || t0.name || "Apotek Hafidz Farma",
+              bankAccounts: rawBankAccounts
+            };
+          })(),
+          signatureUrl: t0.signatureUrl || "/uploads/signatures/1794931571561_Untitled_design.png",
+          stampUrl: t0.stampUrl || "/uploads/branding/1794931676593_pngtree-example-sample-grungy-stamp-vector-png-image_15560590.png",
+          receiptHeader: t0.receiptHeader || "APOTEK HAFIDZ FARMA\nJl. Letjen Ibrahim Adjie No. 125 Indihiang, Kota Tasikmalaya\nTelp / WA: 081221672110",
+          receiptFooter: t0.receiptFooter || "Semoga Lekas Sembuh & Terima Kasih\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
           taxPercent: Number(t0.taxPercent || 11)
         };
 
@@ -135,10 +148,10 @@ export class PosService {
           id: branchData[0].id,
           code: branchData[0].code,
           name: branchData[0].name,
-          address: branchData[0].address || t0.address || "Jl. Raya Cirebon - Kuningan No. 45, Cilimus",
-          phone: branchData[0].phone || t0.phone || "(0232) 876543",
+          address: branchData[0].address || t0.address || "Jl. Letjen Ibrahim Adjie No. 125 Indihiang",
+          phone: branchData[0].phone || t0.phone || "081221672110",
           receiptHeader: branchData[0].receiptHeader || t0.receiptHeader || "APOTEK HAFIDZ FARMA",
-          receiptFooter: branchData[0].receiptFooter || t0.receiptFooter || "Semoga Lekas Sembuh"
+          receiptFooter: branchData[0].receiptFooter || t0.receiptFooter || "Semoga Lekas Sembuh & Terima Kasih"
         };
 
         // Shift kasir aktif

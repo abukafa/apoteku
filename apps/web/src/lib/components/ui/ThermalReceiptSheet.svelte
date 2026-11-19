@@ -203,9 +203,9 @@
     aria-hidden="true"
   >
     <div class="text-center space-y-0.5 mb-1.5">
-      <div class="font-bold text-[12px] tracking-wide">{receipt.storeName || tenantStore.current.name}</div>
-      <div class="font-semibold text-[10.5px]">{receipt.branchName || tenantStore.current.city}</div>
-      <div class="text-[9.5px]">Telp: {receipt.branchPhone || tenantStore.current.phone}</div>
+      <div class="font-bold text-[12px] tracking-wide">{receipt.branchName || tenantStore.current.name}</div>
+      <div class="font-semibold text-[10.5px]">{tenantStore.current.address}</div>
+      <div class="text-[9.5px]">Telp/WA: {receipt.branchPhone || tenantStore.current.phone}</div>
       {#if receipt.sia || tenantStore.current.siaNumber}
         <div class="text-[9.5px]">SIA: {receipt.sia || tenantStore.current.siaNumber}</div>
       {/if}

@@ -27,6 +27,7 @@
     triggerThermalPrint,
     type ThermalReceiptData
   } from "$lib/components/ui/ThermalReceiptSheet.svelte";
+  import ThermalReceiptPaper from "$lib/components/ui/ThermalReceiptPaper.svelte";
   import {
     Search,
     Barcode,
@@ -2219,7 +2220,7 @@
       <div class="flex items-center justify-between pb-2 border-b border-surface-border">
         <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
           <CreditCard class="w-5 h-5 text-brand-blue" />
-          Pembayaran POS
+          Pembayaran
         </h3>
         <button onclick={closeCheckoutModal} class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100" title="Tutup (Esc)">
           <X class="w-5 h-5" />
@@ -2558,8 +2559,8 @@
           class="flex-1 py-2.5 px-4 rounded-xl font-bold text-xs shadow-card flex items-center justify-center gap-1.5 transition-all cursor-pointer {selectedPaymentMethod === 'QRIS' && qrisStatus !== 'PAID' ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : selectedPaymentMethod === 'TEMPO' && (!selectedCustomer || selectedCustomer.id === 'cust-general') ? 'bg-amber-600 hover:bg-amber-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'}"
         >
           <CheckCircle2 class="w-4 h-4" />
-          <span>{selectedPaymentMethod === 'TEMPO' ? 'Simpan' : 'Cetak'}</span>
-          <kbd class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-black bg-emerald-800 text-emerald-100 border border-emerald-500/40">Enter / F8</kbd>
+          <span>{selectedPaymentMethod === 'TEMPO' ? 'Save' : 'Preview'}</span>
+          <kbd class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-black {selectedPaymentMethod === 'QRIS' && qrisStatus !== 'PAID' ? 'bg-slate-400 text-slate-600 border border-slate-500/40' : 'bg-emerald-800 text-emerald-100 border border-emerald-500/40'}">Enter / F8</kbd>
         </button>
       </div>
     </div>
@@ -2577,8 +2578,8 @@
     }}
     role="presentation"
   >
-    <div class="bg-white/95 backdrop-blur-xl rounded-2xl max-w-md w-full p-6 shadow-2xl border border-white/80 space-y-4 my-auto">
-      <div class="flex items-center justify-between pb-2 border-b border-surface-border">
+    <div class="bg-white/95 backdrop-blur-xl rounded-2xl max-w-md w-full p-4 shadow-2xl border border-white/80 space-y-4 my-auto">
+      <div class="flex items-center justify-between pb-2">
         <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
           <Printer class="w-5 h-5 text-emerald-600" />
           Nota Penjualan
@@ -2588,9 +2589,9 @@
         </button>
       </div>
 
-      <!-- Thermal Receipt Box (Preview di Layar) -->
-      <div class="bg-slate-900 text-emerald-400 font-mono text-[11px] p-4 rounded-lg overflow-x-auto max-h-[350px] whitespace-pre no-scrollbar">
-        {receiptTextPreview}
+      <!-- Thermal Receipt Box (Preview Nyata Kertas Struk Sesuai Print Dialog) -->
+      <div class="bg-slate-100/90 p-3 sm:p-4 rounded-xl overflow-y-auto no-scrollbar max-h-[60vh] sm:max-h-[500px] flex justify-center items-start border border-slate-200 shadow-inner">
+        <ThermalReceiptPaper receipt={activeThermalReceipt} paperWidth="80mm" />
       </div>
 
       <div class="flex items-center gap-2">
@@ -2599,7 +2600,7 @@
           class="flex-1 py-2 px-4 rounded-xl bg-brand-blue text-white font-bold text-xs shadow-card flex items-center justify-center gap-1.5 hover:bg-brand-blue-700 cursor-pointer"
         >
           <Printer class="w-4 h-4" />
-          <span>Cetak Thermal (58mm/80mm)</span>
+          <span>Cetak</span>
           <kbd class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-blue-800 text-blue-100">Enter / F8</kbd>
         </button>
         <button

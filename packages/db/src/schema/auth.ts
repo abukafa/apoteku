@@ -12,6 +12,15 @@ import {
   jsonb
 } from "drizzle-orm/pg-core";
 
+export interface BankAccountItem {
+  id?: string;
+  bank: string;
+  accountNumber: string;
+  accountHolder: string;
+  isDefault?: boolean;
+  branch?: string;
+}
+
 // 1. TENANTS & CABANG
 export const tenants = pgTable("tenants", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -40,11 +49,8 @@ export const tenants = pgTable("tenants", {
   email: varchar("email", { length: 100 }),
   website: varchar("website", { length: 100 }),
 
-  // Rekening Bank
-  bankName: varchar("bank_name", { length: 100 }),
-  bankAccountNumber: varchar("bank_account_number", { length: 100 }),
-  bankAccountHolder: varchar("bank_account_holder", { length: 255 }),
-  bankAccounts: text("bank_accounts"),
+  // Rekening Bank (Multi Akun JSONB)
+  bankAccounts: jsonb("bank_accounts").$type<BankAccountItem[]>().default([]),
 
   // Percetakan Dokumen & Legalitas Cetak
   signatureUrl: text("signature_url"),

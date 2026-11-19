@@ -1186,15 +1186,25 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         if (!tenantRow) {
           return { success: false, error: "Data tenant belum ditemukan di database" };
         }
+        const rawAccounts = Array.isArray(tenantRow.bankAccounts)
+          ? tenantRow.bankAccounts
+          : (typeof tenantRow.bankAccounts === "string" ? JSON.parse(tenantRow.bankAccounts || "[]") : []);
+        const primaryAcc = rawAccounts.find((a: any) => a.isDefault) || rawAccounts[0] || {
+          bank: "BRI",
+          accountNumber: "0123-01-000456-50-8",
+          accountHolder: tenantRow.name,
+          isDefault: true
+        };
+
         return {
           success: true,
           data: {
             id: tenantRow.id,
             code: tenantRow.code,
             name: tenantRow.name,
-            legalName: tenantRow.legalName || "PT Hafidz Farma Medika",
+            legalName: tenantRow.legalName || "PT Putra Mufti Sejahtera",
             tagline: tenantRow.tagline || "Ikhtiar Sehat Keluarga",
-            logoUrl: tenantRow.logoUrl || "/img/brand.png",
+            logoUrl: tenantRow.logoUrl || "/uploads/branding/1794931507963_ahf.png",
             pharmacistName: tenantRow.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
             responsiblePerson: tenantRow.responsiblePerson || tenantRow.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
             sipaNumber: tenantRow.sipaNumber || "500.16.7.2/0289/SIPA/DPMPTSP/II/2026",
@@ -1202,22 +1212,22 @@ export const authRoutes = new Elysia({ prefix: "/api" })
             siaNumber: tenantRow.siaNumber || "503/0124/SIA/DPMPTSP/2024",
             nib: tenantRow.nib || "1234000567891",
             npwp: tenantRow.npwp || "01.234.567.8-123.000",
-            address: tenantRow.address || "Jl. Raya Cirebon - Kuningan No. 45, Cilimus",
-            city: tenantRow.city || "Kuningan",
+            address: tenantRow.address || "Jl. Letjen Ibrahim Adjie No. 125 Indihiang",
+            city: tenantRow.city || "Tasikmalaya",
             province: tenantRow.province || "Jawa Barat",
-            postalCode: tenantRow.postalCode || "45553",
-            phone: tenantRow.phone || "(0232) 876543",
-            whatsapp: tenantRow.whatsapp || "0812-3456-7890",
-            email: tenantRow.email || "info@hafidzfarma.com",
+            postalCode: tenantRow.postalCode || "46151",
+            phone: tenantRow.phone || "081221672110",
+            whatsapp: tenantRow.whatsapp || "081221672110",
+            email: tenantRow.email || "hafidzfarmaapotek@gmail.com",
             website: tenantRow.website || "https://hafidzfarma.com",
-            bankName: tenantRow.bankName || "BCA",
-            bankAccountNumber: tenantRow.bankAccountNumber || "0541238910",
-            bankAccountHolder: tenantRow.bankAccountHolder || tenantRow.name,
-            bankAccounts: tenantRow.bankAccounts || "[]",
-            signatureUrl: tenantRow.signatureUrl || "/signatures/apt-ghina.png",
-            stampUrl: tenantRow.stampUrl || "/stamps/apotek-hafidz-farma.png",
-            receiptHeader: tenantRow.receiptHeader || "APOTEK HAFIDZ FARMA\nJl. Raya Cirebon - Kuningan No. 45\nTelp: (0232) 876543 / WA: 0812-3456-7890",
-            receiptFooter: tenantRow.receiptFooter || "Semoga Lekas Sembuh • Terima Kasih atas Kepercayaan Anda\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
+            bankName: primaryAcc.bank || "BRI",
+            bankAccountNumber: primaryAcc.accountNumber || "0123-01-000456-50-8",
+            bankAccountHolder: primaryAcc.accountHolder || tenantRow.name,
+            bankAccounts: rawAccounts,
+            signatureUrl: tenantRow.signatureUrl || "/uploads/signatures/1794931571561_Untitled_design.png",
+            stampUrl: tenantRow.stampUrl || "/uploads/branding/1794931676593_pngtree-example-sample-grungy-stamp-vector-png-image_15560590.png",
+            receiptHeader: tenantRow.receiptHeader || "APOTEK HAFIDZ FARMA\nJl. Letjen Ibrahim Adjie No. 125 Indihiang, Kota Tasikmalaya\nTelp / WA: 081221672110",
+            receiptFooter: tenantRow.receiptFooter || "Semoga Lekas Sembuh & Terima Kasih\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
             taxPercent: Number(tenantRow.taxPercent || 11),
             isActive: tenantRow.isActive,
             createdAt: tenantRow.createdAt
@@ -1270,10 +1280,9 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         if (body.whatsapp !== undefined) updatePayload.whatsapp = body.whatsapp?.trim() || null;
         if (body.email !== undefined) updatePayload.email = body.email?.trim() || null;
         if (body.website !== undefined) updatePayload.website = body.website?.trim() || null;
-        if (body.bankName !== undefined) updatePayload.bankName = body.bankName?.trim() || null;
-        if (body.bankAccountNumber !== undefined) updatePayload.bankAccountNumber = body.bankAccountNumber?.trim() || null;
-        if (body.bankAccountHolder !== undefined) updatePayload.bankAccountHolder = body.bankAccountHolder?.trim() || null;
-        if (body.bankAccounts !== undefined) updatePayload.bankAccounts = typeof body.bankAccounts === "string" ? body.bankAccounts : JSON.stringify(body.bankAccounts);
+        if (body.bankAccounts !== undefined) {
+          updatePayload.bankAccounts = typeof body.bankAccounts === "string" ? JSON.parse(body.bankAccounts) : body.bankAccounts;
+        }
         if (body.signatureUrl !== undefined) updatePayload.signatureUrl = body.signatureUrl?.trim() || null;
         if (body.stampUrl !== undefined) updatePayload.stampUrl = body.stampUrl?.trim() || null;
         if (body.receiptHeader !== undefined) updatePayload.receiptHeader = body.receiptHeader || null;
@@ -1292,6 +1301,16 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           return { success: false, error: "Tenant tidak ditemukan" };
         }
 
+        const rawUpdatedAccounts = Array.isArray(updated.bankAccounts)
+          ? updated.bankAccounts
+          : (typeof updated.bankAccounts === "string" ? JSON.parse(updated.bankAccounts || "[]") : []);
+        const primaryUpdatedAcc = rawUpdatedAccounts.find((a: any) => a.isDefault) || rawUpdatedAccounts[0] || {
+          bank: "BRI",
+          accountNumber: "0123-01-000456-50-8",
+          accountHolder: updated.name,
+          isDefault: true
+        };
+
         return {
           success: true,
           message: `Data organisasi "${updated.name}" berhasil diperbarui`,
@@ -1299,9 +1318,9 @@ export const authRoutes = new Elysia({ prefix: "/api" })
             id: updated.id,
             code: updated.code,
             name: updated.name,
-            legalName: updated.legalName || "PT Hafidz Farma Medika",
+            legalName: updated.legalName || "PT Putra Mufti Sejahtera",
             tagline: updated.tagline || "Ikhtiar Sehat Keluarga",
-            logoUrl: updated.logoUrl || "/img/brand.png",
+            logoUrl: updated.logoUrl || "/uploads/branding/1794931507963_ahf.png",
             pharmacistName: updated.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
             responsiblePerson: updated.responsiblePerson || updated.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
             sipaNumber: updated.sipaNumber || "500.16.7.2/0289/SIPA/DPMPTSP/II/2026",
@@ -1309,22 +1328,22 @@ export const authRoutes = new Elysia({ prefix: "/api" })
             siaNumber: updated.siaNumber || "503/0124/SIA/DPMPTSP/2024",
             nib: updated.nib || "1234000567891",
             npwp: updated.npwp || "01.234.567.8-123.000",
-            address: updated.address || "Jl. Raya Cirebon - Kuningan No. 45, Cilimus",
-            city: updated.city || "Kuningan",
+            address: updated.address || "Jl. Letjen Ibrahim Adjie No. 125 Indihiang",
+            city: updated.city || "Tasikmalaya",
             province: updated.province || "Jawa Barat",
-            postalCode: updated.postalCode || "45553",
-            phone: updated.phone || "(0232) 876543",
-            whatsapp: updated.whatsapp || "0812-3456-7890",
-            email: updated.email || "info@hafidzfarma.com",
+            postalCode: updated.postalCode || "46151",
+            phone: updated.phone || "081221672110",
+            whatsapp: updated.whatsapp || "081221672110",
+            email: updated.email || "hafidzfarmaapotek@gmail.com",
             website: updated.website || "https://hafidzfarma.com",
-            bankName: updated.bankName || "BCA",
-            bankAccountNumber: updated.bankAccountNumber || "0541238910",
-            bankAccountHolder: updated.bankAccountHolder || updated.name,
-            bankAccounts: updated.bankAccounts || "[]",
-            signatureUrl: updated.signatureUrl || "/signatures/apt-ghina.png",
-            stampUrl: updated.stampUrl || "/stamps/apotek-hafidz-farma.png",
-            receiptHeader: updated.receiptHeader || "APOTEK HAFIDZ FARMA\nJl. Raya Cirebon - Kuningan No. 45\nTelp: (0232) 876543 / WA: 0812-3456-7890",
-            receiptFooter: updated.receiptFooter || "Semoga Lekas Sembuh • Terima Kasih atas Kepercayaan Anda\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
+            bankName: primaryUpdatedAcc.bank || "BRI",
+            bankAccountNumber: primaryUpdatedAcc.accountNumber || "0123-01-000456-50-8",
+            bankAccountHolder: primaryUpdatedAcc.accountHolder || updated.name,
+            bankAccounts: rawUpdatedAccounts,
+            signatureUrl: updated.signatureUrl || "/uploads/signatures/1794931571561_Untitled_design.png",
+            stampUrl: updated.stampUrl || "/uploads/branding/1794931676593_pngtree-example-sample-grungy-stamp-vector-png-image_15560590.png",
+            receiptHeader: updated.receiptHeader || "APOTEK HAFIDZ FARMA\nJl. Letjen Ibrahim Adjie No. 125 Indihiang, Kota Tasikmalaya\nTelp / WA: 081221672110",
+            receiptFooter: updated.receiptFooter || "Semoga Lekas Sembuh & Terima Kasih\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
             taxPercent: Number(updated.taxPercent || 11),
             isActive: updated.isActive,
             createdAt: updated.createdAt

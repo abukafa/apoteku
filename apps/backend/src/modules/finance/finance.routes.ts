@@ -153,7 +153,7 @@ export const financeRoutes = new Elysia({ prefix: "/api/finance" })
       }),
       detail: {
         tags: ["Keuangan & Hutang"],
-        summary: "Penarikan Dana / Settlement Saldo QRIS Xendit ke Rekening BCA"
+        summary: "Penarikan Dana / Settlement Saldo QRIS Xendit ke Rekening Bank Operasional"
       }
     }
   )

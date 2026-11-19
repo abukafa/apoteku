@@ -376,7 +376,7 @@
   let isPayDebtModalOpen = $state(false);
   let selectedInvoiceForPayment = $state<PurchaseInvoiceRecord | null>(null);
   let paymentAmount = $state(0);
-  let paymentMethod = $state("TRANSFER_BCA");
+  let paymentMethod = $state("TRANSFER_BRI");
 
   let isSettleKsnModalOpen = $state(false);
   let selectedKsnForSettle = $state<ConsignmentRecord | null>(null);
@@ -3076,7 +3076,7 @@
             id="pay-method"
             bind:value={paymentMethod}
             options={[
-              "TRANSFER_BCA (Rekening Apotek BCA)",
+              "TRANSFER_BRI (Rekening Apotek BRI)",
               "TRANSFER_MANDIRI (Rekening Mandiri)",
               "BILYET_GIRO (Giro Jatuh Tempo)",
               "KAS_KASIR (Tunai Kas Operasional)"
@@ -3127,7 +3127,7 @@
     }}
     role="presentation"
   >
-    <div class="bg-white/95 backdrop-blur-xl rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto max-h-[92vh] overflow-y-auto scrollbar-minimalist">
+    <div class="bg-white/95 backdrop-blur-xl rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto max-h-[92vh] overflow-y-auto scrollbar-minimalist">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <div class="flex items-center gap-2 text-slate-900 font-bold">
           <Printer class="w-5 h-5 text-brand-blue" />
@@ -3597,7 +3597,7 @@
           bind:value={ksnSettleMethod}
           options={[
             "KAS_KASIR (Tunai Kas Operasional)",
-            "TRANSFER_BCA (Transfer Rekening Vendor)"
+            "TRANSFER_BANK (Transfer Rekening Vendor)"
           ]}
         />
       </div>

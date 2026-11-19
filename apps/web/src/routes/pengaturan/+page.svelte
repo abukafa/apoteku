@@ -34,7 +34,8 @@
     UploadCloud,
     ImageIcon,
     AlertCircle,
-    Search
+    Search,
+    CreditCard
   } from "lucide-svelte";
   import {
     PERMISSION_DEFINITIONS,
@@ -52,6 +53,12 @@
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import { portal } from "$lib/actions/portal";
   import { api } from "$lib/services/api";
+  import { localDb } from "@apoteku/db/client-indexeddb";
+  import ThermalReceiptSheet, {
+    triggerThermalPrint,
+    type ThermalReceiptData
+  } from "$lib/components/ui/ThermalReceiptSheet.svelte";
+  import ThermalReceiptPaper from "$lib/components/ui/ThermalReceiptPaper.svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import SortableTh from "$lib/components/ui/SortableTh.svelte";
   import type { SortDirection, SortState } from "$lib/components/ui/DataTable.types";
@@ -89,9 +96,9 @@
     id: "",
     code: "AHF",
     name: "Apotek Hafidz Farma",
-    legalName: "PT Hafidz Farma Medika",
+    legalName: "PT Putra Mufti Sejahtera",
     tagline: "Ikhtiar Sehat Keluarga",
-    logoUrl: "/img/brand.png",
+    logoUrl: "/uploads/branding/1794931507963_ahf.png",
     pharmacistName: "apt. Ghina Nadhifah, S.Farm.",
     responsiblePerson: "apt. Ghina Nadhifah, S.Farm.",
     sipaNumber: "500.16.7.2/0289/SIPA/DPMPTSP/II/2026",
@@ -99,26 +106,154 @@
     siaNumber: "503/0124/SIA/DPMPTSP/2024",
     nib: "1234000567891",
     npwp: "01.234.567.8-123.000",
-    address: "Jl. Raya Cirebon - Kuningan No. 45, Cilimus",
-    city: "Kuningan",
+    address: "Jl. Letjen Ibrahim Adjie No. 125 Indihiang",
+    city: "Tasikmalaya",
     province: "Jawa Barat",
-    postalCode: "45553",
-    phone: "(0232) 876543",
-    whatsapp: "0812-3456-7890",
-    email: "info@hafidzfarma.com",
+    postalCode: "46151",
+    phone: "081221672110",
+    whatsapp: "081221672110",
+    email: "hafidzfarmaapotek@gmail.com",
     website: "https://hafidzfarma.com",
-    bankName: "BCA",
-    bankAccountNumber: "0541238910",
+    bankName: "BRI",
+    bankAccountNumber: "0123-01-000456-50-8",
     bankAccountHolder: "Apotek Hafidz Farma",
-    signatureUrl: "/signatures/apt-ghina.png",
-    stampUrl: "/stamps/apotek-hafidz-farma.png",
-    receiptHeader: "APOTEK HAFIDZ FARMA\nJl. Raya Cirebon - Kuningan No. 45\nTelp: (0232) 876543 / WA: 0812-3456-7890",
-    receiptFooter: "Semoga Lekas Sembuh • Terima Kasih atas Kepercayaan Anda\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
+    bankAccounts: [
+      { bank: "BRI", accountNumber: "0123-01-000456-50-8", accountHolder: "Apotek Hafidz Farma", isDefault: true },
+      { bank: "Mandiri", accountNumber: "1310098765432", accountHolder: "Apotek Hafidz Farma", isDefault: false }
+    ],
+    signatureUrl: "/uploads/signatures/1794931571561_Untitled_design.png",
+    stampUrl: "/uploads/branding/1794931676593_pngtree-example-sample-grungy-stamp-vector-png-image_15560590.png",
+    receiptHeader: "APOTEK HAFIDZ FARMA\nJl. Letjen Ibrahim Adjie No. 125 Indihiang, Kota Tasikmalaya\nTelp / WA: 081221672110",
+    receiptFooter: "Semoga Lekas Sembuh & Terima Kasih\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
     taxPercent: 11,
     isActive: true
   });
   let isSavingTenant = $state(false);
   let tenantError = $state("");
+
+  // Multi-Bank Accounts Management State & Modal
+  let isBankModalOpen = $state(false);
+  let editingBankIndex = $state<number | null>(null);
+  let bankAccountForm = $state<{
+    bank: string;
+    accountNumber: string;
+    accountHolder: string;
+    isDefault: boolean;
+  }>({
+    bank: "BRI",
+    accountNumber: "",
+    accountHolder: "Apotek Hafidz Farma",
+    isDefault: false
+  });
+  let bankModalError = $state("");
+
+  function openAddBankModal() {
+    editingBankIndex = null;
+    bankModalError = "";
+    bankAccountForm = {
+      bank: "BRI",
+      accountNumber: "",
+      accountHolder: tenantForm.name || "Apotek Hafidz Farma",
+      isDefault: (tenantForm.bankAccounts || []).length === 0
+    };
+    isBankModalOpen = true;
+  }
+
+  function openEditBankModal(index: number) {
+    if (!tenantForm.bankAccounts || !tenantForm.bankAccounts[index]) return;
+    editingBankIndex = index;
+    bankModalError = "";
+    const target = tenantForm.bankAccounts[index];
+    bankAccountForm = {
+      bank: target.bank || "BRI",
+      accountNumber: target.accountNumber || "",
+      accountHolder: target.accountHolder || tenantForm.name || "Apotek Hafidz Farma",
+      isDefault: Boolean(target.isDefault)
+    };
+    isBankModalOpen = true;
+  }
+
+  function handleSaveBankAccount() {
+    bankModalError = "";
+    const bank = bankAccountForm.bank.trim();
+    const accNo = bankAccountForm.accountNumber.trim();
+    const accHolder = bankAccountForm.accountHolder.trim();
+
+    if (!bank) {
+      bankModalError = "Nama Bank wajib diisi.";
+      return;
+    }
+    if (!accNo) {
+      bankModalError = "Nomor Rekening wajib diisi.";
+      return;
+    }
+    if (!accHolder) {
+      bankModalError = "Atas Nama Rekening wajib diisi.";
+      return;
+    }
+
+    if (!Array.isArray(tenantForm.bankAccounts)) {
+      tenantForm.bankAccounts = [];
+    }
+
+    if (bankAccountForm.isDefault) {
+      tenantForm.bankAccounts.forEach((a) => (a.isDefault = false));
+    }
+
+    const item = {
+      bank,
+      accountNumber: accNo,
+      accountHolder: accHolder,
+      isDefault: bankAccountForm.isDefault
+    };
+
+    if (editingBankIndex !== null && editingBankIndex >= 0) {
+      tenantForm.bankAccounts[editingBankIndex] = item;
+    } else {
+      tenantForm.bankAccounts.push(item);
+    }
+
+    if (!tenantForm.bankAccounts.some((a) => a.isDefault)) {
+      tenantForm.bankAccounts[0].isDefault = true;
+    }
+
+    const def = tenantForm.bankAccounts.find((a) => a.isDefault) || tenantForm.bankAccounts[0];
+    tenantForm.bankName = def.bank;
+    tenantForm.bankAccountNumber = def.accountNumber;
+    tenantForm.bankAccountHolder = def.accountHolder;
+
+    isBankModalOpen = false;
+  }
+
+  function handleSetDefaultBank(index: number) {
+    if (!tenantForm.bankAccounts || !tenantForm.bankAccounts[index]) return;
+    tenantForm.bankAccounts.forEach((a, i) => {
+      a.isDefault = i === index;
+    });
+    const def = tenantForm.bankAccounts[index];
+    tenantForm.bankName = def.bank;
+    tenantForm.bankAccountNumber = def.accountNumber;
+    tenantForm.bankAccountHolder = def.accountHolder;
+  }
+
+  function handleDeleteBank(index: number) {
+    if (!tenantForm.bankAccounts || !tenantForm.bankAccounts[index]) return;
+    if (tenantForm.bankAccounts.length <= 1) {
+      alertStore.warning("Perhatian", "Minimal harus tersisa 1 rekening bank operasional apotek.");
+      return;
+    }
+    const wasDefault = tenantForm.bankAccounts[index].isDefault;
+    tenantForm.bankAccounts.splice(index, 1);
+    if (wasDefault && tenantForm.bankAccounts.length > 0) {
+      tenantForm.bankAccounts[0].isDefault = true;
+    }
+    const def = tenantForm.bankAccounts.find((a) => a.isDefault) || tenantForm.bankAccounts[0];
+    if (def) {
+      tenantForm.bankName = def.bank;
+      tenantForm.bankAccountNumber = def.accountNumber;
+      tenantForm.bankAccountHolder = def.accountHolder;
+    }
+  }
 
   // Media Upload State (Logo, TTD, Cap Stempel)
   let isUploadingLogo = $state(false);
@@ -714,7 +849,13 @@
       ]);
       if (tenantStore.current) {
         tenantForm = {
-          ...tenantStore.current
+          ...tenantStore.current,
+          bankAccounts: Array.isArray(tenantStore.current.bankAccounts) && tenantStore.current.bankAccounts.length > 0
+            ? JSON.parse(JSON.stringify(tenantStore.current.bankAccounts))
+            : [
+                { bank: "BRI", accountNumber: "0123-01-000456-50-8", accountHolder: "Apotek Hafidz Farma", isDefault: true },
+                { bank: "Mandiri", accountNumber: "1310098765432", accountHolder: "Apotek Hafidz Farma", isDefault: false }
+              ]
         };
       }
       if (branchRes?.success && Array.isArray(branchRes.data) && branchRes.data.length > 0) {
@@ -749,6 +890,7 @@
     }
 
     await loadMasterFoundationData();
+    await refreshOfflineDiagnostics();
   });
 
   async function handleSaveTenant() {
@@ -764,11 +906,27 @@
     }
     isSavingTenant = true;
     try {
+      if (Array.isArray(tenantForm.bankAccounts) && tenantForm.bankAccounts.length > 0) {
+        if (!tenantForm.bankAccounts.some((a) => a.isDefault)) {
+          tenantForm.bankAccounts[0].isDefault = true;
+        }
+        const def = tenantForm.bankAccounts.find((a) => a.isDefault) || tenantForm.bankAccounts[0];
+        tenantForm.bankName = def.bank;
+        tenantForm.bankAccountNumber = def.accountNumber;
+        tenantForm.bankAccountHolder = def.accountHolder;
+      }
+
       const res = await tenantStore.updateTenant({
-        ...tenantForm
+        ...tenantForm,
+        bankAccounts: tenantForm.bankAccounts
       });
       if (res?.success && res.data) {
-        tenantForm = { ...res.data };
+        tenantForm = {
+          ...res.data,
+          bankAccounts: Array.isArray(res.data.bankAccounts) && res.data.bankAccounts.length > 0
+            ? JSON.parse(JSON.stringify(res.data.bankAccounts))
+            : tenantForm.bankAccounts
+        };
         saveSuccessMessage = "Data organisasi dan legalitas apotek berhasil diperbarui!";
         setTimeout(() => (saveSuccessMessage = ""), 3000);
       } else {
@@ -980,6 +1138,112 @@
       type: "success",
       duration: 3500
     });
+  }
+
+  // Printer & ESC/POS State
+  let printerConnection = $state("system");
+  let printerPaperWidth = $state<"58mm" | "80mm">("80mm");
+  let printerBaudRate = $state("9600");
+  let cashDrawerSetting = $state("auto");
+  let isTestingPrinter = $state(false);
+
+  let testReceiptData = $derived<ThermalReceiptData>({
+    storeName: (tenantStore.current?.name || "APOTEK HAFIDZ FARMA").toUpperCase(),
+    branchName: selectedBranch?.name || tenantStore.current?.name || "APOTEK HAFIDZ FARMA 1",
+    branchPhone: selectedBranch?.phone || tenantStore.current?.phone || "081221672110",
+    sia: selectedBranch?.sia || tenantStore.current?.siaNumber || "503/0124/SIA/DPMPTSP/2024",
+    pharmacistName: selectedBranch?.pharmacistName || tenantStore.current?.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
+    invoiceNumber: "INV/TEST/2026/001",
+    transactionTime: new Date(),
+    cashierName: authStore.user?.fullName || "Kasir Utama",
+    customerName: "Pasien Umum",
+    priceTier: "UMUM",
+    paymentMethod: "CASH",
+    items: [
+      {
+        name: "Paracetamol 500 mg Tablet",
+        unit: "Strip",
+        quantity: 2,
+        unitPrice: 6500,
+        subtotal: 13000,
+        batches: [{ batchNumber: "BCH-2401", expiryDate: "2027-10-31" }]
+      },
+      {
+        name: "Amoxicillin 500 mg Kapsul",
+        unit: "Strip",
+        quantity: 1,
+        unitPrice: 12000,
+        subtotal: 12000,
+        batches: [{ batchNumber: "AMX-9902", expiryDate: "2026-12-31" }]
+      },
+      {
+        name: "Vitamin C 500 mg IPI",
+        unit: "Botol",
+        quantity: 1,
+        unitPrice: 8500,
+        subtotal: 8500,
+        batches: [{ batchNumber: "VTC-1104", expiryDate: "2028-05-15" }]
+      }
+    ],
+    subtotal: 33500,
+    discountAmount: 0,
+    taxAmount: 0,
+    grandTotal: 33500,
+    paidAmount: 50000,
+    changeAmount: 16500,
+    isReprint: false
+  });
+
+  async function handleTestPrint() {
+    if (!canManageDevices) {
+      alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang menguji perangkat printer (settings:devices:manage).");
+      return;
+    }
+    isTestingPrinter = true;
+    try {
+      alertStore.toast("Membuka printer dialog uji cetak...", "info", "Uji Thermal Printer");
+      await triggerThermalPrint();
+    } catch (e: any) {
+      alertStore.danger("Gagal Cetak", e?.message || "Tidak dapat memicu printer dialog.");
+    } finally {
+      isTestingPrinter = false;
+    }
+  }
+
+  // Offline Diagnostics State (Dynamic from Dexie IndexedDB & Storage API)
+  let offlineDiagnostics = $state({
+    productCount: 0,
+    batchCount: 0,
+    branchStockCount: 0,
+    pendingSaleCount: 0,
+    storageUsedMB: 0,
+    storageQuotaGB: 0,
+    isLoaded: false
+  });
+
+  async function refreshOfflineDiagnostics() {
+    if (typeof window === "undefined") return;
+    try {
+      const [pCount, bCount, sCount, pendCount] = await Promise.all([
+        localDb.products.count().catch(() => 0),
+        localDb.batchStocks.count().catch(() => 0),
+        localDb.branchStocks.count().catch(() => 0),
+        localDb.pendingSales.count().catch(() => 0)
+      ]);
+      offlineDiagnostics.productCount = pCount;
+      offlineDiagnostics.batchCount = bCount;
+      offlineDiagnostics.branchStockCount = sCount;
+      offlineDiagnostics.pendingSaleCount = pendCount;
+
+      if (navigator?.storage?.estimate) {
+        const est = await navigator.storage.estimate();
+        offlineDiagnostics.storageUsedMB = Math.round(((est.usage || 0) / (1024 * 1024)) * 10) / 10;
+        offlineDiagnostics.storageQuotaGB = Math.round(((est.quota || 0) / (1024 * 1024 * 1024)) * 10) / 10;
+      }
+      offlineDiagnostics.isLoaded = true;
+    } catch (err) {
+      console.warn("Gagal membaca diagnostik storage lokal:", err);
+    }
   }
 </script>
 
@@ -1693,59 +1957,124 @@
             </div>
           </div>
 
-          <!-- 4. REKENING BANK & KEUANGAN -->
-          <div class="pt-4 border-t border-slate-100">
-            <h4 class="font-bold text-slate-900 mb-3 text-xs uppercase tracking-wider flex items-center gap-1.5 text-brand-blue-700">
-              <span>4. Rekening Bank Pembayaran & Pajak</span>
-            </h4>
-            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+          <!-- 4. REKENING BANK & PAJAK -->
+          <div class="pt-4 border-t border-slate-100 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <label for="tn-bank" class="font-bold text-slate-700 block mb-1">Nama Bank Utama</label>
-                <input
-                  id="tn-bank"
-                  type="text"
-                  bind:value={tenantForm.bankName}
-                  placeholder="BCA"
-                  class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
-                />
+                <h4 class="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 text-brand-blue-700">
+                  <CreditCard class="w-4 h-4" />
+                  <span>4. Multi-Akun Rekening Bank Operasional & Pajak</span>
+                </h4>
+                <p class="text-[11px] text-slate-500 mt-0.5">
+                  Kelola daftar rekening bank penampung transfer pasien, pembayaran supplier, dan auto-sweep settlement QRIS.
+                </p>
               </div>
 
-              <div>
-                <label for="tn-acc-no" class="font-bold text-slate-700 block mb-1">Nomor Rekening Bank</label>
-                <input
-                  id="tn-acc-no"
-                  type="text"
-                  bind:value={tenantForm.bankAccountNumber}
-                  placeholder="0541238910"
-                  class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
-                />
-              </div>
+              {#if canEditTenant}
+                <button
+                  type="button"
+                  onclick={openAddBankModal}
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-brand-blue text-white rounded-xl text-xs font-bold hover:bg-brand-blue-700 shadow-xs transition-colors cursor-pointer self-start sm:self-auto"
+                >
+                  <Plus class="w-3.5 h-3.5" />
+                  Tambah Akun Bank
+                </button>
+              {/if}
+            </div>
 
-              <div>
-                <label for="tn-acc-name" class="font-bold text-slate-700 block mb-1">Atas Nama Rekening</label>
-                <input
-                  id="tn-acc-name"
-                  type="text"
-                  bind:value={tenantForm.bankAccountHolder}
-                  placeholder="Apotek Hafidz Farma"
-                  class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
-                />
-              </div>
+            <!-- GRID REKENING BANK MULTI-ACCOUNT -->
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {#each (tenantForm.bankAccounts || []) as acc, idx}
+                <div
+                  class="p-4 rounded-2xl border transition-all relative {acc.isDefault
+                    ? 'border-brand-blue/50 bg-blue-50/50 shadow-xs ring-1 ring-brand-blue/20'
+                    : 'border-slate-200 bg-white hover:border-slate-300'}"
+                >
+                  <div class="flex items-center justify-between gap-2 mb-2">
+                    <div class="flex items-center gap-1.5">
+                      <span
+                        class="px-2.5 py-0.5 text-xs font-black rounded-lg {acc.bank.toUpperCase().includes('BRI')
+                          ? 'bg-[#00529C] text-white'
+                          : acc.bank.toUpperCase().includes('MANDIRI')
+                          ? 'bg-[#003d79] text-[#f7b731]'
+                          : acc.bank.toUpperCase().includes('BSI')
+                          ? 'bg-[#00A39D] text-white'
+                          : acc.bank.toUpperCase().includes('BNI')
+                          ? 'bg-[#F15A22] text-white'
+                          : 'bg-slate-800 text-white'}"
+                      >
+                        {acc.bank}
+                      </span>
+                      {#if acc.isDefault}
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                          <CheckCircle2 class="w-3 h-3 text-emerald-600" /> Utama
+                        </span>
+                      {/if}
+                    </div>
 
-              <div>
-                <label for="tn-tax" class="font-bold text-slate-700 block mb-1">Tarif PPN Default (%)</label>
-                <div class="relative">
-                  <input
-                    id="tn-tax"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    max="100"
-                    bind:value={tenantForm.taxPercent}
-                    class="w-full bg-slate-50 border border-slate-200 rounded-xl pl-3 pr-8 py-2 font-mono font-bold text-slate-900 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
-                  />
-                  <Percent class="w-3.5 h-3.5 text-slate-400 absolute right-3 top-2.5" />
+                    {#if canEditTenant}
+                      <div class="flex items-center gap-1">
+                        {#if !acc.isDefault}
+                          <button
+                            type="button"
+                            onclick={() => handleSetDefaultBank(idx)}
+                            title="Jadikan Rekening Utama"
+                            class="text-[11px] font-bold text-brand-blue hover:text-brand-blue-700 px-2 py-0.5 rounded hover:bg-blue-100/60 transition-colors cursor-pointer"
+                          >
+                            Set Utama
+                          </button>
+                        {/if}
+                        <button
+                          type="button"
+                          onclick={() => openEditBankModal(idx)}
+                          title="Edit Rekening"
+                          class="p-1 rounded-lg text-slate-500 hover:text-brand-blue hover:bg-slate-100 transition-colors cursor-pointer"
+                        >
+                          <Edit3 class="w-3.5 h-3.5" />
+                        </button>
+                        {#if (tenantForm.bankAccounts || []).length > 1}
+                          <button
+                            type="button"
+                            onclick={() => handleDeleteBank(idx)}
+                            title="Hapus Rekening"
+                            class="p-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                          >
+                            <Trash2 class="w-3.5 h-3.5" />
+                          </button>
+                        {/if}
+                      </div>
+                    {/if}
+                  </div>
+
+                  <div class="font-mono font-bold text-slate-900 text-base tracking-wide mb-1 select-all">
+                    {acc.accountNumber}
+                  </div>
+                  <div class="text-xs text-slate-600 truncate">
+                    Atas Nama: <strong class="text-slate-800">{acc.accountHolder}</strong>
+                  </div>
                 </div>
+              {/each}
+            </div>
+
+            <!-- TARIF PPN DEFAULT -->
+            <div class="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <label for="tn-tax" class="font-bold text-slate-800 text-xs block">Tarif PPN Standar Apotek (%)</label>
+                <p class="text-[11px] text-slate-500">
+                  Diterapkan otomatis untuk faktur pembelian SP/PBF dan penjualan POS bila PPN aktif.
+                </p>
+              </div>
+              <div class="relative w-36 self-end sm:self-auto">
+                <input
+                  id="tn-tax"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  bind:value={tenantForm.taxPercent}
+                  class="w-full bg-white border border-slate-200 rounded-xl pl-3 pr-8 py-1.5 font-mono font-bold text-slate-900 text-sm focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
+                />
+                <Percent class="w-3.5 h-3.5 text-slate-400 absolute right-3 top-2.5" />
               </div>
             </div>
           </div>
@@ -2007,9 +2336,9 @@
                   </div>
 
                   <div class="bg-white rounded-xl p-2.5 border border-slate-100 space-y-1">
-                    <div class="text-[10px] font-bold uppercase text-slate-400">Header & Slogan Struk</div>
-                    <div class="text-slate-700 font-medium">{b.receiptHeader || "-"}</div>
-                    <div class="text-slate-500 italic">"{b.receiptFooter || "Semoga Lekas Sembuh"}"</div>
+                    <div class="text-[10px] font-bold uppercase text-slate-400">Slogan Struk Kasir</div>
+                    <div class="text-slate-700 text-xs italic">"{b.receiptFooter || "Semoga Lekas Sembuh & Terima Kasih"}"</div>
+                    <div class="text-[10px] text-slate-400">Header struk disusun otomatis dari data cabang & apotek.</div>
                   </div>
                 </div>
 
@@ -2065,10 +2394,10 @@
           <table class="w-full text-left text-xs border-collapse">
             <thead>
               <tr class="bg-slate-50 text-slate-500 font-bold uppercase tracking-wider text-[11px] border-b border-slate-100">
-                <th class="py-3 px-4">Kode & Nama</th>
+                <th class="py-3 px-4">Kode & Nama Cabang</th>
                 <th class="py-3 px-4">Kontak & Alamat</th>
-                <th class="py-3 px-4">Header Struk</th>
                 <th class="py-3 px-4">Lokasi Penyimpanan</th>
+                <th class="py-3 px-4">Slogan Struk</th>
                 <th class="py-3 px-4 text-center">Aksi</th>
               </tr>
             </thead>
@@ -2106,15 +2435,6 @@
                       </div>
                     </td>
 
-                    <td class="py-3.5 px-4 max-w-xs">
-                      <div class="text-[11px] font-semibold text-slate-700">
-                        <span class="font-normal text-slate-600">{b.receiptHeader || "-"}</span>
-                      </div>
-                      <div class="text-[11px] text-slate-500 italic mt-0.5">
-                        "{b.receiptFooter || "Semoga Lekas Sembuh"}"
-                      </div>
-                    </td>
-
                     <td class="py-3.5 px-4">
                       <div class="space-y-1.5">
                         {#if b.locations && b.locations.length > 0}
@@ -2132,7 +2452,7 @@
                                 <button
                                   type="button"
                                   onclick={() => openEditLocationModal(loc)}
-                                  class="ml-1 p-0.5 text-slate-400 hover:text-brand-blue-700 transition-colors cursor-pointer"
+                                  class="ml-0.5 p-0.5 text-slate-400 hover:text-brand-blue-700 transition-colors cursor-pointer"
                                   title="Edit Lokasi Penyimpanan"
                                 >
                                   <Edit3 class="w-3 h-3" />
@@ -2142,7 +2462,7 @@
                           </div>
                         {:else}
                           <div class="text-[11px] text-amber-600 font-semibold">
-                            Belum ada lokasi penyimpanan di cabang ini
+                            Belum ada lokasi penyimpanan
                           </div>
                         {/if}
 
@@ -2156,6 +2476,15 @@
                             <span>Tambah Lokasi</span>
                           </button>
                         </div>
+                      </div>
+                    </td>
+
+                    <td class="py-3.5 px-4 max-w-xs">
+                      <div class="text-[11px] text-slate-700 italic">
+                        "{b.receiptFooter || "Semoga Lekas Sembuh & Terima Kasih"}"
+                      </div>
+                      <div class="text-[10px] text-slate-400 mt-1">
+                        Header struk disusun otomatis dari data cabang.
                       </div>
                     </td>
 
@@ -2324,72 +2653,115 @@
 
   <!-- TAB 3: PRINTER & LACI KASIR -->
   {:else if activeTab === "printer"}
-    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-6">
-      <div class="border-b border-slate-100 pb-3">
-        <h3 class="text-sm font-bold text-slate-800">Konfigurasi Perangkat Keras POS</h3>
-        <p class="text-xs text-slate-500 mt-0.5">Pengaturan printer thermal ESC/POS (USB/Serial) dan pemicu laci uang elektrik (RJ11)</p>
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- KOLOM KIRI: KONFIGURASI PERANGKAT KERAS -->
+      <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-6">
+        <div class="border-b border-slate-100 pb-3">
+          <h3 class="text-sm font-bold text-slate-800">Konfigurasi Perangkat Keras POS</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Pengaturan printer thermal ESC/POS (USB/Serial) dan pemicu laci uang elektrik (RJ11)</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          <div>
+            <label for="pr-type" class="font-bold text-slate-700 block mb-1">Tipe Koneksi Printer</label>
+            <Select
+              id="pr-type"
+              value={printerConnection}
+              onchange={(val) => (printerConnection = String(val))}
+              options={[
+                { value: "system", label: "System Dialog Print (Browser Default / Rekomendasi)" },
+                { value: "serial", label: "Web Serial API (Direct USB Driver)" },
+                { value: "network", label: "Network LAN / TCP Raw ESC/POS" }
+              ]}
+            />
+          </div>
+          <div>
+            <label for="pr-width" class="font-bold text-slate-700 block mb-1">Lebar Kertas Struk</label>
+            <Select
+              id="pr-width"
+              value={printerPaperWidth}
+              onchange={(val) => (printerPaperWidth = val as "58mm" | "80mm")}
+              options={[
+                { value: "80mm", label: "80 mm (Standar Printer Kasir Besar)" },
+                { value: "58mm", label: "58 mm (Printer Kasir Portabel / Bluetooth)" }
+              ]}
+            />
+          </div>
+          <div>
+            <label for="pr-baud" class="font-bold text-slate-700 block mb-1">Baud Rate Serial</label>
+            <input
+              id="pr-baud"
+              type="text"
+              bind:value={printerBaudRate}
+              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono text-xs"
+            />
+          </div>
+          <div>
+            <label for="pr-drawer" class="font-bold text-slate-700 block mb-1">Buka Laci Uang (RJ11 Cash Drawer)</label>
+            <Select
+              id="pr-drawer"
+              value={cashDrawerSetting}
+              onchange={(val) => (cashDrawerSetting = String(val))}
+              options={[
+                { value: "auto", label: "Otomatis Buka Setiap Transaksi Tunai Selesai" },
+                { value: "manual", label: "Hanya Buka Manual via Tombol Kasir" },
+                { value: "disabled", label: "Nonaktif" }
+              ]}
+            />
+          </div>
+        </div>
+
+        <div class="p-3.5 bg-blue-50/70 border border-blue-200/80 rounded-xl text-blue-900 text-xs space-y-1.5">
+          <span class="font-bold flex items-center gap-1.5 text-brand-blue-700">
+            <CheckCircle2 class="w-3.5 h-3.5" />
+            Sinkronisasi Desain Struk Dinamis
+          </span>
+          <p class="text-[11px] text-blue-700 leading-relaxed">
+            Format tampilan struk di sebelah kanan adalah lembar kertas thermal nyata 100% yang identik dengan struk dialog printer saat kasir menekan tombol Cetak Struk.
+          </p>
+        </div>
+
+        <div class="border-t border-slate-100 pt-4 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={!canManageDevices || isTestingPrinter}
+            onclick={handleTestPrint}
+            class="px-4 py-2.5 rounded-xl bg-brand-blue-700 hover:bg-brand-blue-800 disabled:opacity-50 text-white font-bold text-xs shadow-sm flex items-center gap-2 cursor-pointer transition-colors"
+          >
+            <Printer class="w-4 h-4" />
+            <span>{isTestingPrinter ? "Mencetak..." : "Uji Cetak Struk ke Printer Fisik"}</span>
+          </button>
+        </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-        <div>
-          <label for="pr-type" class="font-bold text-slate-700 block mb-1">Tipe Koneksi Printer</label>
-          <Select
-            id="pr-type"
-            options={[
-              "Web Serial API (Direct USB Driver - Rekomendasi)",
-              "System Dialog Print (Browser Default)",
-              "Network LAN / TCP Raw ESC/POS"
-            ]}
-          />
+      <!-- KOLOM KANAN: LIVE PREVIEW KERTAS STRUK THERMAL -->
+      <div class="lg:col-span-5 bg-slate-100/90 rounded-2xl border border-slate-200 p-5 space-y-3">
+        <div class="flex items-center justify-between pb-2 border-b border-slate-200">
+          <div class="flex items-center gap-2">
+            <Printer class="w-4 h-4 text-emerald-600" />
+            <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Preview Struk Kasir ({printerPaperWidth})</h4>
+          </div>
+          <div class="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-slate-200 text-[10px] font-bold">
+            <button
+              type="button"
+              onclick={() => (printerPaperWidth = "80mm")}
+              class="px-2 py-0.5 rounded transition-all cursor-pointer {printerPaperWidth === '80mm' ? 'bg-brand-blue text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'}"
+            >
+              80mm
+            </button>
+            <button
+              type="button"
+              onclick={() => (printerPaperWidth = "58mm")}
+              class="px-2 py-0.5 rounded transition-all cursor-pointer {printerPaperWidth === '58mm' ? 'bg-brand-blue text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'}"
+            >
+              58mm
+            </button>
+          </div>
         </div>
-        <div>
-          <label for="pr-width" class="font-bold text-slate-700 block mb-1">Lebar Kertas Struk</label>
-          <Select
-            id="pr-width"
-            options={[
-              "80 mm (48 Karakter / Baris - Standar Kasir Besar)",
-              "58 mm (32 Karakter / Baris - Portabel)"
-            ]}
-          />
-        </div>
-        <div>
-          <label for="pr-baud" class="font-bold text-slate-700 block mb-1">Baud Rate Serial</label>
-          <input
-            id="pr-baud"
-            type="text"
-            value="9600"
-            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono"
-          />
-        </div>
-        <div>
-          <label for="pr-drawer" class="font-bold text-slate-700 block mb-1">Buka Laci Uang (RJ11 Cash Drawer)</label>
-          <Select
-            id="pr-drawer"
-            options={[
-              "Otomatis Buka Setiap Transaksi Tunai Selesai",
-              "Hanya Buka Manual via Tombol Kasir",
-              "Nonaktif"
-            ]}
-          />
-        </div>
-      </div>
 
-      <div class="border-t border-slate-100 pt-4 flex items-center justify-start gap-3">
-        <button
-          type="button"
-          disabled={!canManageDevices}
-          onclick={() => {
-            if (!canManageDevices) {
-              alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang menguji perangkat printer (settings:devices:manage).");
-              return;
-            }
-            alertStore.toast("Mengirim sinyal uji cetak ESC/POS dan pembukaan laci RJ11...", "info", "Uji Printer & Laci");
-          }}
-          class="px-4 py-2 rounded-xl bg-brand-blue-700 hover:bg-brand-blue-800 disabled:opacity-50 text-white font-bold text-xs shadow-sm flex items-center gap-2"
-        >
-          <Printer class="w-4 h-4" />
-          <span>Uji Cetak Struk & Tes Buka Laci</span>
-        </button>
+        <div class="overflow-y-auto max-h-[520px] flex justify-center items-start py-2">
+          <ThermalReceiptPaper receipt={testReceiptData} paperWidth={printerPaperWidth} />
+        </div>
       </div>
     </div>
   {/if}
@@ -2397,16 +2769,30 @@
   <!-- TAB 4: DIAGNOSTIK & STORAGE OFFLINE -->
   {#if activeTab === "diagnostik"}
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-6">
-      <div class="border-b border-slate-100 pb-4">
-        <h3 class="text-sm font-bold text-slate-800">Status Penyimpanan Offline</h3>
-        <p class="text-xs text-slate-500 mt-0.5">Database lokal di browser untuk menjamin kasir tetap dapat bertransaksi saat internet mati</p>
+      <div class="border-b border-slate-100 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h3 class="text-sm font-bold text-slate-800">Status Penyimpanan Offline (IndexedDB / Dexie)</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Database lokal di browser untuk menjamin kasir tetap dapat bertransaksi saat internet terputus</p>
+        </div>
+        <button
+          type="button"
+          onclick={refreshOfflineDiagnostics}
+          class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+        >
+          <RefreshCw class="w-3.5 h-3.5 text-slate-500" />
+          <span>Refresh Data</span>
+        </button>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
         <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
           <span class="text-slate-400 font-bold uppercase text-[10px]">Ukuran Storage Lokal</span>
-          <div class="text-base font-black text-slate-800">48.2 MB</div>
-          <div class="text-[11px] text-slate-500">Kuota aman (Browser Quota: 8GB)</div>
+          <div class="text-base font-black text-slate-800">
+            {offlineDiagnostics.storageUsedMB} MB
+          </div>
+          <div class="text-[11px] text-slate-500">
+            {offlineDiagnostics.storageQuotaGB > 0 ? `Dari kuota browser: ${offlineDiagnostics.storageQuotaGB} GB` : "Penyimpanan browser aktif"}
+          </div>
         </div>
         <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
           <span class="text-slate-400 font-bold uppercase text-[10px]">Status Database Dexie</span>
@@ -2414,7 +2800,7 @@
             <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
             <span>Tersambung (v4.0.10)</span>
           </div>
-          <div class="text-[11px] text-slate-500">Schema version 4 ready</div>
+          <div class="text-[11px] text-slate-500">Schema IndexedDB ready</div>
         </div>
         <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
           <span class="text-slate-400 font-bold uppercase text-[10px]">Koneksi Server Cloud</span>
@@ -2422,28 +2808,30 @@
             <span class="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
             <span>Online Sinkron</span>
           </div>
-          <div class="text-[11px] text-slate-500">WebSocket / Polling aktif</div>
+          <div class="text-[11px] text-slate-500">Auto-sync & polling aktif</div>
         </div>
       </div>
 
       <div class="space-y-3 text-xs">
-        <h4 class="font-bold text-slate-700">Tabel Cache Lokal Terpasang:</h4>
+        <h4 class="font-bold text-slate-700">Tabel Cache Lokal Terpasang (Real-time):</h4>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <div class="p-2.5 rounded-lg border border-slate-200 bg-white flex justify-between items-center">
             <span class="text-slate-600 font-medium">products</span>
-            <span class="font-mono font-bold text-slate-800">82 <span class="hidden md:inline">record</span></span>
+            <span class="font-mono font-bold text-slate-800">{offlineDiagnostics.productCount} record</span>
           </div>
           <div class="p-2.5 rounded-lg border border-slate-200 bg-white flex justify-between items-center">
-            <span class="text-slate-600 font-medium">branchBatches</span>
-            <span class="font-mono font-bold text-slate-800">145 <span class="hidden md:inline">batch</span></span>
+            <span class="text-slate-600 font-medium">batchStocks</span>
+            <span class="font-mono font-bold text-slate-800">{offlineDiagnostics.batchCount} batch</span>
           </div>
           <div class="p-2.5 rounded-lg border border-slate-200 bg-white flex justify-between items-center">
-            <span class="text-slate-600 font-medium">customers</span>
-            <span class="font-mono font-bold text-slate-800">4 <span class="hidden md:inline">debitur</span></span>
+            <span class="text-slate-600 font-medium">branchStocks</span>
+            <span class="font-mono font-bold text-slate-800">{offlineDiagnostics.branchStockCount} item</span>
           </div>
           <div class="p-2.5 rounded-lg border border-slate-200 bg-white flex justify-between items-center">
             <span class="text-slate-600 font-medium">pendingSales</span>
-            <span class="font-mono font-bold text-emerald-600">0 <span class="hidden md:inline">antrean</span></span>
+            <span class="font-mono font-bold {offlineDiagnostics.pendingSaleCount > 0 ? 'text-amber-600' : 'text-emerald-600'}">
+              {offlineDiagnostics.pendingSaleCount} antrean
+            </span>
           </div>
         </div>
       </div>
@@ -2921,13 +3309,13 @@
             />
           </div>
           <div>
-            <label for="bm-header" class="block font-bold text-slate-700 mb-1">Header Struk Kasir</label>
+            <label for="bm-footer" class="block font-bold text-slate-700 mb-1">Slogan / Footer Struk Kasir</label>
             <input
-              id="bm-header"
+              id="bm-footer"
               type="text"
-              bind:value={branchForm.receiptHeader}
-              placeholder="APOTEK HAFIDZ FARMA"
-              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold"
+              bind:value={branchForm.receiptFooter}
+              placeholder="Semoga Lekas Sembuh & Terima Kasih"
+              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs"
             />
           </div>
         </div>
@@ -2939,19 +3327,18 @@
             type="text"
             bind:value={branchForm.address}
             placeholder="Jl. Raya Utama No. 12, Kota..."
-            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs"
           />
         </div>
 
-        <div>
-          <label for="bm-footer" class="block font-bold text-slate-700 mb-1">Slogan / Footer Struk Kasir</label>
-          <input
-            id="bm-footer"
-            type="text"
-            bind:value={branchForm.receiptFooter}
-            placeholder="Semoga Lekas Sembuh & Sehat Selalu"
-            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
-          />
+        <div class="p-3 bg-blue-50/70 border border-blue-200/80 rounded-xl text-blue-900 text-xs space-y-1">
+          <span class="font-bold flex items-center gap-1.5 text-brand-blue-700">
+            <CheckCircle2 class="w-3.5 h-3.5" />
+            Header Struk Kasir Otomatis Dinamis
+          </span>
+          <p class="text-[11px] text-blue-700 leading-relaxed">
+            Header struk kasir otomatis tersusun dinamis dari Nama Apotek Utama, Nama Cabang, Alamat Lengkap, dan Nomor Telepon di atas saat transaksi dicetak.
+          </p>
         </div>
 
         {#if !editingBranchId}
@@ -3128,3 +3515,123 @@
     </div>
   </div>
 {/if}
+
+<!-- MODAL TAMBAH / EDIT REKENING BANK OPERASIONAL (Multi-Bank Accounts) -->
+{#if isBankModalOpen}
+  <div use:portal class="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-brand-blue text-white flex items-center justify-center">
+            <CreditCard class="w-4 h-4" />
+          </div>
+          <div>
+            <h4 class="text-sm font-bold text-slate-800">
+              {editingBankIndex !== null ? "Edit Rekening Bank" : "Tambah Rekening Bank Baru"}
+            </h4>
+            <p class="text-[11px] text-slate-500">
+              Rekening operasional penerimaan & pengeluaran apotek
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onclick={() => (isBankModalOpen = false)}
+          class="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+        >
+          <X class="w-4 h-4" />
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 text-xs">
+        {#if bankModalError}
+          <div class="p-3 bg-red-50 border border-red-200 text-red-700 font-bold rounded-xl">
+            {bankModalError}
+          </div>
+        {/if}
+
+        <div>
+          <label for="modal-bank-name" class="font-bold text-slate-700 block mb-1">Nama Bank / Institusi</label>
+          <div class="flex flex-wrap gap-1.5 mb-2">
+            {#each ["BRI", "Mandiri", "BSI", "BNI", "BCA", "BJB"] as quickBank}
+              <button
+                type="button"
+                onclick={() => (bankAccountForm.bank = quickBank)}
+                class="px-2.5 py-1 rounded-lg border text-xs font-bold transition-all cursor-pointer {bankAccountForm.bank.toUpperCase() === quickBank.toUpperCase()
+                  ? 'border-brand-blue bg-blue-50 text-brand-blue shadow-xs'
+                  : 'border-slate-200 text-slate-600 hover:border-slate-300 bg-white'}"
+              >
+                {quickBank}
+              </button>
+            {/each}
+          </div>
+          <input
+            id="modal-bank-name"
+            type="text"
+            bind:value={bankAccountForm.bank}
+            placeholder="Contoh: BRI, Mandiri, BSI, atau Bank Lainnya"
+            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-800 text-xs focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
+          />
+        </div>
+
+        <div>
+          <label for="modal-acc-no" class="font-bold text-slate-700 block mb-1">Nomor Rekening</label>
+          <input
+            id="modal-acc-no"
+            type="text"
+            bind:value={bankAccountForm.accountNumber}
+            placeholder="Contoh: 0123-01-000456-50-8 atau 1310098765432"
+            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-slate-800 text-xs focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
+          />
+        </div>
+
+        <div>
+          <label for="modal-acc-holder" class="font-bold text-slate-700 block mb-1">Atas Nama Rekening</label>
+          <input
+            id="modal-acc-holder"
+            type="text"
+            bind:value={bankAccountForm.accountHolder}
+            placeholder="Contoh: Apotek Hafidz Farma"
+            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 text-xs focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
+          />
+        </div>
+
+        <div class="pt-2">
+          <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer">
+            <input
+              type="checkbox"
+              bind:checked={bankAccountForm.isDefault}
+              class="w-4 h-4 rounded text-brand-blue focus:ring-brand-blue cursor-pointer"
+            />
+            <div class="text-xs">
+              <span class="font-bold text-slate-800 block">Jadikan Rekening Utama</span>
+              <span class="text-[11px] text-slate-500 block">
+                Rekening ini akan dicetak pada struk kasir, faktur penjualan, dan tujuan auto-sweep QRIS.
+              </span>
+            </div>
+          </label>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+          <button
+            type="button"
+            onclick={() => (isBankModalOpen = false)}
+            class="px-3.5 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            onclick={handleSaveBankAccount}
+            class="px-4 py-2 rounded-xl bg-brand-blue hover:bg-brand-blue-700 text-white font-bold cursor-pointer"
+          >
+            {editingBankIndex !== null ? "Simpan Perubahan" : "Tambahkan Rekening"}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- LEMBAR CETAK FISIK UNTUK UJI PRINTER -->
+<ThermalReceiptSheet receipt={activeTab === 'printer' ? testReceiptData : null} />

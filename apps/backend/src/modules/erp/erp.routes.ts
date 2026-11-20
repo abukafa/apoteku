@@ -30,7 +30,7 @@ function normalizeProductUnitsInput(
             salePriceResep: fallbackPrices?.prescription || fallbackPrices?.general || 0,
             salePriceGrosir: fallbackPrices?.wholesale || fallbackPrices?.general || 0,
             salePriceDelivery: fallbackPrices?.general || 0,
-            salePriceMember: fallbackPrices?.wholesale || fallbackPrices?.general || 0,
+            salePriceMember: fallbackPrices?.member || fallbackPrices?.wholesale || fallbackPrices?.general || 0,
             isBaseUnit: true,
             isSellable: true,
             isPurchaseUnit: true

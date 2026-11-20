@@ -956,6 +956,7 @@
   let formProdBaseUnit = $state("TABLET");
   let formProdPriceGeneral = $state(1500);
   let formProdPriceResep = $state(1800);
+  let formProdPriceMember = $state(1400);
   let formProdPriceWholesale = $state(1300);
   let formProdInitialBatch = $state("BATCH25A01");
   let formProdInitialExpiry = $state("2027-12-31");
@@ -969,10 +970,98 @@
     buyPrice: number;
     salePriceGeneral: number;
     salePriceResep: number;
+    salePriceMember: number;
     salePriceGrosir: number;
+    marginGeneral?: number;
+    marginResep?: number;
+    marginMember?: number;
+    marginGrosir?: number;
     isBaseUnit: boolean;
     isSellable: boolean;
     isPurchaseUnit: boolean;
+  }
+
+  function calcMarginPercent(price: number, cost: number): number {
+    const c = Number(cost || 0);
+    const p = Number(price || 0);
+    if (c <= 0) return 0;
+    const m = ((p - c) / c) * 100;
+    return Math.round(m * 10) / 10;
+  }
+
+  function calcPriceFromMargin(cost: number, margin: number | undefined): number {
+    const c = Number(cost || 0);
+    if (c <= 0) return 0;
+    const m = Number(margin || 0);
+    return Math.max(0, Math.round(c * (1 + m / 100)));
+  }
+
+  function initUnitMargins(u: FormProductUnit) {
+    const cost = Number(u.buyPrice || 0);
+    u.marginGeneral = calcMarginPercent(u.salePriceGeneral, cost);
+    u.marginResep = calcMarginPercent(u.salePriceResep, cost);
+    u.marginMember = calcMarginPercent(u.salePriceMember, cost);
+    u.marginGrosir = calcMarginPercent(u.salePriceGrosir, cost);
+  }
+
+  function handleMarginInput(u: FormProductUnit, tier: 'general' | 'resep' | 'member' | 'grosir', rawVal: string | number) {
+    const val = rawVal === "" ? undefined : Number(rawVal);
+    if (tier === 'general') {
+      u.marginGeneral = val;
+      if (val !== undefined && !Number.isNaN(val)) u.salePriceGeneral = calcPriceFromMargin(u.buyPrice, val);
+    } else if (tier === 'resep') {
+      u.marginResep = val;
+      if (val !== undefined && !Number.isNaN(val)) u.salePriceResep = calcPriceFromMargin(u.buyPrice, val);
+    } else if (tier === 'member') {
+      u.marginMember = val;
+      if (val !== undefined && !Number.isNaN(val)) u.salePriceMember = calcPriceFromMargin(u.buyPrice, val);
+    } else if (tier === 'grosir') {
+      u.marginGrosir = val;
+      if (val !== undefined && !Number.isNaN(val)) u.salePriceGrosir = calcPriceFromMargin(u.buyPrice, val);
+    }
+  }
+
+  function handlePriceInput(u: FormProductUnit, tier: 'general' | 'resep' | 'member' | 'grosir', rawVal: string | number) {
+    const p = Math.max(0, Math.round(Number(rawVal) || 0));
+    const cost = Number(u.buyPrice || 0);
+    if (tier === 'general') {
+      u.salePriceGeneral = p;
+      u.marginGeneral = calcMarginPercent(p, cost);
+    } else if (tier === 'resep') {
+      u.salePriceResep = p;
+      u.marginResep = calcMarginPercent(p, cost);
+    } else if (tier === 'member') {
+      u.salePriceMember = p;
+      u.marginMember = calcMarginPercent(p, cost);
+    } else if (tier === 'grosir') {
+      u.salePriceGrosir = p;
+      u.marginGrosir = calcMarginPercent(p, cost);
+    }
+  }
+
+  function handleBuyPriceInput(u: FormProductUnit, rawVal: string | number) {
+    const cost = Math.max(0, Math.round(Number(rawVal) || 0));
+    u.buyPrice = cost;
+    if (u.marginGeneral !== undefined && !Number.isNaN(u.marginGeneral)) {
+      u.salePriceGeneral = calcPriceFromMargin(cost, u.marginGeneral);
+    } else {
+      u.marginGeneral = calcMarginPercent(u.salePriceGeneral, cost);
+    }
+    if (u.marginResep !== undefined && !Number.isNaN(u.marginResep)) {
+      u.salePriceResep = calcPriceFromMargin(cost, u.marginResep);
+    } else {
+      u.marginResep = calcMarginPercent(u.salePriceResep, cost);
+    }
+    if (u.marginMember !== undefined && !Number.isNaN(u.marginMember)) {
+      u.salePriceMember = calcPriceFromMargin(cost, u.marginMember);
+    } else {
+      u.marginMember = calcMarginPercent(u.salePriceMember, cost);
+    }
+    if (u.marginGrosir !== undefined && !Number.isNaN(u.marginGrosir)) {
+      u.salePriceGrosir = calcPriceFromMargin(cost, u.marginGrosir);
+    } else {
+      u.marginGrosir = calcMarginPercent(u.salePriceGrosir, cost);
+    }
   }
 
   let formProdUnits = $state<FormProductUnit[]>([
@@ -981,8 +1070,13 @@
       conversionFactor: 1,
       buyPrice: 1000,
       salePriceGeneral: 1500,
+      marginGeneral: 50,
       salePriceResep: 1800,
+      marginResep: 80,
+      salePriceMember: 1400,
+      marginMember: 40,
       salePriceGrosir: 1300,
+      marginGrosir: 30,
       isBaseUnit: true,
       isSellable: true,
       isPurchaseUnit: true
@@ -993,14 +1087,26 @@
     const baseBuy = formProdUnits[0]?.buyPrice || formProdBuyPrice || 0;
     const baseGeneral = formProdUnits[0]?.salePriceGeneral || 1500;
     const baseResep = formProdUnits[0]?.salePriceResep || 1800;
+    const baseMember = formProdUnits[0]?.salePriceMember || 1400;
     const baseGrosir = formProdUnits[0]?.salePriceGrosir || 1300;
+    const mGen = formProdUnits[0]?.marginGeneral ?? calcMarginPercent(baseGeneral, baseBuy);
+    const mResep = formProdUnits[0]?.marginResep ?? calcMarginPercent(baseResep, baseBuy);
+    const mMember = formProdUnits[0]?.marginMember ?? calcMarginPercent(baseMember, baseBuy);
+    const mGrosir = formProdUnits[0]?.marginGrosir ?? calcMarginPercent(baseGrosir, baseBuy);
+
+    const buyPrice = Math.round(baseBuy * 10);
     formProdUnits.push({
       unitName: "STRIP",
       conversionFactor: 10,
-      buyPrice: Math.round(baseBuy * 10),
+      buyPrice,
       salePriceGeneral: Math.round(baseGeneral * 10),
+      marginGeneral: mGen,
       salePriceResep: Math.round(baseResep * 10),
+      marginResep: mResep,
+      salePriceMember: Math.round(baseMember * 10),
+      marginMember: mMember,
       salePriceGrosir: Math.round(baseGrosir * 10),
+      marginGrosir: mGrosir,
       isBaseUnit: false,
       isSellable: true,
       isPurchaseUnit: false
@@ -1024,25 +1130,27 @@
     formProdBaseUnit = "TABLET";
     formProdPriceGeneral = 1500;
     formProdPriceResep = 1700;
+    formProdPriceMember = 1400;
     formProdPriceWholesale = 1350;
     formProdInitialBatch = "BCH26A01";
     formProdInitialExpiry = "2028-06-30";
     formProdInitialStock = 100;
     formProdBuyPrice = 950;
     formProdIsConsignment = false;
-    formProdUnits = [
-      {
-        unitName: "TABLET",
-        conversionFactor: 1,
-        buyPrice: 950,
-        salePriceGeneral: 1500,
-        salePriceResep: 1700,
-        salePriceGrosir: 1350,
-        isBaseUnit: true,
-        isSellable: true,
-        isPurchaseUnit: true
-      }
-    ];
+    const defaultUnit: FormProductUnit = {
+      unitName: "TABLET",
+      conversionFactor: 1,
+      buyPrice: 950,
+      salePriceGeneral: 1500,
+      salePriceResep: 1700,
+      salePriceMember: 1400,
+      salePriceGrosir: 1350,
+      isBaseUnit: true,
+      isSellable: true,
+      isPurchaseUnit: true
+    };
+    initUnitMargins(defaultUnit);
+    formProdUnits = [defaultUnit];
     isProductModalOpen = true;
   }
 
@@ -1058,6 +1166,7 @@
     formProdBaseUnit = prod.baseUnit || "TABLET";
     formProdPriceGeneral = prod.units[0]?.prices.general || 1000;
     formProdPriceResep = prod.units[0]?.prices.prescription || 1000;
+    formProdPriceMember = prod.units[0]?.prices.member || Math.round(formProdPriceGeneral * 0.95);
     formProdPriceWholesale = prod.units[0]?.prices.wholesale || 900;
     formProdInitialBatch = prod.batches[0]?.batchNumber || "BATCH-01";
     formProdInitialExpiry = prod.batches[0]?.expiryDate || "2027-12-31";
@@ -1076,32 +1185,47 @@
             : prod.defaultPurchaseUnit
               ? unitName === String(prod.defaultPurchaseUnit).toUpperCase()
               : idx === prod.units.length - 1;
-        return {
+        const buyPrice = Math.round(Number(u.buyPrice ?? refBaseBuy * factor));
+        const gen = Math.round(Number(u.prices?.general ?? u.salePriceGeneral ?? 0));
+        const resep = Math.round(Number(u.prices?.prescription ?? u.salePriceResep ?? 0));
+        const member = Math.round(Number(u.prices?.member ?? u.salePriceMember ?? (gen > 0 ? Math.round(gen * 0.95) : 0)));
+        const grosir = Math.round(Number(u.prices?.wholesale ?? u.salePriceGrosir ?? 0));
+
+        const unitObj: FormProductUnit = {
           unitName,
           conversionFactor: factor,
-          buyPrice: Math.round(Number(u.buyPrice ?? refBaseBuy * factor)),
-          salePriceGeneral: Math.round(Number(u.prices?.general ?? u.salePriceGeneral ?? 0)),
-          salePriceResep: Math.round(Number(u.prices?.prescription ?? u.salePriceResep ?? 0)),
-          salePriceGrosir: Math.round(Number(u.prices?.wholesale ?? u.salePriceGrosir ?? 0)),
+          buyPrice,
+          salePriceGeneral: gen,
+          salePriceResep: resep,
+          salePriceMember: member,
+          salePriceGrosir: grosir,
           isBaseUnit: idx === 0 || factor === 1,
           isSellable: u.isSellable !== false,
           isPurchaseUnit: isDefPurchase
         };
+        initUnitMargins(unitObj);
+        return unitObj;
       });
     } else {
-      formProdUnits = [
-        {
-          unitName: String(prod.baseUnit || "TABLET").toUpperCase(),
-          conversionFactor: 1,
-          buyPrice: Math.round(refBaseBuy),
-          salePriceGeneral: Math.round(prod.units?.[0]?.prices?.general || 1000),
-          salePriceResep: Math.round(prod.units?.[0]?.prices?.prescription || 1000),
-          salePriceGrosir: Math.round(prod.units?.[0]?.prices?.wholesale || 900),
-          isBaseUnit: true,
-          isSellable: true,
-          isPurchaseUnit: true
-        }
-      ];
+      const gen = Math.round(prod.units?.[0]?.prices?.general || 1000);
+      const resep = Math.round(prod.units?.[0]?.prices?.prescription || 1000);
+      const member = Math.round(prod.units?.[0]?.prices?.member || Math.round(gen * 0.95));
+      const grosir = Math.round(prod.units?.[0]?.prices?.wholesale || 900);
+      const buyPrice = Math.round(refBaseBuy);
+      const defaultUnit: FormProductUnit = {
+        unitName: String(prod.baseUnit || "TABLET").toUpperCase(),
+        conversionFactor: 1,
+        buyPrice,
+        salePriceGeneral: gen,
+        salePriceResep: resep,
+        salePriceMember: member,
+        salePriceGrosir: grosir,
+        isBaseUnit: true,
+        isSellable: true,
+        isPurchaseUnit: true
+      };
+      initUnitMargins(defaultUnit);
+      formProdUnits = [defaultUnit];
     }
 
     isProductModalOpen = true;
@@ -1124,6 +1248,7 @@
             buyPrice: Math.max(0, Math.round(Number(formProdBuyPrice) || 0)),
             salePriceGeneral: Math.round(formProdPriceGeneral || 0),
             salePriceResep: Math.round(formProdPriceResep || 0),
+            salePriceMember: Math.round(formProdPriceMember || 0),
             salePriceGrosir: Math.round(formProdPriceWholesale || 0),
             isBaseUnit: true,
             isSellable: true,
@@ -1173,6 +1298,7 @@
       formProdBaseUnit = formProdUnits[0].unitName.trim().toUpperCase();
       formProdPriceGeneral = Math.round(formProdUnits[0].salePriceGeneral || 0);
       formProdPriceResep = Math.round(formProdUnits[0].salePriceResep || 0);
+      formProdPriceMember = Math.round(formProdUnits[0].salePriceMember || 0);
       formProdPriceWholesale = Math.round(formProdUnits[0].salePriceGrosir || 0);
       formProdBuyPrice = Math.max(0, Math.round(Number(formProdUnits[0].buyPrice ?? formProdBuyPrice) || 0));
 
@@ -1183,9 +1309,9 @@
         buyPrice: Math.max(0, Math.round(Number(u.buyPrice) || 0)),
         salePriceGeneral: Math.max(0, Math.round(Number(u.salePriceGeneral) || 0)),
         salePriceResep: Math.max(0, Math.round(Number(u.salePriceResep) || 0)),
+        salePriceMember: Math.max(0, Math.round(Number(u.salePriceMember ?? u.salePriceGrosir) || 0)),
         salePriceGrosir: Math.max(0, Math.round(Number(u.salePriceGrosir) || 0)),
         salePriceDelivery: Math.max(0, Math.round(Number(u.salePriceGeneral) || 0)),
-        salePriceMember: Math.max(0, Math.round(Number(u.salePriceGrosir) || 0)),
         isBaseUnit: idx === 0,
         isSellable: idx === 0 ? true : u.isSellable !== false,
         isPurchaseUnit: hasPurchaseFlag ? Boolean(u.isPurchaseUnit) : idx === (formProdUnits.length > 1 ? formProdUnits.length - 1 : 0)
@@ -1203,9 +1329,9 @@
         prices: {
           general: u.salePriceGeneral,
           prescription: u.salePriceResep,
+          member: u.salePriceMember,
           wholesale: u.salePriceGrosir,
-          delivery: u.salePriceDelivery,
-          member: u.salePriceMember
+          delivery: u.salePriceDelivery
         }
       }));
 
@@ -1224,6 +1350,7 @@
           unitPrices: {
             general: Number(formProdPriceGeneral) || 0,
             prescription: Number(formProdPriceResep) || 0,
+            member: Number(formProdPriceMember) || 0,
             wholesale: Number(formProdPriceWholesale) || 0
           },
           units: unitsPayload,
@@ -1285,6 +1412,7 @@
           unitPrices: {
             general: Number(formProdPriceGeneral) || 0,
             prescription: Number(formProdPriceResep) || 0,
+            member: Number(formProdPriceMember) || 0,
             wholesale: Number(formProdPriceWholesale) || 0
           },
           units: unitsPayload,
@@ -2704,7 +2832,7 @@
     }}
     role="presentation"
   >
-    <div class="bg-white/95 backdrop-blur-xl rounded-2xl max-w-4xl w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto max-h-[92vh] overflow-y-auto">
+    <div class="bg-white/95 backdrop-blur-xl rounded-2xl max-w-5xl w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto max-h-[92vh] overflow-y-auto">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <div class="flex items-center gap-2 text-slate-900 font-bold text-sm">
           <Package class="w-5 h-5 text-brand-blue" />
@@ -2808,30 +2936,43 @@
                 <span>Multi-Satuan, Harga Beli (HNA) & Harga Jual Bertingkat</span>
               </div>
               <p class="text-[11px] text-slate-500 mt-0.5">
-                Centang <strong>Jual POS</strong> agar satuan tampil di kasir, dan centang <strong>Beli SP</strong> untuk satuan pemesanan ke PBF.
+                <strong>margin keuntungan</strong> terhadap HNA Beli (interaktif & sinkron otomatis). Centang <strong>Jual POS</strong> untuk kasir dan <strong>Beli SP</strong> untuk pemesanan PBF.
               </p>
             </div>
             <button
               type="button"
               onclick={addUnitRow}
-              class="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-brand-blue border border-blue-200 text-xs font-bold transition-all flex items-center gap-1 self-start sm:self-auto shadow-2xs"
+              class="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-brand-blue border border-blue-200 text-xs font-bold transition-all flex items-center gap-1 self-start sm:self-auto shadow-2xs cursor-pointer"
             >
               <Plus class="w-3.5 h-3.5" />
               <span>Tambah Satuan</span>
             </button>
           </div>
 
-          <div class="border border-slate-200 rounded-xl overflow-x-auto bg-white shadow-2xs">
-            <table class="w-full text-xs min-w-[780px]">
+          <div class="border border-slate-200 rounded-xl overflow-x-auto scrollbar-minimalist bg-white shadow-2xs">
+            <table class="w-full text-xs min-w-[980px]">
               <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
                 <tr>
                   <th class="py-2.5 px-3 text-left">Level</th>
                   <th class="py-2.5 px-2 text-left">Satuan</th>
                   <th class="py-2.5 px-2 text-center">Konversi</th>
                   <th class="py-2.5 px-2 text-right bg-amber-50/60 text-amber-800">HNA Beli (Rp)</th>
-                  <th class="py-2.5 px-2 text-right">Umum (Rp)</th>
-                  <th class="py-2.5 px-2 text-right">Resep (Rp)</th>
-                  <th class="py-2.5 px-2 text-right">Grosir (Rp)</th>
+                  <th class="py-2.5 px-2 text-right">
+                    <div>Umum</div>
+                    <div class="text-[9px] font-normal text-slate-400">Margin% | Rp</div>
+                  </th>
+                  <th class="py-2.5 px-2 text-right">
+                    <div class="text-blue-700">Resep</div>
+                    <div class="text-[9px] font-normal text-blue-400">Margin% | Rp</div>
+                  </th>
+                  <th class="py-2.5 px-2 text-right">
+                    <div class="text-purple-700">Member</div>
+                    <div class="text-[9px] font-normal text-purple-400">Margin% | Rp</div>
+                  </th>
+                  <th class="py-2.5 px-2 text-right">
+                    <div class="text-slate-600">Grosir</div>
+                    <div class="text-[9px] font-normal text-slate-400">Margin% | Rp</div>
+                  </th>
                   <th class="py-2.5 px-2 text-center" title="Tampilkan satuan ini sebagai tombol penjualan di kasir POS">Jual POS</th>
                   <th class="py-2.5 px-2 text-center" title="Jadikan satuan default pemesanan SP & Faktur Pembelian">Beli SP</th>
                   <th class="py-2.5 px-2 text-center w-10">Aksi</th>
@@ -2841,11 +2982,11 @@
                 {#each formProdUnits as u, uIdx}
                   {@const isLowMargin = u.buyPrice > 0 && u.salePriceGeneral > 0 && u.salePriceGeneral <= u.buyPrice}
                   <tr class="hover:bg-slate-50/60 transition-colors {isLowMargin ? 'bg-rose-50/40' : uIdx === 0 ? 'bg-blue-50/20' : ''}">
-                    <td class="py-2.5 px-3 font-semibold text-slate-700">
+                    <td class="py-2.5 px-3 font-semibold text-slate-700 text-center">
                       {#if uIdx === 0}
-                        <Badge type="INFO" label="Terkecil" />
+                        <span class="bg-blue-50 px-2 py-0.5 rounded-full font-mono font-bold text-brand-blue border border-blue-200">#1</span>
                       {:else}
-                        <span class="text-slate-500 text-[11px]">Kemasan #{uIdx + 1}</span>
+                        <span class="text-slate-500 text-[11px]">#{uIdx + 1}</span>
                       {/if}
                     </td>
                     <td class="py-2 px-2">
@@ -2862,7 +3003,7 @@
                       {:else}
                         <div class="flex items-center justify-center gap-1">
                           <input
-                            type="number"
+                            type="text"
                             min="2"
                             bind:value={u.conversionFactor}
                             class="w-16 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-center font-mono font-bold text-xs"
@@ -2873,38 +3014,104 @@
                     </td>
                     <td class="py-2 px-2 text-right bg-amber-50/30">
                       <input
-                        type="number"
+                        type="text"
                         min="0"
                         bind:value={u.buyPrice}
-                        class="w-24 bg-white border border-amber-200 rounded-lg px-2 py-1 text-right font-mono font-bold text-amber-800 text-xs"
+                        oninput={(e) => handleBuyPriceInput(u, e.currentTarget.value)}
+                        class="w-20 bg-white border border-amber-200 rounded-lg px-2 py-1 text-right font-mono font-bold text-amber-800 text-xs focus:border-amber-500"
                       />
                     </td>
                     <td class="py-2 px-2 text-right">
-                      <input
-                        type="number"
-                        min="0"
-                        bind:value={u.salePriceGeneral}
-                        class="w-24 bg-slate-50 border {isLowMargin ? 'border-rose-400 text-rose-700' : 'border-slate-200 text-slate-800'} rounded-lg px-2 py-1 text-right font-mono font-bold text-xs"
-                      />
-                      {#if isLowMargin}
-                        <div class="text-[9px] font-bold text-rose-600 mt-0.5">Margin &le; 0%</div>
-                      {/if}
+                      <div class="inline-flex items-center gap-1 justify-end">
+                        <div class="relative flex items-center {isLowMargin ? 'bg-rose-100' : 'bg-slate-100'} border border-slate-200 rounded-lg focus-within:border-brand-blue focus-within:bg-white shadow-2xs">
+                          <input
+                            type="text"
+                            step="0.5"
+                            bind:value={u.marginGeneral}
+                            oninput={(e) => handleMarginInput(u, 'general', e.currentTarget.value)}
+                            placeholder="0"
+                            title="Margin Umum (%)"
+                            class="w-11 bg-transparent py-1 pl-1.5 pr-0 text-right font-mono text-[11px] font-bold text-slate-700 outline-none"
+                          />
+                          <span class="text-[9px] text-slate-400 font-bold px-1 select-none pointer-events-none">%</span>
+                        </div>
+                        <input
+                          type="text"
+                          min="0"
+                          bind:value={u.salePriceGeneral}
+                          oninput={(e) => handlePriceInput(u, 'general', e.currentTarget.value)}
+                          class="w-20 sm:w-22 bg-slate-50 border {isLowMargin ? 'border-rose-400 text-rose-700' : 'border-slate-200 text-slate-800'} rounded-lg px-2 py-1 text-right font-mono font-bold text-xs focus:bg-white focus:border-brand-blue"
+                        />
+                      </div>
                     </td>
                     <td class="py-2 px-2 text-right">
-                      <input
-                        type="number"
-                        min="0"
-                        bind:value={u.salePriceResep}
-                        class="w-24 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-right font-mono font-bold text-blue-700 text-xs"
-                      />
+                      <div class="inline-flex items-center gap-1 justify-end">
+                        <div class="relative flex items-center bg-blue-50/70 border border-blue-200/80 rounded-lg focus-within:border-brand-blue focus-within:bg-white shadow-2xs">
+                          <input
+                            type="text"
+                            step="0.5"
+                            bind:value={u.marginResep}
+                            oninput={(e) => handleMarginInput(u, 'resep', e.currentTarget.value)}
+                            placeholder="0"
+                            title="Margin Resep (%)"
+                            class="w-11 bg-transparent py-1 pl-1.5 pr-0 text-right font-mono text-[11px] font-bold text-blue-700 outline-none"
+                          />
+                          <span class="text-[9px] text-blue-400 font-bold px-1 select-none pointer-events-none">%</span>
+                        </div>
+                        <input
+                          type="text"
+                          min="0"
+                          bind:value={u.salePriceResep}
+                          oninput={(e) => handlePriceInput(u, 'resep', e.currentTarget.value)}
+                          class="w-20 sm:w-22 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-right font-mono font-bold text-blue-700 text-xs focus:bg-white focus:border-brand-blue"
+                        />
+                      </div>
                     </td>
                     <td class="py-2 px-2 text-right">
-                      <input
-                        type="number"
-                        min="0"
-                        bind:value={u.salePriceGrosir}
-                        class="w-24 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-right font-mono font-bold text-slate-600 text-xs"
-                      />
+                      <div class="inline-flex items-center gap-1 justify-end">
+                        <div class="relative flex items-center bg-purple-50/70 border border-purple-200/80 rounded-lg focus-within:border-purple-600 focus-within:bg-white shadow-2xs">
+                          <input
+                            type="text"
+                            step="0.5"
+                            bind:value={u.marginMember}
+                            oninput={(e) => handleMarginInput(u, 'member', e.currentTarget.value)}
+                            placeholder="0"
+                            title="Margin Member (%)"
+                            class="w-11 bg-transparent py-1 pl-1.5 pr-0 text-right font-mono text-[11px] font-bold text-purple-700 outline-none"
+                          />
+                          <span class="text-[9px] text-purple-400 font-bold px-1 select-none pointer-events-none">%</span>
+                        </div>
+                        <input
+                          type="text"
+                          min="0"
+                          bind:value={u.salePriceMember}
+                          oninput={(e) => handlePriceInput(u, 'member', e.currentTarget.value)}
+                          class="w-20 sm:w-22 bg-slate-50 border border-purple-200/90 rounded-lg px-2 py-1 text-right font-mono font-bold text-purple-700 text-xs focus:bg-white focus:border-purple-600"
+                        />
+                      </div>
+                    </td>
+                    <td class="py-2 px-2 text-right">
+                      <div class="inline-flex items-center gap-1 justify-end">
+                        <div class="relative flex items-center bg-slate-100 border border-slate-200 rounded-lg focus-within:border-slate-500 focus-within:bg-white shadow-2xs">
+                          <input
+                            type="text"
+                            step="0.5"
+                            bind:value={u.marginGrosir}
+                            oninput={(e) => handleMarginInput(u, 'grosir', e.currentTarget.value)}
+                            placeholder="0"
+                            title="Margin Grosir (%)"
+                            class="w-11 bg-transparent py-1 pl-1.5 pr-0 text-right font-mono text-[11px] font-bold text-slate-700 outline-none"
+                          />
+                          <span class="text-[9px] text-slate-400 font-bold px-1 select-none pointer-events-none">%</span>
+                        </div>
+                        <input
+                          type="text"
+                          min="0"
+                          bind:value={u.salePriceGrosir}
+                          oninput={(e) => handlePriceInput(u, 'grosir', e.currentTarget.value)}
+                          class="w-20 sm:w-22 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-right font-mono font-bold text-slate-600 text-xs focus:bg-white focus:border-brand-blue"
+                        />
+                      </div>
                     </td>
                     <td class="py-2 px-2 text-center">
                       <input

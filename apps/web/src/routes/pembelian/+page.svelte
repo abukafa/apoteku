@@ -111,6 +111,9 @@
     supplierId: string;
     supplierName: string;
     branchId: string;
+    branchName?: string;
+    branchAddress?: string;
+    branchPhone?: string;
     orderDate: string;
     status: string;
     pharmacistName: string;
@@ -256,7 +259,15 @@
     try {
       const poRes = await api.erp.getPurchaseOrders(100);
       if (poRes?.success && Array.isArray(poRes.data)) {
-        purchaseOrders = poRes.data;
+        purchaseOrders = poRes.data.map((po: any) => {
+          const br = branches.find((b: any) => b.id === po.branchId);
+          return {
+            ...po,
+            branchName: po.branchName || br?.name || tenantStore.current.name,
+            branchAddress: po.branchAddress || br?.address || tenantStore.current.address,
+            branchPhone: po.branchPhone || br?.phone || tenantStore.current.phone
+          };
+        });
       }
     } catch (_) {}
   }
@@ -360,7 +371,15 @@
       }
 
       if (poRes?.success && Array.isArray(poRes.data)) {
-        purchaseOrders = poRes.data;
+        purchaseOrders = poRes.data.map((po: any) => {
+          const br = branches.find((b: any) => b.id === po.branchId);
+          return {
+            ...po,
+            branchName: po.branchName || br?.name || tenantStore.current.name,
+            branchAddress: po.branchAddress || br?.address || tenantStore.current.address,
+            branchPhone: po.branchPhone || br?.phone || tenantStore.current.phone
+          };
+        });
       }
 
       if (purRes?.success && Array.isArray(purRes.data)) {
@@ -761,7 +780,8 @@
       return (
         sp.orderNumber.toLowerCase().includes(q) ||
         sp.supplierName.toLowerCase().includes(q) ||
-        sp.orderType.toLowerCase().includes(q)
+        sp.orderType.toLowerCase().includes(q) ||
+        (sp.branchName && sp.branchName.toLowerCase().includes(q))
       );
     })
   );
@@ -892,6 +912,10 @@
         case "supplierName":
           valA = a.supplierName;
           valB = b.supplierName;
+          break;
+        case "branchName":
+          valA = a.branchName || "";
+          valB = b.branchName || "";
           break;
         case "pharmacistName":
           valA = a.pharmacistName;
@@ -2305,7 +2329,7 @@
         <SortableTh key="orderNumber" label="Nomor" sortKey={spSortKey} sortDirection={spSortDirection} onsort={handleSpSort} />
         <SortableTh key="orderType" label="Jenis" sortKey={spSortKey} sortDirection={spSortDirection} onsort={handleSpSort} />
         <SortableTh key="supplierName" label="Distributor" sortKey={spSortKey} sortDirection={spSortDirection} onsort={handleSpSort} />
-        <SortableTh key="pharmacistName" label="Apoteker" sortKey={spSortKey} sortDirection={spSortDirection} onsort={handleSpSort} />
+        <SortableTh key="branchName" label="Cabang Apotek" sortKey={spSortKey} sortDirection={spSortDirection} onsort={handleSpSort} />
         <SortableTh key="totalItems" label="Item" align="center" dataType="number" sortKey={spSortKey} sortDirection={spSortDirection} onsort={handleSpSort} />
         <SortableTh key="estimatedAmount" label="Nilai" align="right" dataType="currency" sortKey={spSortKey} sortDirection={spSortDirection} onsort={handleSpSort} />
         <SortableTh key="status" label="Status" align="center" sortKey={spSortKey} sortDirection={spSortDirection} onsort={handleSpSort} />
@@ -2336,11 +2360,12 @@
             </td>
             <td class="py-3.5 px-4 font-bold text-slate-800">{sp.supplierName}</td>
             <td class="py-3.5 px-4">
-              <div class="font-bold text-slate-800 text-xs">{sp.pharmacistName}</div>
-              <div class="text-[10px] text-slate-400">{sp.sipa}</div>
+              <div class="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                <Store class="w-3.5 h-3.5 text-brand-blue flex-shrink-0" />
+                <span>{branches.find((b) => b.id === sp.branchId)?.code || sp.branchName}</span>
+              </div>
               <div class="text-[10px] text-slate-600 font-medium flex items-center gap-1 mt-0.5">
-                <User class="w-2.5 h-2.5 text-slate-400 flex-shrink-0" />
-                <span>Dibuat: {sp.createdByName || "Petugas Pengadaan"}</span>
+                <span>by: {sp.createdByName || "Petugas Pengadaan"}</span>
               </div>
             </td>
             <td class="py-3.5 px-4 text-center font-bold text-slate-800">{sp.totalItems} Obat</td>
@@ -2380,12 +2405,43 @@
                 <button
                   type="button"
                   onclick={async () => {
-                    selectedSpForPrint = sp;
+                    const br = branches.find((b: any) => b.id === sp.branchId);
+                    const resolvedBranchName =
+                      sp.branchName ||
+                      br?.name ||
+                      tenantStore.current.name;
+                    const resolvedBranchAddress =
+                      sp.branchAddress ||
+                      br?.address ||
+                      (tenantStore.current.city ? `${tenantStore.current.address}, ${tenantStore.current.city}` : tenantStore.current.address);
+                    const resolvedBranchPhone =
+                      sp.branchPhone ||
+                      br?.phone ||
+                      tenantStore.current.phone;
+                    selectedSpForPrint = {
+                      ...sp,
+                      branchName: resolvedBranchName,
+                      branchAddress: resolvedBranchAddress,
+                      branchPhone: resolvedBranchPhone
+                    };
                     if (!sp.items || sp.items.length === 0) {
                       try {
                         const detailRes = await api.erp.getPurchaseOrderById(sp.id);
                         if (detailRes?.success && Array.isArray(detailRes.data?.items)) {
-                          selectedSpForPrint = { ...sp, items: detailRes.data.items };
+                          selectedSpForPrint = {
+                            ...selectedSpForPrint,
+                            ...detailRes.data,
+                            branchName:
+                              detailRes.data?.branchName ||
+                              resolvedBranchName,
+                            branchAddress:
+                              detailRes.data?.branchAddress ||
+                              resolvedBranchAddress,
+                            branchPhone:
+                              detailRes.data?.branchPhone ||
+                              resolvedBranchPhone,
+                            items: detailRes.data.items
+                          };
                         }
                       } catch (_) {}
                     }
@@ -3287,7 +3343,7 @@
 
       <div class="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
         <div>Cabang: <strong>{selectedInvoiceDetail.branchName}</strong></div>
-        <div>Petugas Penerima: <strong>{selectedInvoiceDetail.receivedByName || "Petugas Gudang"}</strong></div>
+        <div>Petugas: <strong>{selectedInvoiceDetail.receivedByName || "Petugas Gudang"}</strong></div>
         <div>Tgl Faktur: <strong class="font-mono">{selectedInvoiceDetail.invoiceDate}</strong></div>
         <div>Jatuh Tempo: <strong class="font-mono text-brand-red-600">{selectedInvoiceDetail.dueDate}</strong></div>
         <div>PPN: <strong>{selectedInvoiceDetail.taxPercent}% ({selectedInvoiceDetail.itemsCount} Item)</strong></div>
@@ -3812,9 +3868,9 @@
     <div class="bg-white rounded-2xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-4 my-auto text-xs print-sheet-card">
       <!-- KOP APOTEK RESMI -->
       <div class="border-b-2 border-slate-900 pb-3 text-center space-y-0.5">
-        <div class="font-black text-sm uppercase tracking-wide text-slate-900">{tenantStore.current.name}</div>
-        <div class="text-[11px] text-slate-600">SIA: {tenantStore.current.siaNumber} &bull; {tenantStore.current.address}, {tenantStore.current.city}</div>
-        <div class="text-[10px] text-slate-500 font-mono">Telp: {tenantStore.current.phone} &bull; Email: {tenantStore.current.email}</div>
+        <div class="font-black text-sm uppercase tracking-wide text-slate-900">{selectedSpForPrint.branchName || tenantStore.current.name}</div>
+        <div class="text-[11px] text-slate-600">SIA: {tenantStore.current.siaNumber} &bull; {selectedSpForPrint.branchAddress || (tenantStore.current.city ? `${tenantStore.current.address}, ${tenantStore.current.city}` : tenantStore.current.address)}</div>
+        <div class="text-[10px] text-slate-500 font-mono">Telp: {selectedSpForPrint.branchPhone || tenantStore.current.phone} &bull; Email: {tenantStore.current.email}</div>
       </div>
 
       <!-- JUDUL SP SESUAI PERATURAN BPOM -->

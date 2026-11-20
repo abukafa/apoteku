@@ -2599,6 +2599,8 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           supplierName: schema.suppliers.name,
           supplierId: schema.suppliers.id,
           branchName: schema.branches.name,
+          branchAddress: schema.branches.address,
+          branchPhone: schema.branches.phone,
           branchId: schema.branches.id,
           createdBy: schema.purchaseOrders.createdBy,
           createdByName: schema.users.fullName
@@ -2672,6 +2674,8 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             supplierName: o.supplierName || "PT. Kimia Farma Trading & Distribution",
             branchId: o.branchId || "1",
             branchName: o.branchName || "Apotek Hafidz Farma 1",
+            branchAddress: o.branchAddress || "",
+            branchPhone: o.branchPhone || "",
             orderDate: o.orderDate,
             status: o.status,
             pharmacistName: defaultPharmacist,
@@ -2705,6 +2709,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           supplierPhone: schema.suppliers.phone,
           branchName: schema.branches.name,
           branchAddress: schema.branches.address,
+          branchPhone: schema.branches.phone,
           createdBy: schema.purchaseOrders.createdBy,
           createdByName: schema.users.fullName
         })

@@ -136,6 +136,13 @@ export interface CartItem {
   discountAmount: number;
   subtotal: number;
   batches: CartItemBatchAllocation[];
+  isPrescription?: boolean;
+  dosageInstruction?: string;
+  dosageRules?: string;
+  selectedBatchNo?: string;
+  selectedBatchExp?: string;
+  tuslahAmount?: number;
+  embalaseAmount?: number;
 }
 
 export interface CheckoutPayload {
@@ -144,13 +151,20 @@ export interface CheckoutPayload {
   cashierName: string;
   customerId?: string;
   customerName?: string;
+  customerType?: string;
+  patientName?: string;
   doctorId?: string;
   doctorName?: string;
+  deliveryRecipientPhone?: string;
+  deliveryRecipientAddress?: string;
+  deliveryCourier?: string;
   paymentMethod: 'CASH' | 'QRIS' | 'DEBIT' | 'TRANSFER' | 'TEMPO';
   items: CartItem[];
   subtotal: number;
   invoiceDiscount: number;
   taxAmount: number;
+  tuslahAmount?: number;
+  embalaseAmount?: number;
   roundingAmount: number;
   grandTotal: number;
   cashPaid: number;

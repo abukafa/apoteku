@@ -8,6 +8,7 @@ export const BootstrapQuerySchema = t.Object({
 export const SyncSalesBodySchema = t.Object({
   branchId: t.String(),
   cashierShiftId: t.Nullable(t.String()),
+  cashierUserId: t.Optional(t.Nullable(t.String())),
   transactions: t.Array(
     t.Object({
       id: t.String({ description: "Offline Client Transaction UUIDv7" }),

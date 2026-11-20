@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { X } from "lucide-svelte";
   import { portal } from "$lib/actions/portal";
 
@@ -21,9 +21,64 @@
     children
   }: Props = $props();
 
+  let dialogCardEl: HTMLDivElement | null = $state(null);
+
+  $effect(() => {
+    if (isOpen && dialogCardEl) {
+      tick().then(() => {
+        const searchInput = dialogCardEl?.querySelector<HTMLInputElement>(
+          'input[type="search"], input[placeholder*="cari" i], input[placeholder*="search" i], input[type="text"]'
+        );
+        if (searchInput) {
+          searchInput.focus();
+        }
+      });
+    }
+  });
+
   function handleKeydown(e: KeyboardEvent) {
-    if (e.key === "Escape" && isOpen) {
+    if (!isOpen) return;
+
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
       onClose();
+      return;
+    }
+
+    if (!dialogCardEl) return;
+
+    const focusable = Array.from(
+      dialogCardEl.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    );
+    if (focusable.length === 0) return;
+
+    const activeEl = document.activeElement as HTMLElement | null;
+    const isTyping =
+      activeEl &&
+      (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA") &&
+      (activeEl as HTMLInputElement).type !== "button" &&
+      (activeEl as HTMLInputElement).type !== "submit" &&
+      (activeEl as HTMLInputElement).type !== "checkbox" &&
+      (activeEl as HTMLInputElement).type !== "radio";
+
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+      if (isTyping) return;
+      e.preventDefault();
+      const currentIndex = focusable.indexOf(activeEl!);
+      const nextIndex = currentIndex >= 0 ? (currentIndex + 1) % focusable.length : 0;
+      focusable[nextIndex]?.focus();
+    } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+      if (isTyping) return;
+      e.preventDefault();
+      const currentIndex = focusable.indexOf(activeEl!);
+      const prevIndex =
+        currentIndex >= 0
+          ? (currentIndex - 1 + focusable.length) % focusable.length
+          : focusable.length - 1;
+      focusable[prevIndex]?.focus();
     }
   }
 
@@ -58,6 +113,7 @@
     role="presentation"
   >
     <div
+      bind:this={dialogCardEl}
       class="bg-white/95 backdrop-blur-xl rounded-2xl {widthClass} w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto"
       role="dialog"
       aria-modal="true"

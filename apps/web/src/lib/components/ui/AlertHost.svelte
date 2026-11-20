@@ -56,9 +56,62 @@
     }
   }
 
+  let activeBtnIndex = $state(0);
+
+  function getDialogButtons() {
+    const dlg = alertStore.currentDialog;
+    if (!dlg) return [];
+    const list: { id: "cancel" | "action" | "confirm"; action: () => void | Promise<void> }[] = [];
+    if (dlg.isConfirm) {
+      list.push({ id: "cancel", action: () => alertStore.closeDialog(false) });
+    }
+    if (dlg.actionButton) {
+      list.push({
+        id: "action",
+        action: async () => {
+          const fn = dlg.actionButton?.onClick;
+          alertStore.closeDialog(false);
+          if (fn) await fn();
+        }
+      });
+    }
+    list.push({ id: "confirm", action: () => alertStore.closeDialog(true) });
+    return list;
+  }
+
+  $effect(() => {
+    if (alertStore.currentDialog) {
+      const btns = getDialogButtons();
+      activeBtnIndex = btns.length - 1;
+    }
+  });
+
   function handleKeydown(e: KeyboardEvent) {
-    if (e.key === "Escape" && alertStore.currentDialog) {
+    if (!alertStore.currentDialog) return;
+
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
       alertStore.closeDialog(false);
+      return;
+    }
+
+    const btns = getDialogButtons();
+    if (btns.length === 0) return;
+
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      e.preventDefault();
+      e.stopPropagation();
+      activeBtnIndex = (activeBtnIndex + 1) % btns.length;
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      e.preventDefault();
+      e.stopPropagation();
+      activeBtnIndex = (activeBtnIndex - 1 + btns.length) % btns.length;
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      const target = btns[activeBtnIndex];
+      if (target) target.action();
     }
   }
 </script>
@@ -70,6 +123,7 @@
   {@const dlg = alertStore.currentDialog}
   {@const cfg = getTypeConfig(dlg.type)}
   {@const IconComponent = cfg.icon}
+  {@const confirmIdx = (dlg.isConfirm ? 1 : 0) + (dlg.actionButton ? 1 : 0)}
 
   <div
     class="fixed inset-0 z-[9999] flex items-center justify-center p-4 glass-backdrop animate-fade-in"
@@ -145,7 +199,7 @@
             <button
               type="button"
               onclick={() => alertStore.closeDialog(false)}
-              class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white/60 hover:bg-white/90 text-slate-700 text-xs font-bold transition-all {dlg.cancelClass || ''}"
+              class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white/60 hover:bg-white/90 text-slate-700 text-xs font-bold transition-all {activeBtnIndex === 0 ? 'ring-2 ring-offset-2 ring-slate-400 bg-white' : ''} {dlg.cancelClass || ''}"
             >
               {dlg.cancelText}
             </button>
@@ -153,6 +207,7 @@
 
           <!-- OPTIONAL DEDICATED ACTION BUTTON -->
           {#if dlg.actionButton}
+            {@const actionIdx = dlg.isConfirm ? 1 : 0}
             <button
               type="button"
               onclick={async () => {
@@ -160,7 +215,7 @@
                 alertStore.closeDialog(false);
                 if (fn) await fn();
               }}
-              class="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-brand-blue-700 hover:bg-brand-blue-800 text-white text-xs font-bold shadow-md transition-all {dlg.actionButton.class || ''}"
+              class="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-brand-blue-700 hover:bg-brand-blue-800 text-white text-xs font-bold shadow-md transition-all {activeBtnIndex === actionIdx ? 'ring-2 ring-offset-2 ring-blue-500 scale-102' : ''} {dlg.actionButton.class || ''}"
             >
               <span>{dlg.actionButton.label}</span>
               <ArrowRight class="w-3.5 h-3.5" />
@@ -171,7 +226,7 @@
           <button
             type="button"
             onclick={() => alertStore.closeDialog(true)}
-            class="px-5 py-2.5 rounded-xl text-xs font-bold shadow-md transition-all focus:outline-none focus:ring-2 {cfg.confirmBtn} {dlg.confirmClass || ''}"
+            class="px-5 py-2.5 rounded-xl text-xs font-bold shadow-md transition-all focus:outline-none focus:ring-2 {cfg.confirmBtn} {activeBtnIndex === confirmIdx ? 'ring-2 ring-offset-2 ring-blue-500 scale-102' : ''} {dlg.confirmClass || ''}"
           >
             {dlg.confirmText}
           </button>

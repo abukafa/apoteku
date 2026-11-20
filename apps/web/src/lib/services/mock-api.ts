@@ -157,6 +157,7 @@ export interface CheckoutPayload {
   doctorName?: string;
   deliveryRecipientPhone?: string;
   deliveryRecipientAddress?: string;
+  deliveryAddress?: string;
   deliveryCourier?: string;
   paymentMethod: 'CASH' | 'QRIS' | 'DEBIT' | 'TRANSFER' | 'TEMPO';
   items: CartItem[];

@@ -1344,6 +1344,10 @@
       customerType: customerTypeMap[currentPriceTier] || "UMUM",
       patientName: patientName || selectedCustomer?.name || "Pasien Umum",
       doctorName: doctorName || undefined,
+      deliveryRecipientPhone: currentPriceTier === "delivery" ? (deliveryRecipientPhone || selectedCustomer?.phone) : undefined,
+      deliveryRecipientAddress: currentPriceTier === "delivery" ? (deliveryAddress || selectedCustomer?.address) : undefined,
+      deliveryAddress: currentPriceTier === "delivery" ? (deliveryAddress || selectedCustomer?.address) : undefined,
+      deliveryCourier: currentPriceTier === "delivery" ? courierName : undefined,
       paymentMethod: selectedPaymentMethod,
       items: cart.map((i) => ({
         ...i,
@@ -2861,9 +2865,9 @@
 
         <div class="space-y-1">
           <div class="flex justify-between"><span class="text-slate-500">Penerima:</span> <strong class="text-slate-900">{lastCheckoutResult.payload.patientName}</strong></div>
-          <div class="flex justify-between"><span class="text-slate-500">Telepon / WA:</span> <strong class="text-slate-900">{deliveryRecipientPhone || "-"}</strong></div>
-          <div class="flex justify-between"><span class="text-slate-500">Alamat Antar:</span> <span class="text-right text-slate-800 font-medium max-w-[200px]">{deliveryAddress || "Alamat Pasien"}</span></div>
-          <div class="flex justify-between"><span class="text-slate-500">Kurir Pengantar:</span> <span class="font-bold text-orange-800">{courierName}</span></div>
+          <div class="flex justify-between"><span class="text-slate-500">Telepon / WA:</span> <strong class="text-slate-900">{lastCheckoutResult.payload.deliveryRecipientPhone || deliveryRecipientPhone || "-"}</strong></div>
+          <div class="flex justify-between"><span class="text-slate-500">Alamat Antar:</span> <span class="text-right text-slate-800 font-medium max-w-[200px]">{lastCheckoutResult.payload.deliveryAddress || lastCheckoutResult.payload.deliveryRecipientAddress || deliveryAddress || "Alamat Pasien"}</span></div>
+          <div class="flex justify-between"><span class="text-slate-500">Kurir Pengantar:</span> <span class="font-bold text-orange-800">{lastCheckoutResult.payload.deliveryCourier || courierName}</span></div>
           <div class="flex justify-between"><span class="text-slate-500">Metode Tagihan:</span> <span class="font-bold text-emerald-700">{lastCheckoutResult.payload.paymentMethod} (Rp {lastCheckoutResult.payload.grandTotal.toLocaleString("id-ID")})</span></div>
         </div>
 

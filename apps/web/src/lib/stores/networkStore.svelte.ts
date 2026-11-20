@@ -309,6 +309,9 @@ export class NetworkState {
           customerId: p.customerId || null,
           patientName: p.patientName || p.customerName || null,
           doctorName: p.doctorName || null,
+          deliveryAddress: p.deliveryAddress || p.deliveryRecipientAddress || null,
+          deliveryPhone: p.deliveryRecipientPhone || p.deliveryPhone || null,
+          notes: p.notes || null,
           paymentMethod: (p.paymentMethod || "CASH") as
             | "CASH"
             | "QRIS"

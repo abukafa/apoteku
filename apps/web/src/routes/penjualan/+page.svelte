@@ -710,6 +710,7 @@
   // Hak Akses Fitur Khusus Penjualan
   const canVoidSale = $derived(authStore.can("sales:void"));
   const canRefund = $derived(authStore.can("sales:refund") || authStore.can("returns:customer:process"));
+  const isCashier = $derived(authStore.user?.role === "CASHIER");
 
   // State Modal Void Transaksi
   let isVoidModalOpen = $state(false);
@@ -824,37 +825,39 @@
     {/snippet}
   </PageHeader>
 
-  <!-- METRIC CARDS -->
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-    <MetricCard
-      title="Penjualan Hari Ini"
-      value={formatRupiah(summary.totalSalesToday)}
-      subtext={`Saldo Kasir: ${formatRupiah(summary.cashInDrawer)}`}
-      icon={DollarSign}
-      variant="brand"
-    />
-    <MetricCard
-      title="Resep Dokter"
-      value={`${summary.totalPrescriptions} Resep`}
-      subtext="Klinis (Tuslah & Embalase)"
-      icon={Stethoscope}
-      variant="brand"
-    />
-    <MetricCard
-      title="Piutang (Tempo)"
-      value={formatRupiah(summary.unpaidReceivables)}
-      subtext="Klinik, Bidan, & Pasien"
-      icon={Clock}
-      variant="warning"
-    />
-    <MetricCard
-      title="Omzet Bulan Ini"
-      value={formatRupiah(summary.totalSalesMonth)}
-      subtext={`Rata-rata: ${formatRupiah(summary.averageBasketSize)}`}
-      icon={ShoppingCart}
-      variant="success"
-    />
-  </div>
+  <!-- METRIC CARDS (Disembunyikan untuk Petugas Kasir) -->
+  {#if !isCashier}
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <MetricCard
+        title="Penjualan Hari Ini"
+        value={formatRupiah(summary.totalSalesToday)}
+        subtext={`Saldo Kasir: ${formatRupiah(summary.cashInDrawer)}`}
+        icon={DollarSign}
+        variant="brand"
+      />
+      <MetricCard
+        title="Resep Dokter"
+        value={`${summary.totalPrescriptions} Resep`}
+        subtext="Klinis (Tuslah & Embalase)"
+        icon={Stethoscope}
+        variant="brand"
+      />
+      <MetricCard
+        title="Piutang (Tempo)"
+        value={formatRupiah(summary.unpaidReceivables)}
+        subtext="Klinik, Bidan, & Pasien"
+        icon={Clock}
+        variant="warning"
+      />
+      <MetricCard
+        title="Omzet Bulan Ini"
+        value={formatRupiah(summary.totalSalesMonth)}
+        subtext={`Rata-rata: ${formatRupiah(summary.averageBasketSize)}`}
+        icon={ShoppingCart}
+        variant="success"
+      />
+    </div>
+  {/if}
 
   <!-- TAB NAVIGASI UTAMA (FOKUS OPERASIONAL & AUDIT) -->
   <div class="flex items-center gap-2 border-b border-slate-200 text-xs font-bold overflow-x-auto pb-1 no-scrollbar">

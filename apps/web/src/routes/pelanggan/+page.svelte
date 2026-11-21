@@ -421,6 +421,9 @@
       .filter((d) => d.status === "DUE_SOON")
       .reduce((a, b) => a + b.totalDebt, 0)
   );
+
+  // Hak Akses Fitur Khusus Penjualan
+  const isCashier = $derived(authStore.user?.role === "CASHIER");
 </script>
 
 <svelte:head>
@@ -457,36 +460,38 @@
   {/if}
 
   <!-- METRIC CARDS -->
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-    <MetricCard
-      title="Total Pelanggan"
-      value="{customers.length} Orang"
-      subtext="Pasien umum, resep & klinik"
-      icon={Users}
-      variant="brand"
-    />
-    <MetricCard
-      title="Member Aktif"
-      value="{activeMembersCount} Pasien"
-      subtext="Pemegang kartu loyalitas"
-      icon={UserCheck}
-      variant="default"
-    />
-    <MetricCard
-      title="Piutang Berjalan"
-      value={formatRupiah(totalReceivables)}
-      subtext="{debtCustomers.length} Akun bon tempo"
-      icon={CreditCard}
-      variant="warning"
-    />
-    <MetricCard
-      title="Jatuh Tempo"
-      value={formatRupiah(dueSoonReceivables)}
-      subtext={dueSoonReceivables > 0 ? "Segera jatuh tempo" : "Tidak ada piutang jatuh tempo"}
-      icon={AlertCircle}
-      variant="danger"
-    />
-  </div>
+  {#if !isCashier}
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <MetricCard
+        title="Total Pelanggan"
+        value="{customers.length} Orang"
+        subtext="Pasien umum, resep & klinik"
+        icon={Users}
+        variant="brand"
+      />
+      <MetricCard
+        title="Member Aktif"
+        value="{activeMembersCount} Pasien"
+        subtext="Pemegang kartu loyalitas"
+        icon={UserCheck}
+        variant="default"
+      />
+      <MetricCard
+        title="Piutang Berjalan"
+        value={formatRupiah(totalReceivables)}
+        subtext="{debtCustomers.length} Akun bon tempo"
+        icon={CreditCard}
+        variant="warning"
+      />
+      <MetricCard
+        title="Jatuh Tempo"
+        value={formatRupiah(dueSoonReceivables)}
+        subtext={dueSoonReceivables > 0 ? "Segera jatuh tempo" : "Tidak ada piutang jatuh tempo"}
+        icon={AlertCircle}
+        variant="danger"
+      />
+    </div>
+  {/if}
 
   <!-- TAB NAVIGATION -->
   <div class="flex items-center gap-2 border-b border-slate-200 text-xs font-bold">

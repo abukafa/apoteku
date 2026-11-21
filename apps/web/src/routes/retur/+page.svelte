@@ -944,6 +944,9 @@
     }
   }
 
+  // Hak Akses Fitur Khusus Penjualan
+  const isCashier = $derived(authStore.user?.role === "CASHIER");
+
   async function approveCustomerReturn(id: string) {
     if (!canCustomerReturn) {
       alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang menyetujui retur pelanggan (returns:customer:process).");
@@ -1073,36 +1076,38 @@
   </PageHeader>
 
   <!-- METRIC CARDS -->
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-    <MetricCard
-      title="Retur Pelanggan"
-      value={formatRupiah(totalCustomerRefunds)}
-      subtext="{branchCustomerReturns.length} Transaksi dibatalkan/ditukar"
-      icon={ShoppingCart}
-      variant="warning"
-    />
-    <MetricCard
-      title="Retur ke PBF"
-      value={formatRupiah(totalSupplierCredit)}
-      subtext="{branchSupplierReturns.length} Klaim pengurang hutang"
-      icon={ShoppingBag}
-      variant="brand"
-    />
-    <MetricCard
-      title="Klaim PBF Aktif"
-      value="{activePbfClaimsCount} Klaim PBF"
-      subtext="Menunggu nota kredit / ganti batch"
-      icon={AlertCircle}
-      variant="danger"
-    />
-    <MetricCard
-      title="Karantina Stok"
-      value="{quarantinedItemsCount} Batch"
-      subtext="Stok retur dipisah di karantina"
-      icon={CheckCircle2}
-      variant="success"
-    />
-  </div>
+  {#if !isCashier}
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <MetricCard
+        title="Retur Pelanggan"
+        value={formatRupiah(totalCustomerRefunds)}
+        subtext="{branchCustomerReturns.length} Transaksi dibatalkan/ditukar"
+        icon={ShoppingCart}
+        variant="warning"
+      />
+      <MetricCard
+        title="Retur ke PBF"
+        value={formatRupiah(totalSupplierCredit)}
+        subtext="{branchSupplierReturns.length} Klaim pengurang hutang"
+        icon={ShoppingBag}
+        variant="brand"
+      />
+      <MetricCard
+        title="Klaim PBF Aktif"
+        value="{activePbfClaimsCount} Klaim PBF"
+        subtext="Menunggu nota kredit / ganti batch"
+        icon={AlertCircle}
+        variant="danger"
+      />
+      <MetricCard
+        title="Karantina Stok"
+        value="{quarantinedItemsCount} Batch"
+        subtext="Stok retur dipisah di karantina"
+        icon={CheckCircle2}
+        variant="success"
+      />
+    </div>
+  {/if}
 
   <!-- TAB NAVIGATION -->
   <div class="flex items-center gap-2 border-b border-slate-200 text-xs font-bold overflow-x-auto no-scrollbar">

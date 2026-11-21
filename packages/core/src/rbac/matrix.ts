@@ -98,7 +98,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "returns:read",
     "returns:customer:process",
     "customer:read",
-    "settings:view"
+    "settings:view",
+    "settings:devices:manage"
   ],
 
   // INVENTORY: Staf Logistik & Gudang

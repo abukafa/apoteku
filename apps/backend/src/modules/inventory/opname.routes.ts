@@ -32,6 +32,7 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
           status: schema.stockAdjustments.status,
           branchId: schema.stockAdjustments.branchId,
           branchName: schema.branches.name,
+          branchCode: schema.branches.code,
           createdAt: schema.stockAdjustments.createdAt,
           performedBy: schema.stockAdjustments.performedBy,
           performedByName: schema.users.fullName
@@ -98,6 +99,7 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
           docNumber: a.adjustmentNumber,
           date: a.adjustmentDate,
           branchId: a.branchId,
+          branchCode: a.branchCode || "-",
           branchName: a.branchName || "Cabang",
           reason: a.reason,
           status: a.status,

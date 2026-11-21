@@ -191,6 +191,37 @@ export class NetworkState {
           const mult = it.multiplier || 1;
           const uPrice = it.unitPrice || 0;
           const dosage = it.dosageRules || it.dosage || null;
+          const isItemVoided = Boolean(it.isVoided || Number(it.quantity || 0) <= 0);
+          const origQty = it.originalQty && Number(it.originalQty) > 0 ? Number(it.originalQty) : (it.quantity > 0 ? it.quantity : 1);
+          const vReason = it.voidReason || (isItemVoided ? "Ditolkan di keranjang kasir" : null);
+
+          // 1. KASUS KHUSUS: Baris obat dinolkan / di-void di keranjang kasir (Log Audit Fraud Prevention)
+          if (isItemVoided) {
+            trxItems.push({
+              id:
+                typeof crypto !== "undefined" && crypto.randomUUID
+                  ? crypto.randomUUID()
+                  : `01931818-a000-7000-8000-${String(seq++).padStart(12, "0")}`,
+              productId: it.productId,
+              batchId: null,
+              locationId: itemLocationId,
+              unitName: it.selectedUnit || "Tablet",
+              conversionFactor: mult,
+              qty: 0,
+              qtyBase: 0,
+              unitPrice: uPrice,
+              discountPercent: it.discountPercent || 0,
+              discountAmount: 0,
+              subtotal: 0,
+              dosageRules: dosage,
+              isVoided: true,
+              originalQty: origQty,
+              voidReason: vReason
+            });
+            continue;
+          }
+
+          // 2. KASUS NORMAL: Item aktif dengan kuantitas > 0
           const expectedTotalBase = (it.quantity || 1) * mult;
 
           if (
@@ -215,7 +246,10 @@ export class NetworkState {
               discountPercent: it.discountPercent || 0,
               discountAmount: it.discountAmount || 0,
               subtotal: it.subtotal || Math.round((it.quantity || 1) * uPrice),
-              dosageRules: dosage
+              dosageRules: dosage,
+              isVoided: false,
+              originalQty: null,
+              voidReason: null
             });
           } else if (it.batches && it.batches.length > 0) {
             let totalBatchQtyBase = 0;
@@ -241,7 +275,10 @@ export class NetworkState {
                   discountPercent: it.discountPercent || 0,
                   discountAmount: it.discountAmount || 0,
                   subtotal: batchSubtotal,
-                  dosageRules: dosage
+                  dosageRules: dosage,
+                  isVoided: false,
+                  originalQty: null,
+                  voidReason: null
                 });
               }
             }
@@ -269,7 +306,10 @@ export class NetworkState {
                 discountPercent: it.discountPercent || 0,
                 discountAmount: it.discountAmount || 0,
                 subtotal: deficitSubtotal,
-                dosageRules: dosage
+                dosageRules: dosage,
+                isVoided: false,
+                originalQty: null,
+                voidReason: null
               });
             }
           } else {
@@ -284,13 +324,16 @@ export class NetworkState {
               locationId: itemLocationId,
               unitName: it.selectedUnit || "Tablet",
               conversionFactor: mult,
-              qty: it.quantity || 1,
+              qty: it.quantity !== undefined ? it.quantity : 1,
               qtyBase: singleQtyBase,
               unitPrice: uPrice,
               discountPercent: it.discountPercent || 0,
               discountAmount: it.discountAmount || 0,
-              subtotal: it.subtotal || (it.quantity || 1) * uPrice,
-              dosageRules: dosage
+              subtotal: it.subtotal || 0,
+              dosageRules: dosage,
+              isVoided: false,
+              originalQty: null,
+              voidReason: null
             });
           }
         }
@@ -298,6 +341,7 @@ export class NetworkState {
         return {
           id: u.id,
           invoiceNo: u.invoiceNo,
+          status: (p.status || "COMPLETED") as "COMPLETED" | "VOID" | "HOLD",
           cashierUserId:
             p.cashierId || "01931818-8000-7000-8000-000000000003",
           customerType: (p.customerType || "UMUM") as

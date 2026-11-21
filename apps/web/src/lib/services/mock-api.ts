@@ -143,6 +143,9 @@ export interface CartItem {
   selectedBatchExp?: string;
   tuslahAmount?: number;
   embalaseAmount?: number;
+  isVoided?: boolean;
+  originalQty?: number;
+  voidReason?: string;
 }
 
 export interface CheckoutPayload {
@@ -623,8 +626,9 @@ class MockApiService {
     const randomSeq = Math.floor(1000 + Math.random() * 9000);
     const invoiceNumber = `INV/${ymd}/${payload.branchId}/${randomSeq}`;
 
-    // Kurangi stok di memory mock data
+    // Kurangi stok di memory mock data (hanya untuk item aktif, lewati item yang dinolkan)
     for (const item of payload.items) {
+      if (item.isVoided || item.quantity <= 0) continue;
       const product = this.products.find((p) => p.id === item.productId);
       if (product) {
         for (const alloc of item.batches) {

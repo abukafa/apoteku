@@ -14,9 +14,15 @@ export const shiftRoutes = new Elysia({ prefix: "/api/shifts" })
     "",
     async ({ query, branchId, userRole }) => {
       try {
-        const isMultiBranchUser = userRole === "OWNER" || userRole === "SUPERADMIN" || !branchId || branchId === "ALL";
+        const isMultiBranchUser =
+          userRole === "OWNER" ||
+          userRole === "SUPERADMIN" ||
+          userRole === "PHARMACIST" ||
+          userRole === "FINANCE" ||
+          !branchId ||
+          branchId === "ALL";
         const rawBranch = query.branch_id || (query as any).branchId;
-        const targetBranch = isMultiBranchUser ? (rawBranch || "ALL") : branchId;
+        const targetBranch = isMultiBranchUser ? (rawBranch || "ALL") : (rawBranch || branchId);
         const status = query.status as "ALL" | "OPEN" | "CLOSED" | undefined;
         const limit = query.limit ? Number(query.limit) : 50;
         const data = await shiftService.getShifts({

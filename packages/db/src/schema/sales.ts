@@ -109,7 +109,10 @@ export const salesTransactionItems = pgTable(
     discountPercent: numeric("discount_percent", { precision: 24, scale: 8 }).default("0").notNull(),
     discountAmount: numeric("discount_amount", { precision: 24, scale: 8 }).default("0").notNull(),
     subtotal: numeric("subtotal", { precision: 24, scale: 8 }).notNull(),
-    dosageRules: text("dosage_rules")
+    dosageRules: text("dosage_rules"),
+    isVoided: boolean("is_voided").default(false).notNull(),
+    originalQty: numeric("original_qty", { precision: 24, scale: 8 }),
+    voidReason: text("void_reason")
   },
   (t) => [
     uniqueIndex("uq_sales_transaction_line").on(t.transactionId, t.lineNo)

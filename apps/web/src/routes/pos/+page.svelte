@@ -36,6 +36,7 @@
     Search,
     ShoppingCart,
     Trash2,
+    Ban,
     Plus,
     Minus,
     ArrowLeft,
@@ -69,7 +70,9 @@
     Tag,
     Phone,
     MapPin,
-    Check
+    Check,
+    Maximize2,
+    Minimize2
   } from "lucide-svelte";
 
   // 1. Cabang & Tenant State
@@ -323,11 +326,18 @@
   // 5. Cart & Financials
   let cart = $state<CartItem[]>([]);
   let invoiceDiscountPercent = $state(0);
-  let isTaxApplied = $state(false);
+  let isTaxApplied = $state(true);
   let selectedPaymentMethod = $state<"CASH" | "QRIS" | "DEBIT" | "TRANSFER" | "TEMPO">("CASH");
   let cashPaid = $state(0);
   let tempoDownPayment = $state(0);
   let tempoDueDate = $state("");
+
+  // Fullscreen & In-Place Payment Panel Visibility & Element References
+  let isFullscreen = $state(false);
+  let showPaymentPanelInWindowed = $state(false);
+  let isPaymentPanelVisible = $derived(isFullscreen || showPaymentPanelInWindowed);
+  let cashPaidInputEl = $state<HTMLInputElement | null>(null);
+  let paymentMethodSelectEl = $state<HTMLSelectElement | null>(null);
 
   // QRIS Payment State
   let qrisStatus = $state<"WAITING" | "PAID" | "EXPIRED">("WAITING");
@@ -560,6 +570,27 @@
     customerType: PriceTier;
   }
   let heldCarts = $state<HeldCart[]>([]);
+  const HELD_CARTS_STORAGE_KEY = "apoteku_pos_held_carts";
+
+  function persistHeldCarts() {
+    if (typeof localStorage !== "undefined") {
+      try {
+        localStorage.setItem(HELD_CARTS_STORAGE_KEY, JSON.stringify(heldCarts));
+      } catch (_) {}
+    }
+  }
+
+  function loadPersistedHeldCarts() {
+    if (typeof localStorage !== "undefined") {
+      try {
+        const raw = localStorage.getItem(HELD_CARTS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) heldCarts = parsed;
+        }
+      } catch (_) {}
+    }
+  }
 
   // Held Carts Modal Search State
   let heldSearchQuery = $state("");
@@ -623,14 +654,15 @@
   );
   let currentPriceTier = $derived<PriceTier>(customerTypeDropdown);
 
-  // Financial Calculations
-  let totalTuslah = $derived(cart.reduce((s, i) => s + (i.tuslahAmount || 0), 0));
-  let totalEmbalase = $derived(cart.reduce((s, i) => s + (i.embalaseAmount || 0), 0));
+  // Financial Calculations (Hanya menghitung item aktif, mengabaikan item yang dinolkan)
+  let activeCartItems = $derived(cart.filter((i) => !i.isVoided && i.quantity > 0));
+  let totalTuslah = $derived(activeCartItems.reduce((s, i) => s + (i.tuslahAmount || 0), 0));
+  let totalEmbalase = $derived(activeCartItems.reduce((s, i) => s + (i.embalaseAmount || 0), 0));
   let taxRatePercent = $derived(isTaxApplied ? 11 : 0);
 
   let totals = $derived(
     calculateCartTotals(
-      cart.map((i) => ({
+      activeCartItems.map((i) => ({
         unitPrice: i.unitPrice,
         qty: i.quantity,
         discountPercent: i.discountPercent,
@@ -1172,8 +1204,102 @@
     }
   }
 
+  // Fullscreen Mode Management & Keyboard Lock (Press-and-Hold Esc to Exit)
+  async function lockEscapeKey() {
+    if (typeof navigator !== "undefined" && "keyboard" in navigator) {
+      try {
+        const kb = (navigator as any).keyboard;
+        if (kb && typeof kb.lock === "function") {
+          await kb.lock(["Escape"]);
+        }
+      } catch (_) {}
+    }
+  }
+
+  function unlockEscapeKey() {
+    if (typeof navigator !== "undefined" && "keyboard" in navigator) {
+      try {
+        const kb = (navigator as any).keyboard;
+        if (kb && typeof kb.unlock === "function") {
+          kb.unlock();
+        }
+      } catch (_) {}
+    }
+  }
+
+  function updateFullscreenState() {
+    if (typeof document !== "undefined") {
+      isFullscreen = Boolean(document.fullscreenElement);
+      if (isFullscreen) {
+        showPaymentPanelInWindowed = false;
+        lockEscapeKey().catch(() => {});
+      } else {
+        unlockEscapeKey();
+      }
+    }
+  }
+
+  async function enterFullscreen() {
+    if (typeof document === "undefined") return;
+    if (!document.fullscreenElement) {
+      try {
+        const docEl = document.documentElement;
+        if (docEl.requestFullscreen) {
+          await docEl.requestFullscreen();
+        } else if ((docEl as any).webkitRequestFullscreen) {
+          await (docEl as any).webkitRequestFullscreen();
+        } else if ((docEl as any).msRequestFullscreen) {
+          await (docEl as any).msRequestFullscreen();
+        }
+      } catch (_) {
+        // Akan diaktifkan pada interaksi pertama jika diblokir oleh kebijakan keamanan browser
+      }
+    }
+    updateFullscreenState();
+  }
+
+  async function exitFullscreen() {
+    unlockEscapeKey();
+    if (typeof document === "undefined") return;
+    if (document.fullscreenElement) {
+      try {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if ((document as any).webkitExitFullscreen) {
+          await (document as any).webkitExitFullscreen();
+        } else if ((document as any).msExitFullscreen) {
+          await (document as any).msExitFullscreen();
+        }
+      } catch (_) {}
+    }
+    updateFullscreenState();
+  }
+
+  function handleFirstInteractionForFullscreen() {
+    if (typeof document !== "undefined" && !document.fullscreenElement) {
+      enterFullscreen();
+    }
+  }
+
+  async function handleBack() {
+    await exitFullscreen();
+    goto("/penjualan");
+  }
+
   onMount(async () => {
+    // Otomatis masuk ke mode fullscreen saat membuka POS
+    enterFullscreen();
+    if (typeof document !== "undefined") {
+      document.addEventListener("fullscreenchange", updateFullscreenState);
+      updateFullscreenState();
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("pointerdown", handleFirstInteractionForFullscreen, { once: true });
+      window.addEventListener("keydown", handleFirstInteractionForFullscreen, { once: true });
+    }
+
     focusSearchInput();
+    loadPersistedHeldCarts();
     clockInterval = setInterval(() => {
       const now = new Date();
       liveClock = now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -1234,8 +1360,21 @@
   });
 
   onDestroy(() => {
+    unlockEscapeKey();
     if (clockInterval) clearInterval(clockInterval);
     if (qrisTimerInterval) clearInterval(qrisTimerInterval);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pointerdown", handleFirstInteractionForFullscreen);
+      window.removeEventListener("keydown", handleFirstInteractionForFullscreen);
+    }
+    if (typeof document !== "undefined") {
+      document.removeEventListener("fullscreenchange", updateFullscreenState);
+      document.removeEventListener("webkitfullscreenchange", updateFullscreenState);
+      document.removeEventListener("msfullscreenchange", updateFullscreenState);
+      if (document.fullscreenElement) {
+        exitFullscreen().catch(() => {});
+      }
+    }
   });
 
   // Stock & Unit Helpers
@@ -1389,10 +1528,25 @@
     }
   }
 
-  function updateItemQty(index: number, val: number) {
+  // Audit Void / Nolkan Item di Keranjang (Fraud Prevention)
+  function voidCartItem(index: number, reason: string = "Ditolkan di kasir") {
     const item = cart[index];
     if (!item) return;
-    const qty = Math.max(1, Number(val) || 1);
+    item.isVoided = true;
+    item.originalQty = item.quantity > 0 ? item.quantity : (item.originalQty || 1);
+    item.quantity = 0;
+    item.subtotal = 0;
+    item.discountAmount = 0;
+    item.tuslahAmount = 0;
+    item.embalaseAmount = 0;
+    item.voidReason = reason;
+    alertStore.toast(`Item "${item.name}" dinolkan. Tercatat di riwayat audit.`, "warning", "Audit Nolkan Item");
+  }
+
+  function restoreCartItem(index: number) {
+    const item = cart[index];
+    if (!item) return;
+    const qty = item.originalQty && item.originalQty > 0 ? item.originalQty : 1;
     const product = productMap.get(item.productId) || allCatalogProducts.find((p) => p.id === item.productId);
     if (product) {
       const avail = getAvailableStock(product);
@@ -1402,6 +1556,32 @@
       }
       item.batches = allocateBatches(product, qty * item.multiplier);
     }
+    item.isVoided = false;
+    item.quantity = qty;
+    item.subtotal = qty * item.unitPrice;
+    item.voidReason = undefined;
+    alertStore.toast(`Item "${item.name}" dipulihkan kembali.`, "success", "Item Dipulihkan");
+  }
+
+  function updateItemQty(index: number, val: number) {
+    const item = cart[index];
+    if (!item) return;
+    const num = Number(val);
+    if (isNaN(num) || num <= 0) {
+      voidCartItem(index, "Jumlah obat diset ke 0");
+      return;
+    }
+    const qty = num;
+    const product = productMap.get(item.productId) || allCatalogProducts.find((p) => p.id === item.productId);
+    if (product) {
+      const avail = getAvailableStock(product);
+      if (qty * item.multiplier > avail) {
+        alertStore.danger("Stok Tidak Cukup", `Stok tersisa: ${avail} ${product.baseUnit}`);
+        return;
+      }
+      item.batches = allocateBatches(product, qty * item.multiplier);
+    }
+    item.isVoided = false;
     item.quantity = qty;
     item.subtotal = qty * item.unitPrice;
     if (item.discountPercent > 0) {
@@ -1427,7 +1607,7 @@
   }
 
   function removeFromCart(index: number) {
-    cart.splice(index, 1);
+    voidCartItem(index, "Baris obat dibatalkan oleh kasir");
   }
 
   function clearCart() {
@@ -1444,6 +1624,28 @@
     tempoDueDate = "";
     selectedPaymentMethod = "CASH";
     overrideNextFocus = null;
+    showPaymentPanelInWindowed = false;
+  }
+
+  // Helpers for In-Place Payment Focus & F2 / Table Navigation
+  function focusPaymentInput() {
+    if (selectedPaymentMethod === "CASH") {
+      cashPaidInputEl?.focus();
+      cashPaidInputEl?.select();
+    } else {
+      paymentMethodSelectEl?.focus();
+    }
+  }
+
+  function handleF2Action() {
+    if (!isPaymentPanelVisible) {
+      showPaymentPanelInWindowed = true;
+      tick().then(() => {
+        focusPaymentInput();
+      });
+      return;
+    }
+    handleCheckoutSubmit();
   }
 
   function handleCancelCart() {
@@ -1465,6 +1667,25 @@
 
   // Fast Medicine Search Dropdown & Keyboard Entry
   function handleFastSearchKeydown(e: KeyboardEvent) {
+    // Tombol TAB atau ArrowDown saat tidak autocomplete: Pindah dari tabel obat ke panel pembayaran bawah
+    if (e.key === "Tab" && !e.shiftKey) {
+      e.preventDefault();
+      showPaymentPanelInWindowed = true;
+      tick().then(() => {
+        focusPaymentInput();
+      });
+      return;
+    }
+
+    if (e.key === "ArrowDown" && (!showAutocomplete || autocompleteMatches.length === 0)) {
+      e.preventDefault();
+      showPaymentPanelInWindowed = true;
+      tick().then(() => {
+        focusPaymentInput();
+      });
+      return;
+    }
+
     if (showAutocomplete && autocompleteMatches.length > 0) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -1541,6 +1762,7 @@
       total: totals.grandTotal,
       customerType: currentPriceTier
     });
+    persistHeldCarts();
     clearCart();
     currentInvoiceNo = generateInvoiceNo();
     alertStore.toast("Transaksi diparkir. Kasir siap melayani antrean berikutnya.", "info", "F6 - Pending");
@@ -1555,6 +1777,7 @@
     customerTypeDropdown = target.customerType;
     currentInvoiceNo = target.refNo;
     heldCarts.splice(index, 1);
+    persistHeldCarts();
     showHeldModal = false;
     alertStore.toast(`Transaksi ${target.refNo} dimuat kembali.`, "success", "F7 - Recall");
     focusSearchInput();
@@ -1649,8 +1872,8 @@
       return;
     }
 
-    if (cart.length === 0) {
-      alertStore.warning("Tabel Masih Kosong", "Masukkan obat terlebih dahulu sebelum menyimpan transaksi.");
+    if (cart.length === 0 || activeCartItems.length === 0) {
+      alertStore.warning("Tabel Masih Kosong", "Masukkan obat terlebih dahulu atau pulihkan item yang dinolkan.");
       return;
     }
 
@@ -1753,7 +1976,10 @@
       items: cart.map((i) => ({
         ...i,
         locationId: selectedLocationId || defaultLocationId,
-        dosageRules: i.dosageInstruction || undefined
+        dosageRules: i.dosageInstruction || undefined,
+        isVoided: Boolean(i.isVoided),
+        originalQty: i.originalQty || i.quantity,
+        voidReason: i.voidReason || undefined
       })),
       subtotal: totals.subtotal,
       invoiceDiscount: totals.totalDiscount,
@@ -1809,7 +2035,9 @@
       `Pelanggan : ${p.customerName || "Umum"}`,
       p.doctorName ? `Dokter    : dr. ${p.doctorName}` : "",
       "----------------------------------------",
-      ...p.items.map((i) => {
+      ...p.items
+        .filter((i: any) => !i.isVoided && Number(i.quantity || 0) > 0)
+        .map((i) => {
         const line1 = `${i.name.slice(0, 24)} (${i.selectedUnit})`;
         const line2 = `${i.quantity} x Rp ${i.unitPrice.toLocaleString("id-ID")} = Rp ${i.subtotal.toLocaleString("id-ID")}`;
         const signa = (i.dosageRules || i.dosageInstruction) ? `   Signa: ${i.dosageRules || i.dosageInstruction}` : "";
@@ -2299,7 +2527,7 @@
     if (e.key === "F2") {
       e.preventDefault();
       e.stopPropagation();
-      handleCheckoutSubmit();
+      handleF2Action();
       return;
     }
 
@@ -2377,6 +2605,7 @@
     }
 
     if (e.key === "Escape") {
+      e.preventDefault();
       if (showModeBar) { showModeBar = false; focusSearchInput(); return; }
       if (showBranchModal) { showBranchModal = false; focusSearchInput(); return; }
       if (showPriceCheckModal) { showPriceCheckModal = false; focusSearchInput(); return; }
@@ -2391,6 +2620,11 @@
       if (showRacikanModal) { showRacikanModal = false; focusSearchInput(); return; }
       if (showCustomerModal) { handleDismissCustomerModal(); return; }
       if (showDoctorModal) { handleDismissDoctorModal(); return; }
+      if (!isFullscreen && showPaymentPanelInWindowed) {
+        showPaymentPanelInWindowed = false;
+        focusSearchInput();
+        return;
+      }
       if (fastSearchQuery) { fastSearchQuery = ""; showAutocomplete = false; focusSearchInput(); return; }
     }
   }
@@ -2530,13 +2764,14 @@
       Sistem antarmuka kasir farmasi didesain dengan format tabel multi-kolom berkecepatan tinggi sesuai standar operasional apotek.
     </p>
     <div class="pt-2">
-      <a
-        href="/penjualan"
-        class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0c2e7a] hover:bg-[#091b42] text-white text-xs font-bold shadow-md transition-all"
+      <button
+        type="button"
+        onclick={handleBack}
+        class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0c2e7a] hover:bg-[#091b42] text-white text-xs font-bold shadow-md transition-all cursor-pointer"
       >
         <ArrowLeft class="w-4 h-4" />
         <span>Kembali ke Penjualan</span>
-      </a>
+      </button>
     </div>
   </div>
 </div>
@@ -2546,15 +2781,16 @@
   <!-- TOP APP HEADER -->
   <header class="bg-white rounded-xl px-3.5 py-1.5 border border-slate-200/90 shadow-2xs flex items-center justify-between gap-3 flex-shrink-0">
     <!-- Left: Identity & Back Button -->
-    <div class="flex items-center gap-3">
-      <a
-        href="/penjualan"
-        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all shadow-2xs"
-        title="Kembali ke Penjualan"
+    <div class="flex items-center gap-2">
+      <button
+        type="button"
+        onclick={handleBack}
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all shadow-2xs cursor-pointer"
+        title="Kembali ke Penjualan (Keluar Layar Penuh)"
       >
         <ArrowLeft class="w-4 h-4 text-[#1d63d8]" />
         <span>Kembali</span>
-      </a>
+      </button>
 
       <div class="h-5 w-px bg-slate-200"></div>
 
@@ -2663,7 +2899,21 @@
         </button>
       {/if}
 
-      <!-- 5. Kunci Terminal Kasir (F12) -->
+      <!-- 5. Layar Penuh -->
+      <button
+        type="button"
+        onclick={() => (isFullscreen ? exitFullscreen() : enterFullscreen())}
+        class="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+        title={isFullscreen ? "Keluar Layar Penuh (Klik / Tahan Esc)" : "Masuk Layar Penuh (Fullscreen)"}
+      >
+        {#if isFullscreen}
+          <Minimize2 class="w-3.5 h-3.5" />
+        {:else}
+          <Maximize2 class="w-3.5 h-3.5 text-blue-600 border-blue-600" />
+        {/if}
+      </button>
+
+      <!-- 6. Kunci Terminal Kasir (F12) -->
       <button
         type="button"
         onclick={lockTerminal}
@@ -2841,8 +3091,8 @@
     <div class="{customerTypeDropdown === "delivery" ? "" : "hidden"} col-span-12 md:col-span-3 space-y-2 text-xs border-t md:border-t-0 px-2">
       <!-- Mode Khusus Delivery: Input Alamat & HP Antar -->
       {#if customerTypeDropdown === "delivery"}
-        <div class="bg-orange-50/80 p-2 rounded-xl border border-orange-200 space-y-1.5 animate-fadeIn h-full">
-          <div class="flex items-center gap-1 text-[10px] font-bold text-orange-900">
+        <div class="bg-orange-50/80 p-4 rounded-xl border border-orange-200 space-y-1.5 animate-fadeIn h-full">
+          <div class="flex items-center gap-1 text-xs font-bold text-orange-900">
             <Truck class="w-3 h-3 text-orange-600" />
             <span>Info Pengantaran Pasien:</span>
           </div>
@@ -2851,7 +3101,7 @@
             bind:this={deliveryPhoneInputEl}
             bind:value={deliveryRecipientPhone}
             placeholder="No. HP / WA Penerima (Wajib)..."
-            class="w-full rounded px-2 py-0.5 text-[11px] transition-all {isDeliveryPhoneMissing
+            class="w-full rounded-md px-2 py-1 text-xs transition-all {isDeliveryPhoneMissing
               ? 'border-2 border-red-500 bg-red-50 text-red-900 placeholder:text-red-400 ring-1 ring-red-400'
               : 'bg-white border border-orange-200'}"
           />
@@ -2860,7 +3110,7 @@
             bind:this={deliveryAddressInputEl}
             bind:value={deliveryAddress}
             placeholder="Alamat lengkap antar (Wajib)..."
-            class="w-full rounded px-2 py-0.5 text-[11px] transition-all {isDeliveryAddressMissing
+            class="w-full rounded-md px-2 py-1 text-xs transition-all {isDeliveryAddressMissing
               ? 'border-2 border-red-500 bg-red-50 text-red-900 placeholder:text-red-400 ring-1 ring-red-400'
               : 'bg-white border border-orange-200'}"
           />
@@ -2913,15 +3163,16 @@
           <!-- 1. BARIS ITEM DALAM KERANJANG (REAL-LOOK IN-CELL EDITABLE) -->
           {#each cart as item, idx}
             {@const product = productMap.get(item.productId) || allCatalogProducts.find((p) => p.id === item.productId)}
-            {@const itemRowTotal = (item.quantity * item.unitPrice) - (item.discountAmount || 0) + (item.tuslahAmount || 0) + (item.embalaseAmount || 0)}
-            <tr class="hover:bg-blue-50/20 focus-within:bg-blue-50/30 transition-colors border-b border-slate-200">
+            {@const itemRowTotal = item.isVoided ? 0 : (item.quantity * item.unitPrice) - (item.discountAmount || 0) + (item.tuslahAmount || 0) + (item.embalaseAmount || 0)}
+            <tr class="transition-colors border-b border-slate-200 {item.isVoided ? 'bg-rose-50/50 text-slate-400 opacity-75' : 'hover:bg-blue-50/20 focus-within:bg-blue-50/30'}">
               <!-- 1. Rsp Checkbox Cell -->
               <td class="p-0 h-9 w-10 text-center border-r border-slate-200 align-middle">
                 <input
                   type="checkbox"
+                  disabled={item.isVoided}
                   bind:checked={item.isPrescription}
                   onchange={() => handleToggleRsp(idx)}
-                  class="w-4 h-4 rounded text-[#0c2e7a] border-slate-300 focus:ring-0 focus:outline-none cursor-pointer"
+                  class="w-4 h-4 rounded text-[#0c2e7a] border-slate-300 focus:ring-0 focus:outline-none cursor-pointer disabled:opacity-40"
                   title="Centang jika resep dokter (otomatis menerapkan tuslah/embalase)"
                 />
               </td>
@@ -2929,7 +3180,9 @@
               <!-- 2. Nama Produk Cell -->
               <td class="p-0 h-9 px-2 border-r border-slate-200 align-middle">
                 <div class="flex items-center justify-between">
-                  <span class="font-bold text-slate-900 leading-tight truncate">{item.name}</span>
+                  <div class="flex items-center gap-1.5 truncate">
+                    <span class="font-bold leading-tight truncate {item.isVoided ? 'line-through text-slate-400' : 'text-slate-900'}">{item.name}</span>
+                  </div>
                   <span class="text-[10px] text-slate-400 font-mono ml-1.5 flex-shrink-0">{item.sku}</span>
                 </div>
               </td>
@@ -3037,16 +3290,27 @@
                 {Math.round(itemRowTotal).toLocaleString("id-ID")}
               </td>
 
-              <!-- 14. Action Delete Cell -->
+              <!-- 14. Action Cell (Nolkan / Pulihkan) -->
               <td class="p-0 h-9 w-10 text-center align-middle">
-                <button
-                  type="button"
-                  onclick={() => removeFromCart(idx)}
-                  class="w-full h-full flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50/60 transition-colors cursor-pointer"
-                  title="Hapus baris obat"
-                >
-                  <Trash2 class="w-3.5 h-3.5" />
-                </button>
+                {#if item.isVoided}
+                  <button
+                    type="button"
+                    onclick={() => restoreCartItem(idx)}
+                    class="w-full h-full flex items-center justify-center text-blue-600 hover:text-blue-800 hover:bg-blue-50/80 transition-colors cursor-pointer"
+                    title="Pulihkan kembali baris obat ini (Undo)"
+                  >
+                    <RotateCcw class="w-3.5 h-3.5" />
+                  </button>
+                {:else}
+                  <button
+                    type="button"
+                    onclick={() => voidCartItem(idx)}
+                    class="w-full h-full flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50/60 transition-colors cursor-pointer"
+                    title="Nolkan / Batalkan baris obat ini (Audit Void)"
+                  >
+                    <Ban class="w-3.5 h-3.5" />
+                  </button>
+                {/if}
               </td>
             </tr>
           {/each}
@@ -3080,6 +3344,7 @@
                 {#if fastSearchQuery}
                   <button
                     type="button"
+                    tabindex="-1"
                     onclick={() => {
                       fastSearchQuery = "";
                       showAutocomplete = false;
@@ -3189,15 +3454,28 @@
   </div>
 
   <!-- BOTTOM SUMMARIES & IN-PLACE PAYMENT PANEL (ZERO MODAL) -->
-  <div class="bg-white rounded-xl p-3 border border-slate-200/90 shadow-2xs flex-shrink-0 grid grid-cols-12 gap-3 text-xs">
+  <div
+    tabindex="-1"
+    onfocusin={() => {
+      if (!isFullscreen) showPaymentPanelInWindowed = true;
+    }}
+    class="{isPaymentPanelVisible ? 'grid' : 'hidden'} bg-white rounded-xl p-3 border border-slate-200/90 shadow-2xs flex-shrink-0 grid-cols-12 gap-3 text-xs animate-fadeIn"
+  >
     <!-- Col 3: In-Place Payment Controls -->
     <div class="col-span-12 md:col-span-6 space-y-2 border-r pr-5">
       <div class="grid grid-cols-12 gap-2 items-center">
-        <label for="pos-payment-method-select" class="col-span-3 text-[11px] font-bold text-slate-700">Pembayaran:</label>
-        <div class="col-span-9">
+        <label for="pos-payment-method-select" class="col-span-3 text-xs font-bold text-slate-700">Pembayaran:</label>
+        <div class="col-span-9 flex items-center gap-1.5">
           <select
             id="pos-payment-method-select"
+            bind:this={paymentMethodSelectEl}
             bind:value={selectedPaymentMethod}
+            onkeydown={(e) => {
+              if (e.key === "Tab" && e.shiftKey) {
+                e.preventDefault();
+                focusSearchInput();
+              }
+            }}
             onchange={() => {
               if (selectedPaymentMethod === "QRIS") initQris();
               if (selectedPaymentMethod === "TEMPO" && !tempoDueDate) {
@@ -3206,7 +3484,7 @@
                 tempoDueDate = d.toISOString().slice(0, 10);
               }
             }}
-            class="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-800"
+            class="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-800"
           >
             <option value="CASH">1 - Tunai / Uang</option>
             <option value="QRIS">2 - QRIS Dinamis</option>
@@ -3214,15 +3492,30 @@
             <option value="TRANSFER">4 - Transfer Bank</option>
             <option value="DEBIT">5 - Kartu Debit / EDC</option>
           </select>
+          {#if !isFullscreen}
+            <button
+              type="button"
+              onclick={() => {
+                showPaymentPanelInWindowed = false;
+                focusSearchInput();
+              }}
+              class="w-20 px-2 py-1.5 rounded-md text-[10px] font-bold text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded border border-slate-200 flex-shrink-0 cursor-pointer"
+              title="Sembunyikan panel pembayaran di mode layar biasa (Esc)"
+              tabindex="-1"
+            >
+              Esc ✕
+            </button>
+          {/if}
         </div>
       </div>
 
       {#if selectedPaymentMethod === "CASH"}
         <div class="grid grid-cols-12 gap-2 items-center">
-          <label for="pos-cash-paid-input" class="col-span-3 text-[11px] font-bold text-slate-700">Bayar Uang:</label>
+          <label for="pos-cash-paid-input" class="col-span-3 text-sm font-bold text-slate-700">Bayar Uang:</label>
           <div class="col-span-9 flex items-center gap-1.5">
             <input
               id="pos-cash-paid-input"
+              bind:this={cashPaidInputEl}
               type="number"
               bind:value={cashPaid}
               onkeydown={(e) => {
@@ -3231,12 +3524,12 @@
                   handleCheckoutSubmit();
                 }
               }}
-              class="flex-1 bg-white border border-slate-300 rounded-lg px-2 py-1 text-sm font-mono font-bold text-slate-900 focus:border-blue-500 focus:outline-none"
+              class="flex-1 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-sm font-mono font-bold text-slate-900 focus:border-blue-500 focus:outline-none"
             />
             <button
               type="button"
               onclick={() => (cashPaid = totals.grandTotal)}
-              class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700 border border-slate-200 cursor-pointer"
+              class="w-20 px-2 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 border border-slate-200 focus:border-blue-500 focus:outline-none cursor-pointer"
             >
               Uang Pas
             </button>
@@ -3250,53 +3543,69 @@
           </span>
         </div>
       {:else if selectedPaymentMethod === "QRIS"}
-        <div class="p-2 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-between text-xs">
-          <div>
-            <div class="font-bold text-blue-900">QRIS Dinamis: {qrisRef}</div>
-            <div class="text-[10px] text-blue-700">Waktu: {formatTime(qrisCountdown)} &bull; Status: {qrisStatus}</div>
-          </div>
-          {#if qrisStatus === "WAITING"}
-            <button
-              type="button"
-              onclick={simulateQrisSuccess}
-              class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white font-bold text-[10px]"
-            >
-              Simulasi Berhasil
-            </button>
-          {:else}
-            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">
-              Lunas
-            </span>
-          {/if}
-        </div>
-      {:else if selectedPaymentMethod === "TEMPO"}
-        <div class="p-2 rounded-lg bg-amber-50 border border-amber-200 space-y-1.5 text-xs">
-          <div class="flex items-center justify-between">
-            <span class="font-bold text-amber-900">Bon / Piutang:</span>
-            <span class="font-medium text-amber-800 truncate max-w-[140px]">{selectedCustomer?.name || patientName}</span>
-          </div>
-          <div class="flex items-center justify-between text-[11px] text-amber-800">
-            <span>Uang Muka (DP):</span>
-            <div class="flex items-center gap-1">
-              <span class="font-mono text-[10px]">Rp</span>
-              <input
-                type="number"
-                bind:value={tempoDownPayment}
-                class="w-24 bg-white border border-amber-300 rounded px-1.5 py-0.5 text-right font-mono font-bold text-slate-800"
-              />
+        <div class="grid grid-cols-12 gap-2 items-center">
+          <div class="col-span-3"></div>
+          <div class="col-span-9">
+            <div class="p-2 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-between text-xs">
+              <div>
+                <div class="font-bold text-blue-900">QRIS Dinamis: {qrisRef}</div>
+                <div class="text-[10px] text-blue-700">Waktu: {formatTime(qrisCountdown)} &bull; Status: {qrisStatus}</div>
+              </div>
+              {#if qrisStatus === "WAITING"}
+                <button
+                  type="button"
+                  onclick={simulateQrisSuccess}
+                  class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white font-bold text-[10px]"
+                >
+                  Simulasi Berhasil
+                </button>
+              {:else}
+                <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                  Lunas
+                </span>
+              {/if}
             </div>
           </div>
-          <div class="flex items-center justify-between text-[11px] text-amber-800">
-            <span>Jatuh Tempo:</span>
-            <input
-              type="date"
-              bind:value={tempoDueDate}
-              class="w-32 bg-white border border-amber-300 rounded px-1.5 py-0.5 text-right font-mono text-[11px] text-slate-800"
-            />
-          </div>
-          <div class="flex items-center justify-between text-[11px] font-bold text-amber-950 pt-1 border-t border-amber-200">
-            <span>Sisa Piutang:</span>
-            <span class="font-mono">Rp {Math.max(0, totals.grandTotal - tempoDownPayment).toLocaleString("id-ID")}</span>
+        </div>
+      {:else if selectedPaymentMethod === "TEMPO"}
+        <div class="grid grid-cols-12 gap-2 items-center">
+          <div class="col-span-3"></div>
+          <div class="col-span-9">
+            <div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-xs">
+              <div class="grid grid-cols-2 gap-3 items-center">
+                <div class="space-y-1 pr-2 border-r border-amber-200/80">
+                  <div class="flex items-center justify-between">
+                    <span class="font-bold text-amber-900">Bon / Piutang:</span>
+                    <span class="font-medium text-amber-800 truncate max-w-[130px]">{selectedCustomer?.name || patientName}</span>
+                  </div>
+                  <div class="flex items-center justify-between text-[11px] font-bold text-amber-950 pt-1 border-t border-amber-200">
+                    <span>Sisa Piutang:</span>
+                    <span class="font-mono">Rp {Math.max(0, totals.grandTotal - tempoDownPayment).toLocaleString("id-ID")}</span>
+                  </div>
+                </div>
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between text-[11px] text-amber-800">
+                    <span>Uang Muka (DP):</span>
+                    <div class="flex items-center gap-1">
+                      <span class="font-mono text-[10px]">Rp</span>
+                      <input
+                        type="number"
+                        bind:value={tempoDownPayment}
+                        class="w-24 bg-white border border-amber-300 rounded px-1.5 py-0.5 text-right font-mono font-bold text-slate-800"
+                      />
+                    </div>
+                  </div>
+                  <div class="flex items-center justify-between text-[11px] text-amber-800">
+                    <span>Jatuh Tempo:</span>
+                    <input
+                      type="date"
+                      bind:value={tempoDueDate}
+                      class="w-32 bg-white border border-amber-300 rounded px-1.5 py-0.5 text-right font-mono text-[11px] text-slate-800"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       {/if}
@@ -3368,7 +3677,7 @@
 
       <button
         type="button"
-        onclick={handleCheckoutSubmit}
+        onclick={handleF2Action}
         class="px-2.5 py-1 rounded-md bg-[#10b981] hover:bg-emerald-700 text-white font-bold text-[11px] shadow-2xs flex items-center gap-1 cursor-pointer"
       >
         <kbd class="font-mono text-[9px] bg-emerald-800 text-emerald-100 px-1 py-0.2 rounded">F2</kbd>
@@ -3448,7 +3757,7 @@
       </button>
 
       <a
-        href="/penjualan/retur"
+        href="/retur"
         class="px-2 py-1 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-700 font-bold text-[11px] border border-slate-200 flex items-center gap-1"
       >
         <kbd class="font-mono text-[9px] bg-white px-1 py-0.2 rounded border">F11</kbd>
@@ -3466,9 +3775,7 @@
     </div>
 
     <!-- Right Live Shift User -->
-    <div class="text-[11px] text-slate-500 font-medium flex items-center gap-2">
-      <span>Kasir: <strong class="text-slate-700">{authStore.user?.fullName || "Kasir"}</strong></span>
-      <span>&bull;</span>
+    <div class="text-xs text-slate-400 font-medium flex items-center gap-2 mr-3">
       <span class="font-mono">{liveClock}</span>
     </div>
   </div>
@@ -3890,7 +4197,10 @@
                   </button>
                   <button
                     type="button"
-                    onclick={() => heldCarts.splice(originalIndex, 1)}
+                    onclick={() => {
+                      heldCarts.splice(originalIndex, 1);
+                      persistHeldCarts();
+                    }}
                     class="p-1.5 text-slate-400 hover:text-red-600"
                     title="Hapus"
                   >

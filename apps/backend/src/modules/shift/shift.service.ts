@@ -40,6 +40,11 @@ class ShiftService {
         tenantId: schema.cashierShifts.tenantId,
         branchId: schema.cashierShifts.branchId,
         branchName: schema.branches.name,
+        branchCode: schema.branches.code,
+        userId: schema.cashierShifts.userId,
+        userName: schema.users.fullName,
+        userUsername: schema.users.username,
+        userRole: schema.users.role,
         shiftNumber: schema.cashierShifts.shiftNumber,
         startTime: schema.cashierShifts.startTime,
         endTime: schema.cashierShifts.endTime,
@@ -54,6 +59,7 @@ class ShiftService {
       })
       .from(schema.cashierShifts)
       .leftJoin(schema.branches, eq(schema.cashierShifts.branchId, schema.branches.id))
+      .leftJoin(schema.users, eq(schema.cashierShifts.userId, schema.users.id))
       .where(
         and(
           eq(schema.cashierShifts.branchId, branchId),
@@ -353,6 +359,11 @@ class ShiftService {
         tenantId: schema.cashierShifts.tenantId,
         branchId: schema.cashierShifts.branchId,
         branchName: schema.branches.name,
+        branchCode: schema.branches.code,
+        userId: schema.cashierShifts.userId,
+        userName: schema.users.fullName,
+        userUsername: schema.users.username,
+        userRole: schema.users.role,
         shiftNumber: schema.cashierShifts.shiftNumber,
         startTime: schema.cashierShifts.startTime,
         endTime: schema.cashierShifts.endTime,
@@ -367,6 +378,7 @@ class ShiftService {
       })
       .from(schema.cashierShifts)
       .leftJoin(schema.branches, eq(schema.cashierShifts.branchId, schema.branches.id))
+      .leftJoin(schema.users, eq(schema.cashierShifts.userId, schema.users.id))
       .where(whereClause)
       .orderBy(desc(schema.cashierShifts.startTime))
       .limit(limit);
@@ -402,7 +414,11 @@ class ShiftService {
           shiftCode: `SHF-${s.shiftNumber.toString().padStart(3, "0")}`,
           branchId: s.branchId,
           branchName: s.branchName || "Cabang",
-          cashierName: "Kasir Petugas",
+          branchCode: s.branchCode || "-",
+          userId: s.userId,
+          cashierName: s.userName || s.userUsername || "Kasir Utama",
+          cashierUsername: s.userUsername || "",
+          cashierRole: s.userRole || "",
           shiftLabel,
           startTime: s.startTime.toISOString(),
           endTime: s.endTime ? s.endTime.toISOString() : "",

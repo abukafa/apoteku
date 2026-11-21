@@ -18,7 +18,7 @@ export const API_ACCESS_RULES: ApiRule[] = [
   { pathPrefix: "/shifts/open", method: "POST", requiredPermission: "pos:shift:open", description: "Buka shift kasir" },
   { pathPrefix: "/shifts/close", method: "POST", requiredPermission: "pos:shift:close", description: "Tutup shift kasir" },
   { pathPrefix: "/shifts/reconcile", requiredPermission: "pos:shift:close", description: "Rekonsiliasi shift kasir" },
-  { pathPrefix: "/shifts", requiredPermission: "pos:shift:open", description: "Informasi shift kasir" },
+  { pathPrefix: "/shifts", requiredPermission: "sales:read", description: "Informasi riwayat shift & rekonsiliasi kasir" },
 
   // Penjualan & Void
   { pathPrefix: "/sales", method: "POST", requiredPermission: "sales:void", description: "Batalkan transaksi penjualan kasir (Void)" },

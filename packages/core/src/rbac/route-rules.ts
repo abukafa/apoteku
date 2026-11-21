@@ -24,6 +24,7 @@ export const ROUTE_ACCESS_RULES: RouteRule[] = [
   { pathPrefix: "/pelanggan", requiredPermission: "customer:read", description: "Buku Pelanggan & Piutang" },
   { pathPrefix: "/keuangan", requiredPermission: "finance:read", description: "Buku Kas & Pelunasan Hutang" },
   { pathPrefix: "/laporan", requiredPermission: "reports:view", description: "Laporan Bisnis & SIPNAP" },
+  { pathPrefix: "/audit", requiredPermission: "reports:view", description: "Audit & Rekonsiliasi Sistem" },
   { pathPrefix: "/pengaturan", requiredPermission: "settings:view", description: "Pengaturan Sistem Apotek" },
   { pathPrefix: "/", exact: true, requiredPermission: "dashboard:view", description: "Dashboard Utama" }
 ];

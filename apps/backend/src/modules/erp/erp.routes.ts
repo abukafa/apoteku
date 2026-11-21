@@ -1362,6 +1362,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           createdAt: schema.salesTransactions.createdAt,
           branchId: schema.salesTransactions.branchId,
           branchName: schema.branches.name,
+          branchCode: schema.branches.code,
           branchPhone: schema.branches.phone,
           customerType: schema.salesTransactions.customerType,
           customerId: schema.salesTransactions.customerId,
@@ -1429,7 +1430,10 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             unitName: schema.salesTransactionItems.unitName,
             unitPrice: schema.salesTransactionItems.unitPrice,
             subtotal: schema.salesTransactionItems.subtotal,
-            dosageRules: schema.salesTransactionItems.dosageRules
+            dosageRules: schema.salesTransactionItems.dosageRules,
+            isVoided: schema.salesTransactionItems.isVoided,
+            originalQty: schema.salesTransactionItems.originalQty,
+            voidReason: schema.salesTransactionItems.voidReason
           })
           .from(schema.salesTransactionItems)
           .leftJoin(
@@ -1454,7 +1458,10 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             unit: item.unitName,
             price: Number(item.unitPrice),
             subtotal: Number(item.subtotal),
-            dosageRules: item.dosageRules
+            dosageRules: item.dosageRules,
+            isVoided: Boolean(item.isVoided),
+            originalQty: item.originalQty ? Number(item.originalQty) : null,
+            voidReason: item.voidReason || null
           });
           itemsBySaleId.set(item.transactionId, list);
         }

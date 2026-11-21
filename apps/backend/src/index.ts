@@ -97,3 +97,6 @@ export const app = new Elysia()
   });
 
 export type App = typeof app;
+// Reload trigger: shift cashierName join users
+
+

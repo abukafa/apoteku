@@ -535,6 +535,7 @@ export class PosService {
             grandTotal: String(trx.grandTotal),
             paidAmount: String(trx.paidAmount),
             changeAmount: String(trx.changeAmount),
+            status: trx.status || "COMPLETED",
             createdAt: new Date(trx.createdAt)
           });
 
@@ -601,6 +602,8 @@ export class PosService {
               ? item.id
               : crypto.randomUUID();
 
+            const isVoided = Boolean(item.isVoided || Number(item.qty || 0) <= 0);
+
             await db.insert(schema.salesTransactionItems).values({
               id: validItemId,
               transactionId: trx.id,
@@ -610,17 +613,20 @@ export class PosService {
               locationId: itemLocationId,
               unitName: item.unitName || "TABLET",
               conversionFactor: String(item.conversionFactor || 1),
-              qty: String(item.qty || 1),
-              qtyBase: String(item.qtyBase || 1),
+              qty: String(item.qty || 0),
+              qtyBase: String(item.qtyBase || 0),
               unitPrice: String(item.unitPrice || 0),
               discountPercent: String(item.discountPercent || 0),
               discountAmount: String(item.discountAmount || 0),
               subtotal: String(item.subtotal || 0),
-              dosageRules: item.dosageRules || null
+              dosageRules: item.dosageRules || null,
+              isVoided,
+              originalQty: item.originalQty ? String(item.originalQty) : null,
+              voidReason: item.voidReason || null
             });
 
-            // 3. Stock Deductions & Deficit Oversell Handling (Section 2.2 dokumen_plan.md)
-            if (validBatchId && itemLocationId) {
+            // 3. Stock Deductions & Deficit Oversell Handling (Hanya jika bukan item void dan bukan transaksi HOLD)
+            if (!isVoided && Number(item.qty || 0) > 0 && trx.status !== "HOLD" && validBatchId && itemLocationId) {
               const batchRecords = await db
                 .select()
                 .from(schema.branchBatchStocks)

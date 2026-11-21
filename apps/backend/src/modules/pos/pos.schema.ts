@@ -45,6 +45,7 @@ export const SyncSalesBodySchema = t.Object({
       grandTotal: t.Number(),
       paidAmount: t.Number(),
       changeAmount: t.Number(),
+      status: t.Optional(t.Union([t.Literal("COMPLETED"), t.Literal("VOID"), t.Literal("HOLD")])),
       createdAt: t.String(),
       items: t.Array(
         t.Object({
@@ -60,7 +61,10 @@ export const SyncSalesBodySchema = t.Object({
           discountPercent: t.Number(),
           discountAmount: t.Number(),
           subtotal: t.Number(),
-          dosageRules: t.Nullable(t.String())
+          dosageRules: t.Nullable(t.String()),
+          isVoided: t.Optional(t.Boolean()),
+          originalQty: t.Optional(t.Nullable(t.Number())),
+          voidReason: t.Optional(t.Nullable(t.String()))
         })
       )
     })

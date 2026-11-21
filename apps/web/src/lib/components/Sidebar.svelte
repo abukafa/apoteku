@@ -63,6 +63,13 @@
           permission: "dashboard:view",
           icon: LayoutDashboard
         },
+        {
+          name: "Audit & Selisih",
+          href: "/audit",
+          permission: "reports:view",
+          icon: ShieldAlert,
+          badgeVariant: "cloud"
+        },
       ]
     },
     {

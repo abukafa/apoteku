@@ -13,8 +13,27 @@
 
   let { children } = $props();
   let isMobileOpen = $state(false);
+  let isDesktopOpen = $state(true);
+
+  function handleToggleSidebar() {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      isMobileOpen = !isMobileOpen;
+    } else {
+      isDesktopOpen = !isDesktopOpen;
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem("apoteku_sidebar_open", String(isDesktopOpen));
+      }
+    }
+  }
 
   onMount(() => {
+    if (typeof localStorage !== "undefined") {
+      const saved = localStorage.getItem("apoteku_sidebar_open");
+      if (saved !== null) {
+        isDesktopOpen = saved === "true";
+      }
+    }
+
     tenantStore.fetchTenant();
     if (authStore.user) {
       authStore.syncUserSession();
@@ -83,12 +102,16 @@
   <!-- AUTHENTICATED SHARED APPLICATION SHELL -->
   <div class="min-h-screen bg-[#f0f4f9] text-slate-800 font-sans flex">
     <!-- LEFT FIXED SIDEBAR -->
-    <Sidebar bind:isMobileOpen />
+    <Sidebar bind:isMobileOpen {isDesktopOpen} />
 
     <!-- MAIN APP CONTAINER -->
-    <div class="flex-1 flex flex-col lg:pl-64 min-w-0 transition-all duration-300">
+    <div class="flex-1 flex flex-col {isDesktopOpen ? 'lg:pl-64' : 'lg:pl-0'} min-w-0 transition-all duration-300">
       <!-- TOPBAR NAVBAR -->
-      <Navbar onToggleMobileMenu={() => (isMobileOpen = !isMobileOpen)} />
+      <Navbar
+        onToggleSidebar={handleToggleSidebar}
+        onToggleMobileMenu={() => (isMobileOpen = !isMobileOpen)}
+        isSidebarOpen={isDesktopOpen}
+      />
 
       <!-- STANDARD DASHBOARD / ERP PADDING -->
       <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">

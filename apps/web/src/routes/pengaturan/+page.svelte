@@ -1400,12 +1400,6 @@
                 <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black tracking-wide {authStore.user?.role === 'SUPERADMIN' ? 'bg-blue-100 text-blue-800' : authStore.user?.role === 'OWNER' ? 'bg-amber-100 text-amber-800' : authStore.user?.role === 'GUEST' ? 'bg-amber-100 text-amber-900 border border-amber-300' : authStore.user?.role === 'PHARMACIST' ? 'bg-purple-100 text-purple-800' : 'bg-emerald-100 text-emerald-800'}">
                   {authStore.user?.role === 'GUEST' ? 'GUEST (Menunggu Akses)' : authStore.user?.role || "GUEST"}
                 </span>
-                {#if authStore.user?.role === "SUPERADMIN"}
-                  <span class="inline-flex items-center gap-1 text-[10px] text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full font-bold">
-                    <Crown class="w-3 h-3 text-amber-500" />
-                    Level Teratas
-                  </span>
-                {/if}
               </div>
               <div class="text-xs text-slate-500 mt-1.5 flex items-center gap-x-2 gap-y-1 flex-wrap">
                 <span class="font-mono text-slate-600">@{authStore.user?.username || "user"}</span>

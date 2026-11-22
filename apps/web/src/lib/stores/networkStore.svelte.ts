@@ -341,7 +341,13 @@ export class NetworkState {
         return {
           id: u.id,
           invoiceNo: u.invoiceNo,
-          status: (p.status || "COMPLETED") as "COMPLETED" | "VOID" | "HOLD",
+          status: (p.status || "COMPLETED") as
+            | "COMPLETED"
+            | "VOID"
+            | "HOLD"
+            | "DRAFT"
+            | "PARKED"
+            | "CANCELLED",
           cashierUserId:
             p.cashierId || "01931818-8000-7000-8000-000000000003",
           customerType: (p.customerType || "UMUM") as

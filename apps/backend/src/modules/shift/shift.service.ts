@@ -82,6 +82,7 @@ class ShiftService {
       .where(
         and(
           eq(schema.salesTransactions.branchId, branchId),
+          eq(schema.salesTransactions.status, "COMPLETED"),
           gte(schema.salesTransactions.createdAt, shift.startTime)
         )
       );
@@ -253,6 +254,7 @@ class ShiftService {
       .where(
         and(
           eq(schema.salesTransactions.branchId, shift.branchId),
+          eq(schema.salesTransactions.status, "COMPLETED"),
           gte(schema.salesTransactions.createdAt, shift.startTime)
         )
       );

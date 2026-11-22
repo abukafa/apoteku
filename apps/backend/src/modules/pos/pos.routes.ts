@@ -137,4 +137,34 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
           "Mencatat fisik uang kasir, menghitung selisih kas (discrepancy), dan menutup shift"
       }
     }
+  )
+  .get(
+    "/parked",
+    async ({ tenant, query }) => {
+      const targetBranchId = query.branch_id || tenant.branchId;
+      return await posService.getParkedTransactions(tenant.tenantId, targetBranchId);
+    },
+    {
+      query: ActiveShiftQuerySchema,
+      detail: {
+        tags: ["POS"],
+        summary: "Ambil Daftar Transaksi Parkir / Pending",
+        description: "Mengambil daftar draft/parked cart kasir untuk cabang ini"
+      }
+    }
+  )
+  .get(
+    "/drafts",
+    async ({ tenant, query }) => {
+      const targetBranchId = query.branch_id || tenant.branchId;
+      return await posService.getParkedTransactions(tenant.tenantId, targetBranchId);
+    },
+    {
+      query: ActiveShiftQuerySchema,
+      detail: {
+        tags: ["POS"],
+        summary: "Ambil Daftar Draft Transaksi Kasir",
+        description: "Mengambil daftar draft transaksi kasir yang belum diselesaikan untuk cabang ini"
+      }
+    }
   );

@@ -81,7 +81,22 @@ export const returnsRoutes = new Elysia({ prefix: "/api/returns" })
         stockDisposition: t.Union([t.Literal("LAYAK_JUAL"), t.Literal("KARANTINA")]),
         compensationType: t.Union([t.Literal("REFUND_TUNAI"), t.Literal("TUKAR_BARANG")]),
         reason: t.Optional(t.String()),
-        cashier: t.Optional(t.String())
+        cashier: t.Optional(t.String()),
+        replacementItems: t.Optional(
+          t.Array(
+            t.Object({
+              productId: t.String(),
+              productName: t.String(),
+              batchNo: t.Optional(t.String()),
+              qty: t.Number({ minimum: 1 }),
+              unit: t.String(),
+              unitPrice: t.Number({ minimum: 0 }),
+              subtotal: t.Number({ minimum: 0 })
+            })
+          )
+        ),
+        additionalPaid: t.Optional(t.Number({ minimum: 0 })),
+        paymentMethod: t.Optional(t.String())
       }),
       detail: {
         tags: ["Retur"],

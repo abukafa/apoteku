@@ -45,7 +45,16 @@ export const SyncSalesBodySchema = t.Object({
       grandTotal: t.Number(),
       paidAmount: t.Number(),
       changeAmount: t.Number(),
-      status: t.Optional(t.Union([t.Literal("COMPLETED"), t.Literal("VOID"), t.Literal("HOLD")])),
+      status: t.Optional(
+        t.Union([
+          t.Literal("COMPLETED"),
+          t.Literal("VOID"),
+          t.Literal("HOLD"),
+          t.Literal("DRAFT"),
+          t.Literal("PARKED"),
+          t.Literal("CANCELLED")
+        ])
+      ),
       createdAt: t.String(),
       items: t.Array(
         t.Object({

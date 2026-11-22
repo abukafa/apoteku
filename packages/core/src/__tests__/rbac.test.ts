@@ -175,10 +175,22 @@ describe("RBAC Engine - API Access Control", () => {
   it("allows CASHIER to sync sales and close shifts, but blocks debt payments", () => {
     expect(canAccessApi("CASHIER", "/pos/sync-sales", "POST").allowed).toBe(true);
     expect(canAccessApi("CASHIER", "/shifts/close", "POST").allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/products", "GET").allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/inventory/transfers/branch-products", "GET").allowed).toBe(true);
+    // Cash mutation (kas keluar): diblokir untuk kasir biasa secara default
+    const cashMutationCheck = canAccessApi("CASHIER", "/finance/cash-mutations", "POST");
+    expect(cashMutationCheck.allowed).toBe(false);
+    expect(cashMutationCheck.requiredPermission).toBe("finance:cashflow:manage");
+    expect(cashMutationCheck.reason).toBe('Dibutuhkan akses "finance:cashflow:manage" untuk bisa melakukan aksi ini');
+
+    // Jika owner mendelegasikan izin khusus finance:cashflow:manage di pengaturan, baru kasir bisa input
+    expect(canAccessApi("CASHIER", "/finance/cash-mutations", "POST", ["finance:cashflow:manage"]).allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/products", "POST").allowed).toBe(false);
 
     const debtPayCheck = canAccessApi("CASHIER", "/finance/debt/pay", "POST");
     expect(debtPayCheck.allowed).toBe(false);
     expect(debtPayCheck.requiredPermission).toBe("finance:debt:pay");
+    expect(debtPayCheck.reason).toBe('Dibutuhkan akses "finance:debt:pay" untuk bisa melakukan aksi ini');
 
     const sipnapCheck = canAccessApi("CASHIER", "/reports/sipnap", "GET");
     expect(sipnapCheck.allowed).toBe(false);

@@ -42,6 +42,39 @@ function getStoredAuthHeaders(): Record<string, string> {
   return authHeaders;
 }
 
+function humanizeApiError(status: number, statusText: string, errorText: string): Error {
+  try {
+    const parsed = JSON.parse(errorText);
+
+    // 1. Tangani error 403 Forbidden / Hak Akses Wewenang
+    if (status === 403 || parsed.error === "FORBIDDEN") {
+      const permMatch =
+        (parsed.message && String(parsed.message).match(/tidak memiliki hak akses '([^']+)'/i)) ||
+        (parsed.message && String(parsed.message).match(/tidak memiliki izin '([^']+)'/i)) ||
+        (parsed.message && String(parsed.message).match(/akses "([^"]+)"/i));
+      const perm = parsed.requiredPermission || (permMatch ? permMatch[1] : null);
+
+      if (perm) {
+        return new Error(`Dibutuhkan akses "${perm}" untuk bisa melakukan aksi ini`);
+      }
+      if (parsed.message) {
+        return new Error(parsed.message);
+      }
+    }
+
+    // 2. Tangani pesan error standar dari response JSON backend
+    if (parsed.message && typeof parsed.message === "string") {
+      return new Error(parsed.message);
+    }
+    if (parsed.error && typeof parsed.error === "string") {
+      return new Error(parsed.error);
+    }
+  } catch (_) {}
+
+  // Fallback pesan error jaringan umum
+  return new Error(`API ${status} [${statusText}]: ${errorText}`);
+}
+
 export async function apiFetch<T>(
   path: string,
   options: ApiFetchOptions = {}
@@ -67,7 +100,7 @@ export async function apiFetch<T>(
 
   if (!res.ok) {
     const errorText = await res.text().catch(() => "Unknown network error");
-    throw new Error(`API ${res.status} [${res.statusText}]: ${errorText}`);
+    throw humanizeApiError(res.status, res.statusText, errorText);
   }
 
   return (await res.json()) as T;
@@ -97,6 +130,14 @@ export const api = {
     async getActiveShift(branchId?: string) {
       const query = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
       return await apiFetch<any>(`/api/pos/shifts/active${query}`, { branchId });
+    },
+    async getParkedSales(branchId?: string) {
+      const query = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+      return await apiFetch<any>(`/api/pos/parked${query}`, { branchId });
+    },
+    async getDrafts(branchId?: string) {
+      const query = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+      return await apiFetch<any>(`/api/pos/drafts${query}`, { branchId });
     },
     async openShift(payload: { branchId: string; initialCash: number; shiftNumber?: number; notes?: string }) {
       return await apiFetch<any>("/api/pos/shifts/open", {
@@ -768,6 +809,17 @@ export const api = {
       compensationType: "REFUND_TUNAI" | "TUKAR_BARANG";
       reason?: string;
       cashier?: string;
+      replacementItems?: Array<{
+        productId: string;
+        productName: string;
+        batchNo?: string;
+        qty: number;
+        unit: string;
+        unitPrice: number;
+        subtotal: number;
+      }>;
+      additionalPaid?: number;
+      paymentMethod?: string;
     }) {
       return await apiFetch<any>("/api/returns/customer", {
         method: "POST",

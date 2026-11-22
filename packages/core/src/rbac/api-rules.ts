@@ -3,7 +3,7 @@ import type { PermissionKey } from "./permissions.js";
 export interface ApiRule {
   pathPrefix: string;
   method?: string; // Optional: GET, POST, PUT, DELETE, PATCH
-  requiredPermission: PermissionKey;
+  requiredPermission: PermissionKey | readonly PermissionKey[];
   description: string;
 }
 
@@ -13,6 +13,8 @@ export interface ApiRule {
 export const API_ACCESS_RULES: ApiRule[] = [
   // POS & Kasir
   { pathPrefix: "/pos/bootstrap", requiredPermission: "pos:access", description: "Bootstrap data POS offline" },
+  { pathPrefix: "/pos/parked", requiredPermission: "pos:access", description: "Ambil draft transaksi parkir" },
+  { pathPrefix: "/pos/drafts", requiredPermission: "pos:access", description: "Ambil daftar draft transaksi kasir" },
   { pathPrefix: "/pos/sync-sales", method: "POST", requiredPermission: "pos:checkout", description: "Sinkronisasi penjualan kasir" },
   { pathPrefix: "/pos/transactions", method: "POST", requiredPermission: "pos:checkout", description: "Submit transaksi penjualan" },
   { pathPrefix: "/shifts/open", method: "POST", requiredPermission: "pos:shift:open", description: "Buka shift kasir" },
@@ -25,11 +27,14 @@ export const API_ACCESS_RULES: ApiRule[] = [
   { pathPrefix: "/sales", requiredPermission: "sales:read", description: "Baca riwayat transaksi penjualan" },
 
   // Resep & Pelayanan
+  { pathPrefix: "/prescriptions/doctors", method: "POST", requiredPermission: ["prescription:create", "pos:access"] as const, description: "Tambah dokter baru" },
+  { pathPrefix: "/prescriptions/doctors", requiredPermission: ["prescription:read", "pos:access"] as const, description: "Daftar dokter penulis resep" },
   { pathPrefix: "/prescriptions", method: "PATCH", requiredPermission: "prescription:verify", description: "Skrining klinis apoteker" },
   { pathPrefix: "/prescriptions", method: "POST", requiredPermission: "prescription:create", description: "Buat resep dokter" },
   { pathPrefix: "/prescriptions", requiredPermission: "prescription:read", description: "Baca data resep dokter" },
 
   // Inventori & Opname & Transfer
+  { pathPrefix: "/inventory/transfers/branch-products", requiredPermission: ["inventory:read", "pos:access", "returns:read"] as const, description: "Stok produk cabang untuk transaksi & retur" },
   { pathPrefix: "/inventory/transfers", method: "POST", requiredPermission: "inventory:transfer", description: "Buat atau proses transfer antar cabang" },
   { pathPrefix: "/inventory/transfers", requiredPermission: "inventory:read", description: "Daftar transfer antar cabang" },
   { pathPrefix: "/inventory/opname", method: "POST", requiredPermission: "inventory:opname", description: "Simpan rekonsiliasi opname" },
@@ -38,7 +43,7 @@ export const API_ACCESS_RULES: ApiRule[] = [
   { pathPrefix: "/products", method: "POST", requiredPermission: "inventory:adjust", description: "Tambah produk baru" },
   { pathPrefix: "/products", method: "PUT", requiredPermission: "inventory:adjust", description: "Update produk master" },
   { pathPrefix: "/products", method: "DELETE", requiredPermission: "inventory:adjust", description: "Hapus produk" },
-  { pathPrefix: "/products", requiredPermission: "inventory:read", description: "Katalog produk dan stok" },
+  { pathPrefix: "/products", requiredPermission: ["inventory:read", "pos:access", "sales:read", "returns:read"] as const, description: "Katalog produk dan stok" },
 
   // Pengadaan & Pembelian PBF
   { pathPrefix: "/purchase-orders", method: "POST", requiredPermission: "purchase:order:create", description: "Buat Surat Pesanan (SP)" },
@@ -68,6 +73,7 @@ export const API_ACCESS_RULES: ApiRule[] = [
   { pathPrefix: "/customers", requiredPermission: "customer:read", description: "Baca direktori pelanggan" },
 
   // Keuangan & Kas
+  { pathPrefix: "/finance/cash-mutations", method: "POST", requiredPermission: "finance:cashflow:manage", description: "Catat mutasi kas masuk / kas keluar" },
   { pathPrefix: "/finance/debt/pay", method: "POST", requiredPermission: "finance:debt:pay", description: "Bayar hutang faktur PBF" },
   { pathPrefix: "/finance/debt", requiredPermission: "finance:read", description: "Daftar hutang jatuh tempo" },
   { pathPrefix: "/finance/cashflow", method: "POST", requiredPermission: "finance:cashflow:manage", description: "Catat kas masuk/keluar" },

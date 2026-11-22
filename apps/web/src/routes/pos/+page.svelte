@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
-  import { afterNavigate, goto } from "$app/navigation";
+  import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
   import {
     mockApi,
     type Product,
@@ -40,6 +40,7 @@
     Plus,
     Minus,
     ArrowLeft,
+    ArrowDownLeft,
     Clock,
     User,
     Store,
@@ -94,20 +95,36 @@
   let syncRequestSeq = 0;
 
   // 2. Real-time Clock & Header Metadata
-  function generateInvoiceNo(): string {
+  function generateInvoiceNo(tier?: PriceTier): string {
     const d = new Date();
     const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
     const rnd = Math.floor(1000 + Math.random() * 9000);
-    return `INV/${ymd}/${rnd}`;
+    const prefix = tier === "prescription" ? "RSP" : "INV";
+    return `${prefix}/${ymd}/${rnd}`;
   }
 
   let currentInvoiceNo = $state(generateInvoiceNo());
+  let currentTransactionId = $state(
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : "01931818-" + Date.now().toString(16).padStart(12, "0")
+  );
   let liveClock = $state(new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
   let liveDate = $state(new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" }));
   let clockInterval: any = null;
 
+  function toValidPriceTier(tier?: any): PriceTier {
+    if (!tier || typeof tier !== "string") return "general";
+    const t = tier.toLowerCase().trim();
+    if (t === "resep" || t === "prescription") return "prescription";
+    if (t === "grosir" || t === "wholesale") return "wholesale";
+    if (t === "member") return "member";
+    if (t === "delivery" || t === "antar") return "delivery";
+    return "general";
+  }
+
   // 3. Dynamic Sales Mode Configuration
-  const MODE_CONFIG: Record<PriceTier, {
+  const RAW_MODE_CONFIG: Record<PriceTier, {
     name: string;
     shortName: string;
     badge: string;
@@ -168,6 +185,23 @@
       hint: "Pesanan via WhatsApp/Telepon untuk diantar ke alamat rumah pasien."
     }
   };
+
+  const MODE_CONFIG: Record<string, {
+    name: string;
+    shortName: string;
+    badge: string;
+    badgeBg: string;
+    badgeText: string;
+    borderActive: string;
+    accentColor: string;
+    hint: string;
+  }> = new Proxy(RAW_MODE_CONFIG as any, {
+    get(target, prop: string) {
+      if (typeof prop === "string" && prop in target) return target[prop];
+      const valid = toValidPriceTier(prop);
+      return target[valid] || target.general;
+    }
+  });
 
   let customerTypeDropdown = $state<PriceTier>("general");
 
@@ -379,7 +413,6 @@
   let showShortcutModal = $state(false);
   let showHeldModal = $state(false);
   let showPettyCashModal = $state(false);
-  let showRacikanModal = $state(false);
   let showCustomerModal = $state(false);
   let showDoctorModal = $state(false);
   let showEtiketModal = $state(false);
@@ -404,6 +437,16 @@
         )
   );
 
+  // Doctor Selection & Management State
+  let showAddDoctorForm = $state(false);
+  let newDoctorName = $state("");
+  let newDoctorSip = $state("");
+  let newDoctorSpecialization = $state("");
+  let newDoctorHospital = $state("");
+  let newDoctorPhone = $state("");
+  let isSavingDoctor = $state(false);
+  let isLoadingDoctors = $state(false);
+
   // Doctor Modal Search State
   let doctorSearchQuery = $state("");
   let doctorSearchInputEl = $state<HTMLInputElement | null>(null);
@@ -414,13 +457,13 @@
           (d) =>
             d.name.toLowerCase().includes(doctorSearchQuery.toLowerCase()) ||
             d.sip.toLowerCase().includes(doctorSearchQuery.toLowerCase()) ||
+            (d.specialization && d.specialization.toLowerCase().includes(doctorSearchQuery.toLowerCase())) ||
             (d.hospital && d.hospital.toLowerCase().includes(doctorSearchQuery.toLowerCase()))
         )
   );
 
   // Focus Input Elements for Action Modals
   let pettyCashAmountInputEl = $state<HTMLInputElement | null>(null);
-  let racikanSearchInputEl = $state<HTMLInputElement | null>(null);
   let shiftInitialCashInputEl = $state<HTMLInputElement | null>(null);
   let shiftActualCashInputEl = $state<HTMLInputElement | null>(null);
 
@@ -452,7 +495,6 @@
   let b2bInvoiceBtnIndex = $state(0);
   let shiftModalBtnIndex = $state(1);
   let pettyCashBtnIndex = $state(1);
-  let racikanBtnIndex = $state(1);
 
   $effect(() => {
     if (showBranchModal) {
@@ -474,8 +516,10 @@
   });
   $effect(() => {
     if (showDoctorModal) {
+      showAddDoctorForm = false;
       doctorSearchQuery = "";
       selectedDoctorIndex = 0;
+      loadDoctors();
       tick().then(() => doctorSearchInputEl?.focus());
     }
   });
@@ -485,8 +529,6 @@
   });
   $effect(() => {
     if (showHeldModal) {
-      heldSearchQuery = "";
-      selectedHeldIndex = 0;
       tick().then(() => heldSearchInputEl?.focus());
     }
   });
@@ -528,12 +570,6 @@
       tick().then(() => pettyCashAmountInputEl?.focus());
     }
   });
-  $effect(() => {
-    if (showRacikanModal) {
-      racikanBtnIndex = 1;
-      tick().then(() => racikanSearchInputEl?.focus());
-    }
-  });
 
   let lastCheckoutResult = $state<CheckoutResult | null>(null);
 
@@ -545,18 +581,19 @@
   let receiptTextPreview = $state("");
 
   // Petty Cash Out (F5) State
-  let pettyCashAmount = $state(0);
+  let pettyCashAmount = $state<number>(0);
   let pettyCashReason = $state("");
+  let pettyCashCategory = $state("Perlengkapan Kasir (Kertas, Plastik, ATK)");
+  let isSubmittingPettyCash = $state(false);
 
-  // Racikan (F9) State
-  let racikanName = $state("Puyer Racikan");
-  let racikanPackageQty = $state(10);
-  let racikanPackageType = $state("Bungkus");
-  let racikanInstruction = $state("3 x 1 sehari sesudah makan");
-  let racikanTuslah = $state(5000);
-  let racikanEmbalase = $state(2000);
-  let racikanIngredients = $state<{ product: Product; qty: number; unitName: string }[]>([]);
-  let racikanSearchQuery = $state("");
+  const pettyCashCategories = [
+    "Perlengkapan Kasir (Kertas, Plastik, ATK)",
+    "Kebersihan & Operasional",
+    "Konsumsi Karyawan",
+    "Listrik, Air & Internet",
+    "Sewa & Pemeliharaan Gedung",
+    "Biaya Lain-Lain"
+  ];
 
   // Parked / Held Carts (F6 & F7) State
   interface HeldCart {
@@ -586,11 +623,234 @@
         const raw = localStorage.getItem(HELD_CARTS_STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) heldCarts = parsed;
+          if (Array.isArray(parsed)) {
+            // Filter otomatis: Bersihkan draft kosong tanpa item obat dari sesi sebelumnya
+            const validHeld = parsed.filter(
+              (h: any) =>
+                (Array.isArray(h.cart) && h.cart.length > 0) ||
+                (Array.isArray(h.items) && h.items.length > 0)
+            );
+            heldCarts = validHeld;
+            localStorage.setItem(HELD_CARTS_STORAGE_KEY, JSON.stringify(validHeld));
+          }
         }
       } catch (_) {}
     }
   }
+
+  // Workspace Autosave (Anti-Data Loss & Server Draft Audit)
+  const POS_ACTIVE_WORKSPACE_KEY = "apoteku_pos_active_workspace";
+  let isPosMounted = $state(false);
+  let isAutosaving = $state(false);
+  let lastAutosavedAt = $state<string | null>(null);
+  let autosaveTimeout: any = null;
+  let isCompletingCheckout = $state(false);
+
+  function saveActiveWorkspace() {
+    if (typeof localStorage === "undefined" || isCompletingCheckout) return;
+    try {
+      if (cart.length === 0) {
+        localStorage.removeItem(POS_ACTIVE_WORKSPACE_KEY);
+        return;
+      }
+      const data = {
+        currentTransactionId,
+        currentInvoiceNo,
+        patientName,
+        doctorName,
+        prescriptionNo,
+        customerTypeDropdown,
+        selectedCustomerId,
+        selectedPaymentMethod,
+        invoiceDiscountPercent,
+        cart,
+        savedAt: new Date().toISOString()
+      };
+      localStorage.setItem(POS_ACTIVE_WORKSPACE_KEY, JSON.stringify(data));
+    } catch (_) {}
+  }
+
+  function clearActiveWorkspace() {
+    if (typeof localStorage !== "undefined") {
+      try {
+        localStorage.removeItem(POS_ACTIVE_WORKSPACE_KEY);
+      } catch (_) {}
+    }
+  }
+
+  function restoreActiveWorkspace() {
+    if (typeof localStorage === "undefined") return;
+    try {
+      const raw = localStorage.getItem(POS_ACTIVE_WORKSPACE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.cart) && parsed.cart.length > 0) {
+          cart = parsed.cart;
+          if (parsed.currentTransactionId) currentTransactionId = parsed.currentTransactionId;
+          if (parsed.currentInvoiceNo) currentInvoiceNo = parsed.currentInvoiceNo;
+          if (parsed.patientName) patientName = parsed.patientName;
+          if (parsed.doctorName) doctorName = parsed.doctorName;
+          if (parsed.prescriptionNo) prescriptionNo = parsed.prescriptionNo;
+          if (parsed.customerTypeDropdown) customerTypeDropdown = toValidPriceTier(parsed.customerTypeDropdown);
+          if (parsed.selectedCustomerId) selectedCustomerId = parsed.selectedCustomerId;
+          if (parsed.selectedPaymentMethod) selectedPaymentMethod = parsed.selectedPaymentMethod;
+          if (parsed.invoiceDiscountPercent) invoiceDiscountPercent = parsed.invoiceDiscountPercent;
+
+          lastAutosavedAt = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+          alertStore.toast(
+            `Keranjang aktif (${parsed.cart.length} item) berhasil dipulihkan otomatis dari sesi sebelumnya.`,
+            "info",
+            "Pemulihan Otomatis"
+          );
+        }
+      }
+    } catch (_) {}
+  }
+
+  async function syncDraftToServer(overrideStatus?: "DRAFT" | "PARKED" | "VOID" | "CANCELLED") {
+    const statusToSend = overrideStatus || "DRAFT";
+    // Cegah draft kosong (0 item) tersimpan di database
+    if (cart.length === 0 && statusToSend !== "CANCELLED" && statusToSend !== "VOID") return;
+    if (!networkStore.effectiveOnline) return;
+
+    try {
+      isAutosaving = true;
+      const mappedCustomerType =
+        customerTypeDropdown === "prescription"
+          ? "RESEP"
+          : customerTypeDropdown === "wholesale"
+            ? "GROSIR"
+            : customerTypeDropdown === "member"
+              ? "MEMBER"
+              : customerTypeDropdown === "delivery"
+                ? "DELIVERY"
+                : "UMUM";
+
+      const payload = {
+        branchId: selectedBranchId,
+        cashierShiftId: activeShift?.id || null,
+        cashierUserId: authStore.user?.id || null,
+        transactions: [
+          {
+            id: currentTransactionId,
+            invoiceNo: currentInvoiceNo,
+            cashierUserId: authStore.user?.id || null,
+            customerType: mappedCustomerType as any,
+            customerId: selectedCustomer?.id || null,
+            patientName: patientName || null,
+            doctorName: doctorName || null,
+            deliveryAddress: deliveryAddress || null,
+            deliveryPhone: deliveryRecipientPhone || null,
+            notes: prescriptionNo ? `Resep: ${prescriptionNo}` : null,
+            paymentMethod: selectedPaymentMethod,
+            subtotal: totals.subtotal,
+            discountPercent: invoiceDiscountPercent,
+            discountAmount: totals.totalDiscount,
+            taxPercent: 0,
+            taxAmount: 0,
+            tuslahAmount: totalTuslah,
+            embalaseAmount: totalEmbalase,
+            grandTotal: totals.grandTotal,
+            paidAmount: 0,
+            changeAmount: 0,
+            status: statusToSend,
+            createdAt: new Date().toISOString(),
+            items: cart.map((item, idx) => ({
+              id: item.id && item.id.length === 36 ? item.id : `01931818-b000-7000-8000-${String(idx + 1).padStart(12, "0")}`,
+              productId: item.productId,
+              batchId: item.batches && item.batches[0]?.batchId && item.batches[0].batchId !== "batch-local-01" ? item.batches[0].batchId : null,
+              locationId: null,
+              unitName: item.selectedUnit || "TABLET",
+              conversionFactor: item.multiplier || 1,
+              qty: item.isVoided ? 0 : item.quantity,
+              qtyBase: item.isVoided ? 0 : item.quantity * (item.multiplier || 1),
+              unitPrice: item.unitPrice,
+              discountPercent: item.discountPercent || 0,
+              discountAmount: item.discountAmount || 0,
+              subtotal: item.isVoided ? 0 : item.subtotal || 0,
+              dosageRules: item.dosageRules || null,
+              isVoided: Boolean(item.isVoided),
+              originalQty: item.originalQty || item.quantity,
+              voidReason: item.voidReason || null
+            }))
+          }
+        ]
+      };
+
+      await api.pos.syncSales(payload);
+      lastAutosavedAt = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    } catch (err) {
+      console.warn("[POS Autosave] Gagal autosave draft ke server:", err);
+    } finally {
+      isAutosaving = false;
+    }
+  }
+
+  function triggerAutosave() {
+    saveActiveWorkspace();
+    if (autosaveTimeout) clearTimeout(autosaveTimeout);
+    autosaveTimeout = setTimeout(() => {
+      syncDraftToServer("DRAFT");
+    }, 800);
+  }
+
+  async function markDraftCancelled(reason: string) {
+    if (cart.length === 0) return;
+    try {
+      await syncDraftToServer("CANCELLED");
+    } catch (_) {}
+  }
+
+  let isNavigatingWithConfirmation = false;
+
+  // Guard navigasi: Cegah kasir berpindah halaman tanpa sengaja saat ada item di keranjang menggunakan Alert Standar
+  beforeNavigate((navigation) => {
+    if (isNavigatingWithConfirmation) {
+      isNavigatingWithConfirmation = false;
+      return;
+    }
+
+    if (cart.length > 0 && !isCompletingCheckout && navigation.to) {
+      navigation.cancel();
+      const destinationUrl = navigation.to.url.href;
+
+      alertStore
+        .confirm({
+          type: "warning",
+          title: "Keranjang Belum Diselesaikan",
+          message: `Masih ada ${cart.length} item transaksi di keranjang kasir!`,
+          details: [
+            "Apakah Anda yakin ingin meninggalkan halaman kasir?",
+            "Transaksi Anda saat ini akan tersimpan otomatis sebagai DRAFT di sistem.",
+            "Anda dapat membukanya kembali kapan saja melalui menu 'Daftar Draft (F7)'."
+          ],
+          confirmText: "Simpan Draft & Tinggalkan",
+          cancelText: "Tetap di Kasir",
+          confirmClass: "bg-amber-600 hover:bg-amber-700 text-white"
+        })
+        .then(async (confirmed) => {
+          if (confirmed) {
+            await syncDraftToServer("DRAFT");
+            isNavigatingWithConfirmation = true;
+            goto(destinationUrl);
+          }
+        });
+    }
+  });
+
+  // Reaktifitas perubahan keranjang -> Autosave
+  $effect(() => {
+    const count = cart.length;
+    const voidCount = cart.filter((c) => c.isVoided).length;
+    const total = totals.grandTotal;
+    if (isPosMounted) {
+      if (count > 0) {
+        triggerAutosave();
+      } else {
+        clearActiveWorkspace();
+      }
+    }
+  });
 
   // Held Carts Modal Search State
   let heldSearchQuery = $state("");
@@ -644,6 +904,12 @@
   const canCheckout = $derived(authStore.can("pos:checkout"));
   const canOpenShift = $derived(authStore.can("pos:shift:open"));
   const canCloseShift = $derived(authStore.can("pos:shift:close"));
+  const isSupervisorOrAbove = $derived(
+    authStore.user?.role === "SUPERADMIN" ||
+    authStore.user?.role === "OWNER" ||
+    authStore.user?.role === "PHARMACIST"
+  );
+  const isCashierOnly = $derived(authStore.user?.role === "CASHIER");
 
   // Derived Selection
   let selectedBranch = $derived(
@@ -778,7 +1044,6 @@
       showShortcutModal ||
       showHeldModal ||
       showPettyCashModal ||
-      showRacikanModal ||
       showCustomerModal ||
       showDoctorModal
     ) {
@@ -806,7 +1071,6 @@
         showShortcutModal ||
         showHeldModal ||
         showPettyCashModal ||
-        showRacikanModal ||
         showCustomerModal ||
         showDoctorModal
     )
@@ -880,6 +1144,91 @@
     });
   }
 
+  async function loadDoctors() {
+    isLoadingDoctors = true;
+    try {
+      const res = await api.prescription.listDoctors();
+      if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
+        doctors = res.data;
+        return;
+      }
+    } catch (_) {}
+    try {
+      const fallback = await mockApi.getDoctors();
+      if (fallback.length > 0) doctors = fallback;
+    } catch (_) {}
+    finally {
+      isLoadingDoctors = false;
+    }
+  }
+
+  function resetAddDoctorForm() {
+    showAddDoctorForm = false;
+    newDoctorName = "";
+    newDoctorSip = "";
+    newDoctorSpecialization = "";
+    newDoctorHospital = "";
+    newDoctorPhone = "";
+  }
+
+  async function handleSaveNewDoctor() {
+    const trimmed = newDoctorName.trim();
+    if (!trimmed) {
+      alertStore.warning("Nama Dokter Wajib Diisi", "Silakan masukkan nama dokter penulis resep.");
+      return;
+    }
+    isSavingDoctor = true;
+    try {
+      const formattedName = trimmed.toLowerCase().startsWith("dr") ? trimmed : `dr. ${trimmed}`;
+      const payload = {
+        name: formattedName,
+        sip: newDoctorSip.trim() || undefined,
+        specialization: newDoctorSpecialization.trim() || "Dokter Umum",
+        hospital: newDoctorHospital.trim() || "Praktek Mandiri",
+        phone: newDoctorPhone.trim() || undefined
+      };
+
+      if (networkStore.effectiveOnline) {
+        const res = await api.prescription.createDoctor(payload);
+        if (res?.success && res.data) {
+          const savedDoc: Doctor = {
+            id: res.data.id,
+            name: res.data.name,
+            sip: res.data.sip || "-",
+            specialization: res.data.specialization,
+            hospital: res.data.hospital,
+            phone: res.data.phone
+          };
+          doctors = [savedDoc, ...doctors.filter((d) => d.id !== savedDoc.id)];
+          handleSelectDoctor(savedDoc);
+          resetAddDoctorForm();
+          alertStore.toast(`Dokter ${savedDoc.name} berhasil disimpan dan dipilih.`, "success", "Dokter Baru");
+          return;
+        } else if (res?.error) {
+          throw new Error(res.error);
+        }
+      }
+
+      // Offline fallback: save locally to state
+      const localDoc: Doctor = {
+        id: "doc-local-" + Date.now(),
+        name: formattedName,
+        sip: payload.sip || "-",
+        specialization: payload.specialization,
+        hospital: payload.hospital,
+        phone: payload.phone
+      };
+      doctors = [localDoc, ...doctors];
+      handleSelectDoctor(localDoc);
+      resetAddDoctorForm();
+      alertStore.toast(`Dokter ${localDoc.name} berhasil dipilih (disimpan lokal).`, "success", "Dokter Baru");
+    } catch (err: any) {
+      alertStore.danger("Gagal Menambahkan Dokter", err.message || "Terjadi kesalahan saat menyimpan data dokter.");
+    } finally {
+      isSavingDoctor = false;
+    }
+  }
+
   function handleSelectDoctor(doc: Doctor) {
     doctorName = doc.name;
     doctorSip = doc.sip;
@@ -930,6 +1279,9 @@
 
     // 2. Specific mode behavior
     if (newTier === "general") {
+      if (currentInvoiceNo.startsWith("RSP/")) {
+        currentInvoiceNo = currentInvoiceNo.replace(/^RSP\//, "INV/");
+      }
       patientName = "Pelanggan Umum";
       selectedCustomerId = "cust-general";
       overrideNextFocus = null;
@@ -937,44 +1289,62 @@
         fastSearchInputEl?.focus();
       });
     } else if (newTier === "prescription") {
-      // Auto-mark prescription on ethical/prescription items
+      // Ubah prefix nomor nota/ref menjadi RSP
+      if (currentInvoiceNo.startsWith("INV/")) {
+        currentInvoiceNo = currentInvoiceNo.replace(/^INV\//, "RSP/");
+      }
+      // Ceklis Rsp & isi tuslah/embalase otomatis untuk SEMUA item di keranjang pada mode ini
       for (const item of cart) {
-        const product = productMap.get(item.productId) || allCatalogProducts.find((p) => p.id === item.productId);
-        if (product?.requiresPrescription) {
-          item.isPrescription = true;
-          if (!item.tuslahAmount) item.tuslahAmount = 1000;
-          if (!item.embalaseAmount) item.embalaseAmount = 500;
-        }
+        item.isPrescription = true;
+        if (!item.tuslahAmount || item.tuslahAmount === 0) item.tuslahAmount = 1000;
+        if (!item.embalaseAmount || item.embalaseAmount === 0) item.embalaseAmount = 500;
       }
       if (patientName === "Pelanggan Umum") {
         patientName = "";
       }
-      overrideNextFocus = "prescription";
-      tick().then(() => {
-        prescriptionNoInputEl?.focus();
-        prescriptionNoInputEl?.select();
-      });
-      alertStore.toast("Mode Resep Dokter aktif: No. Resep, Dokter & Pasien wajib diisi.", "info", "Resep Dokter");
-    } else if (newTier === "member" || newTier === "wholesale") {
-      if (!selectedCustomerId || selectedCustomerId === "cust-general") {
-        showCustomerModal = true;
-      } else {
-        overrideNextFocus = "search";
+      if (cart.length > 0) {
         tick().then(() => {
-          fastSearchInputEl?.focus();
+          const firstQty = document.querySelector<HTMLInputElement>(".cart-qty-input");
+          if (firstQty) {
+            firstQty.focus();
+            firstQty.select();
+          } else {
+            fastSearchInputEl?.focus();
+          }
+        });
+      } else {
+        overrideNextFocus = "prescription";
+        tick().then(() => {
+          prescriptionNoInputEl?.focus();
+          prescriptionNoInputEl?.select();
         });
       }
-    } else if (newTier === "delivery") {
-      if (!selectedCustomerId || selectedCustomerId === "cust-general") {
-        showCustomerModal = true;
-      } else {
-        deliveryRecipientPhone = deliveryRecipientPhone || selectedCustomer?.phone || "";
-        deliveryAddress = deliveryAddress || selectedCustomer?.address || "";
-        overrideNextFocus = "delivery";
-        tick().then(() => {
-          deliveryPhoneInputEl?.focus();
-          deliveryPhoneInputEl?.select();
-        });
+      alertStore.toast("Mode Resep Dokter (Alt+2) aktif: No. Ref RSP, item otomatis ditandai Resep (Tuslah & Embalase).", "info", "Resep Dokter");
+    } else {
+      if (currentInvoiceNo.startsWith("RSP/")) {
+        currentInvoiceNo = currentInvoiceNo.replace(/^RSP\//, "INV/");
+      }
+      if (newTier === "member" || newTier === "wholesale") {
+        if (!selectedCustomerId || selectedCustomerId === "cust-general") {
+          showCustomerModal = true;
+        } else {
+          overrideNextFocus = "search";
+          tick().then(() => {
+            fastSearchInputEl?.focus();
+          });
+        }
+      } else if (newTier === "delivery") {
+        if (!selectedCustomerId || selectedCustomerId === "cust-general") {
+          showCustomerModal = true;
+        } else {
+          deliveryRecipientPhone = deliveryRecipientPhone || selectedCustomer?.phone || "";
+          deliveryAddress = deliveryAddress || selectedCustomer?.address || "";
+          overrideNextFocus = "delivery";
+          tick().then(() => {
+            deliveryPhoneInputEl?.focus();
+            deliveryPhoneInputEl?.select();
+          });
+        }
       }
     }
   }
@@ -1286,6 +1656,15 @@
     goto("/penjualan");
   }
 
+  function handleBeforeUnloadPrompt(e: BeforeUnloadEvent) {
+    if (cart.length > 0 && !isCompletingCheckout) {
+      saveActiveWorkspace();
+      e.preventDefault();
+      e.returnValue = "";
+      return "";
+    }
+  }
+
   onMount(async () => {
     // Otomatis masuk ke mode fullscreen saat membuka POS
     enterFullscreen();
@@ -1296,10 +1675,60 @@
     if (typeof window !== "undefined") {
       window.addEventListener("pointerdown", handleFirstInteractionForFullscreen, { once: true });
       window.addEventListener("keydown", handleFirstInteractionForFullscreen, { once: true });
+      window.addEventListener("beforeunload", handleBeforeUnloadPrompt);
     }
 
     focusSearchInput();
     loadPersistedHeldCarts();
+    restoreActiveWorkspace();
+
+    // Cek apakah dipanggil dari menu Daftar Penjualan dengan URL ?recallId=...
+    const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const recallId = urlParams?.get("recallId");
+    if (recallId) {
+      setTimeout(async () => {
+        let found = heldCarts.find((h) => h.id === recallId || h.refNo === recallId);
+        if (!found && networkStore.effectiveOnline && selectedBranchId) {
+          try {
+            const res = await api.pos.getDrafts(selectedBranchId);
+            if (res?.success && Array.isArray(res.data)) {
+              const sp = res.data.find((d: any) => d.id === recallId || d.invoiceNo === recallId);
+              if (sp && sp.items && sp.items.length > 0) {
+                found = {
+                  id: sp.id,
+                  heldAt: "Tersimpan",
+                  refNo: sp.invoiceNo,
+                  patientName: sp.patientName || "Pasien Umum",
+                  customerName: sp.customerName || "Pelanggan Umum",
+                  cart: (sp.items || []).map((it: any) => ({
+                    id: it.id,
+                    productId: it.productId,
+                    name: it.productName || "Obat",
+                    sku: "",
+                    barcode: "",
+                    selectedUnit: it.unitName || "TABLET",
+                    multiplier: Number(it.conversionFactor || 1),
+                    priceTier: toValidPriceTier(sp.customerType),
+                    unitPrice: Number(it.unitPrice || 0),
+                    quantity: Number(it.qty || 1),
+                    discountPercent: 0,
+                    discountAmount: Number(it.discountAmount || 0),
+                    subtotal: Number(it.subtotal || 0),
+                    batches: []
+                  })),
+                  total: Number(sp.grandTotal || 0),
+                  customerType: toValidPriceTier(sp.customerType)
+                };
+              }
+            }
+          } catch (_) {}
+        }
+        if (found) {
+          recallCart(found);
+        }
+      }, 250);
+    }
+    isPosMounted = true;
     clockInterval = setInterval(() => {
       const now = new Date();
       liveClock = now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -1320,8 +1749,9 @@
       if (branchList.length > 0) branches = branchList;
       categories = catList;
       customers = custList;
-      doctors = docList;
+      if (docList.length > 0) doctors = docList;
     } catch (_) {}
+    loadDoctors();
 
     let hasLocal = false;
     if (typeof window !== "undefined") {
@@ -1363,9 +1793,11 @@
     unlockEscapeKey();
     if (clockInterval) clearInterval(clockInterval);
     if (qrisTimerInterval) clearInterval(qrisTimerInterval);
+    if (autosaveTimeout) clearTimeout(autosaveTimeout);
     if (typeof window !== "undefined") {
       window.removeEventListener("pointerdown", handleFirstInteractionForFullscreen);
       window.removeEventListener("keydown", handleFirstInteractionForFullscreen);
+      window.removeEventListener("beforeunload", handleBeforeUnloadPrompt);
     }
     if (typeof document !== "undefined") {
       document.removeEventListener("fullscreenchange", updateFullscreenState);
@@ -1653,13 +2085,20 @@
     alertStore.confirm({
       type: "warning",
       title: "Batalkan Transaksi (F4)?",
-      message: "Semua item pada tabel transaksi kasir akan dikosongkan.",
-      confirmText: "Ya, Kosongkan",
+      message: "Semua item pada keranjang kasir akan dibatalkan dan dicatat dalam riwayat audit.",
+      confirmText: "Ya, Batalkan",
       cancelText: "Kembali"
-    }).then((proceed) => {
+    }).then(async (proceed) => {
       if (proceed) {
+        await markDraftCancelled("Dibatalkan kasir melalui tombol F4");
         clearCart();
-        alertStore.toast("Keranjang transaksi berhasil dikosongkan.", "info", "F4 - Batal");
+        currentInvoiceNo = generateInvoiceNo(customerTypeDropdown);
+        currentTransactionId =
+          typeof crypto !== "undefined" && crypto.randomUUID
+            ? crypto.randomUUID()
+            : "01931818-" + Date.now().toString(16).padStart(12, "0");
+        clearActiveWorkspace();
+        alertStore.toast("Transaksi dibatalkan dan tercatat di riwayat audit.", "info", "F4 - Batal");
         focusSearchInput();
       }
     });
@@ -1746,109 +2185,369 @@
     });
   }
 
-  // Pending / Hold Cart (F6) & Recall (F7)
-  function holdCurrentCart() {
-    if (cart.length === 0) {
-      alertStore.warning("Keranjang Kosong", "Tidak ada item untuk diparkir (F6).");
-      return;
+  // Simpan Draft & Transaksi Baru (F6)
+  async function holdCurrentCart() {
+    if (cart.length > 0) {
+      await syncDraftToServer("DRAFT");
+      alertStore.toast(`Draft ${currentInvoiceNo} tersimpan. Meja kasir siap melayani transaksi baru.`, "info", "F6 - Draft Baru");
+    } else {
+      alertStore.toast("Meja kasir siap melayani transaksi baru.", "info", "F6 - Transaksi Baru");
     }
-    heldCarts.push({
-      id: "HOLD-" + Date.now().toString(36).toUpperCase(),
-      heldAt: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
-      refNo: currentInvoiceNo,
-      patientName: patientName || "Pasien Umum",
-      customerName: selectedCustomer?.name || "Pelanggan Umum",
-      cart: [...cart],
-      total: totals.grandTotal,
-      customerType: currentPriceTier
-    });
-    persistHeldCarts();
+
     clearCart();
-    currentInvoiceNo = generateInvoiceNo();
-    alertStore.toast("Transaksi diparkir. Kasir siap melayani antrean berikutnya.", "info", "F6 - Pending");
+    currentInvoiceNo = generateInvoiceNo(customerTypeDropdown);
+    currentTransactionId =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : "01931818-" + Date.now().toString(16).padStart(12, "0");
+    clearActiveWorkspace();
     focusSearchInput();
   }
 
-  function recallCart(index: number) {
-    const target = heldCarts[index];
+  // Buka Draft Transaksi (F7)
+  function recallCart(targetOrIndex: HeldCart | number) {
+    const target = typeof targetOrIndex === "number" ? heldCarts[targetOrIndex] : targetOrIndex;
     if (!target) return;
-    cart = [...target.cart];
-    patientName = target.patientName;
-    customerTypeDropdown = target.customerType;
-    currentInvoiceNo = target.refNo;
-    heldCarts.splice(index, 1);
-    persistHeldCarts();
+
+    // Normalisasi daftar item dari target.cart atau target.items
+    const rawItems = Array.isArray(target.cart) && target.cart.length > 0
+      ? target.cart
+      : Array.isArray((target as any).items) && (target as any).items.length > 0
+        ? (target as any).items
+        : [];
+
+    if (rawItems.length === 0) {
+      alertStore.warning(
+        "Draft Kosong",
+        `Draft transaksi ${target.refNo} tidak memiliki daftar obat untuk dibuka.`
+      );
+      showHeldModal = false;
+      return;
+    }
+
+    // Tutup modal seketika
     showHeldModal = false;
-    alertStore.toast(`Transaksi ${target.refNo} dimuat kembali.`, "success", "F7 - Recall");
-    focusSearchInput();
-  }
 
-  // Petty Cash (F5) Save
-  function handleSavePettyCash() {
-    if (pettyCashAmount <= 0) {
-      alertStore.warning("Nominal Tidak Valid", "Masukkan nominal kas kecil yang dikeluarkan.");
-      return;
-    }
-    shiftPettyCashOut += pettyCashAmount;
-    alertStore.toast(
-      `Pengeluaran kas kecil Rp ${pettyCashAmount.toLocaleString("id-ID")} dicatat.`,
-      "info",
-      "F5 - Kas Keluar"
-    );
-    pettyCashAmount = 0;
-    pettyCashReason = "";
-    showPettyCashModal = false;
-    focusSearchInput();
-  }
-
-  // Racikan (F9) Submit to Cart
-  function handleAddRacikanToCart() {
-    if (racikanIngredients.length === 0) {
-      alertStore.warning("Komposisi Kosong", "Tambahkan minimal satu bahan obat racikan.");
-      return;
+    // Jika sedang ada keranjang aktif yang berbeda dengan target, simpan dulu draft saat ini ke server
+    if (cart.length > 0 && currentTransactionId !== target.id) {
+      syncDraftToServer("DRAFT");
     }
 
-    const calculatedIngredientTotal = racikanIngredients.reduce(
-      (s, ing) => s + (ing.product.units[0]?.prices[currentPriceTier] || ing.product.units[0]?.prices.general || 0) * ing.qty,
-      0
-    );
-
-    const finalRacikUnitPrice = Math.round(
-      calculatedIngredientTotal + Number(racikanTuslah || 0) + Number(racikanEmbalase || 0)
-    );
-
-    cart.push({
-      productId: "racik-" + Date.now().toString(36),
-      sku: "RCK-" + Math.floor(100 + Math.random() * 900),
-      name: `${racikanName} (${racikanPackageQty} ${racikanPackageType})`,
-      selectedUnit: racikanPackageType,
-      multiplier: 1,
-      priceTier: currentPriceTier,
-      unitPrice: finalRacikUnitPrice,
-      quantity: 1,
-      discountPercent: 0,
-      discountAmount: 0,
-      subtotal: finalRacikUnitPrice,
-      batches: [
-        {
-          batchId: "batch-racik-01",
-          batchNumber: "RCK-" + new Date().toISOString().slice(2, 10).replace(/-/g, ""),
-          expiryDate: new Date(Date.now() + 30 * 24 * 3600 * 1000).toLocaleDateString("id-ID"),
-          quantity: 1
-        }
-      ],
-      isPrescription: true,
-      dosageInstruction: racikanInstruction,
-      selectedBatchNo: "RACIK-" + racikanPackageQty,
-      selectedBatchExp: "30 Hari",
-      tuslahAmount: Number(racikanTuslah || 0),
-      embalaseAmount: Number(racikanEmbalase || 0)
+    const safeCartItems: CartItem[] = rawItems.map((it: any) => {
+      const qty = Number(it.quantity ?? it.qty ?? 1);
+      const price = Number(it.unitPrice ?? it.price ?? 0);
+      const discAmt = Number(it.discountAmount ?? 0);
+      const discPct = Number(it.discountPercent ?? 0);
+      const calculatedSubtotal = Number(it.subtotal ?? (qty * price - discAmt));
+      const rules = it.dosageRules || it.dosageInstruction || "";
+      let resolvedName = it.name || it.productName || "Obat";
+      if (rules && rules.includes("[RACIKAN:")) {
+        const match = rules.match(/\[RACIKAN:\s*([^\]]+)\]/);
+        if (match && match[1]) resolvedName = match[1].trim();
+      }
+      return {
+        id: it.id && it.id.length === 36 ? it.id : (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : undefined),
+        productId: it.productId,
+        name: resolvedName,
+        sku: it.sku || "",
+        barcode: it.barcode || "",
+        activeSubstance: it.activeSubstance || "",
+        dosageForm: it.dosageForm || "",
+        baseUnit: it.baseUnit || it.unitName || it.selectedUnit || "TABLET",
+        selectedUnit: it.selectedUnit || it.unitName || "TABLET",
+        multiplier: Number(it.multiplier ?? it.conversionFactor ?? 1),
+        priceTier: toValidPriceTier(it.priceTier || target.customerType),
+        unitPrice: price,
+        quantity: qty > 0 ? qty : 1,
+        discountPercent: discPct,
+        discountAmount: discAmt,
+        subtotal: calculatedSubtotal,
+        dosageRules: it.dosageRules || it.dosageInstruction || "",
+        dosageInstruction: it.dosageInstruction || it.dosageRules || "",
+        isConsignment: Boolean(it.isConsignment),
+        isVoided: Boolean(it.isVoided),
+        originalQty: Number(it.originalQty ?? qty ?? 1),
+        voidReason: it.voidReason || undefined,
+        batches: Array.isArray(it.batches) && it.batches.length > 0
+          ? it.batches
+          : (it.batchId ? [{ batchId: it.batchId, batchNo: it.batchNo || it.batchNumber || "-", quantity: qty }] : [])
+      };
     });
 
-    racikanIngredients = [];
-    showRacikanModal = false;
-    alertStore.toast("Obat racikan berhasil ditambahkan ke tabel transaksi.", "success", "F9 - Racikan");
+    cart = safeCartItems;
+    patientName = target.patientName || "";
+    customerTypeDropdown = toValidPriceTier(target.customerType);
+    currentInvoiceNo = target.refNo;
+    currentTransactionId =
+      target.id && target.id.length === 36 ? target.id : currentTransactionId;
+
+    saveActiveWorkspace();
+    alertStore.toast(`Draft transaksi ${target.refNo} dibuka di meja kasir (${safeCartItems.length} item).`, "success", "F7 - Buka Draft");
     focusSearchInput();
+  }
+
+  // Buka Modal Daftar Draft (F7)
+  async function openHeldModal() {
+    showHeldModal = true;
+    heldSearchQuery = "";
+    selectedHeldIndex = 0;
+
+    // Pastikan draft aktif tercermin di heldCarts tanpa mutasi berulang di $effect
+    if (cart.length > 0) {
+      const activeIdx = heldCarts.findIndex((hc) => hc.id === currentTransactionId || hc.refNo === currentInvoiceNo);
+      const currentActiveDraft: HeldCart = {
+        id: currentTransactionId,
+        heldAt: "Sedang Aktif",
+        refNo: currentInvoiceNo,
+        patientName: patientName || "Pasien Umum",
+        customerName: selectedCustomer?.name || "Pelanggan Umum",
+        cart: [...cart],
+        total: totals.grandTotal,
+        customerType: currentPriceTier
+      };
+      if (activeIdx !== -1) {
+        heldCarts[activeIdx] = currentActiveDraft;
+      } else {
+        heldCarts = [currentActiveDraft, ...heldCarts];
+      }
+      persistHeldCarts();
+    }
+
+    if (networkStore.effectiveOnline && selectedBranchId) {
+      try {
+        const res = await api.pos.getDrafts(selectedBranchId);
+        if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
+          let updatedHeld = [...heldCarts];
+          for (const sp of res.data) {
+            if (sp.id === currentTransactionId || sp.invoiceNo === currentInvoiceNo) continue;
+            // Hanya masukkan draft yang memiliki item obat
+            if (!sp.items || sp.items.length === 0) continue;
+
+            const existingIdx = updatedHeld.findIndex((hc) => hc.id === sp.id || hc.refNo === sp.invoiceNo);
+            const mappedDraft: HeldCart = {
+              id: sp.id,
+              heldAt: sp.createdAt ? new Date(sp.createdAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "Tersimpan",
+              refNo: sp.invoiceNo,
+              patientName: sp.patientName || "Pasien Umum",
+              customerName: sp.customerName || "Pelanggan Umum",
+              cart: (sp.items || []).map((it: any) => {
+                const rules = it.dosageRules || it.dosageInstruction || "";
+                let resolvedItemName = it.productName || it.name || "Obat";
+                if (rules && rules.includes("[RACIKAN:")) {
+                  const match = rules.match(/\[RACIKAN:\s*([^\]]+)\]/);
+                  if (match && match[1]) resolvedItemName = match[1].trim();
+                }
+                return {
+                  id: it.id,
+                  productId: it.productId,
+                  name: resolvedItemName,
+                  sku: it.sku || "",
+                  barcode: it.barcode || "",
+                  activeSubstance: it.activeSubstance || "",
+                  dosageForm: it.dosageForm || "",
+                  baseUnit: it.unitName || "TABLET",
+                  selectedUnit: it.unitName || "TABLET",
+                  multiplier: Number(it.conversionFactor || 1),
+                  priceTier: toValidPriceTier(sp.customerType),
+                  unitPrice: Number(it.unitPrice || 0),
+                  quantity: Number(it.qty || 1),
+                  discountPercent: 0,
+                  discountAmount: Number(it.discountAmount || 0),
+                  subtotal: Number(it.subtotal || 0),
+                  dosageRules: rules,
+                  dosageInstruction: rules,
+                  isConsignment: false,
+                  isVoided: Boolean(it.isVoided),
+                  originalQty: Number(it.originalQty || it.qty || 1),
+                  voidReason: it.voidReason || undefined,
+                  batches: it.batchId ? [{ batchId: it.batchId, batchNo: it.batchNo || "-", quantity: Number(it.qty || 1) }] : []
+                };
+              }),
+              total: Number(sp.grandTotal || 0),
+              customerType: toValidPriceTier(sp.customerType)
+            };
+
+            if (existingIdx !== -1) {
+              updatedHeld[existingIdx] = mappedDraft;
+            } else {
+              updatedHeld.push(mappedDraft);
+            }
+          }
+          // Filter hanya draft yang valid dan memiliki obat
+          heldCarts = updatedHeld.filter((h) => h.cart && h.cart.length > 0);
+          persistHeldCarts();
+        }
+      } catch (_) {}
+    }
+
+    await tick();
+    heldSearchInputEl?.focus();
+  }
+
+  function closeHeldModal() {
+    showHeldModal = false;
+    focusSearchInput();
+  }
+
+  // Pembatalan Draft Resmi ber-Audit Trail (Hanya untuk Supervisor / Apoteker / Owner)
+  async function handleCancelParkedCart(targetOrIndex: HeldCart | number) {
+    const target = typeof targetOrIndex === "number" ? heldCarts[targetOrIndex] : targetOrIndex;
+    if (!target) return;
+    const index = heldCarts.indexOf(target);
+
+    if (isCashierOnly) {
+      alertStore.warning(
+        "Akses Terbatas",
+        "Kasir tidak diizinkan menghapus draft transaksi. Silakan klik 'Buka Draft' lalu tekan F4 untuk membatalkan dengan alasan resmi."
+      );
+      return;
+    }
+
+    const confirmed = await alertStore.confirm({
+      type: "danger",
+      title: "Batalkan Draft Transaksi",
+      message: `Apakah Anda yakin ingin membatalkan draft ${target.refNo}?`,
+      details: [
+        `Pasien: ${target.patientName}`,
+        `Total: Rp ${target.total.toLocaleString("id-ID")}`,
+        "Tindakan ini akan membatalkan draft secara permanen dan dicatat dalam audit trail."
+      ],
+      confirmText: "Ya, Batalkan Draft",
+      cancelText: "Kembali",
+      confirmClass: "bg-red-600 hover:bg-red-700 text-white"
+    });
+    if (!confirmed) return;
+    const reason = "Dibatalkan oleh Supervisor di meja kasir";
+
+    // Kirim status CANCELLED ke database agar tercatat di audit trail
+    if (networkStore.effectiveOnline && target.id) {
+      try {
+        await api.pos.syncSales({
+          sales: [
+            {
+              id: target.id,
+              branchId: selectedBranchId,
+              invoiceNo: target.refNo,
+              cashierUserId: authStore.user?.id || null,
+              customerType: target.customerType ? (target.customerType.toUpperCase() as any) : "UMUM",
+              customerId: null,
+              patientName: target.patientName || null,
+              doctorName: null,
+              subtotal: target.total,
+              discountAmount: 0,
+              taxPercent: 0,
+              taxAmount: 0,
+              tuslahAmount: 0,
+              embalaseAmount: 0,
+              grandTotal: target.total,
+              paidAmount: 0,
+              changeAmount: 0,
+              status: "CANCELLED",
+              createdAt: new Date().toISOString(),
+              items: target.cart.map((item, idx) => ({
+                id: item.id && item.id.length === 36 ? item.id : `01931818-b000-7000-8000-${String(idx + 1).padStart(12, "0")}`,
+                productId: item.productId,
+                batchId: null,
+                locationId: null,
+                unitName: item.selectedUnit || "TABLET",
+                conversionFactor: item.multiplier || 1,
+                qty: 0,
+                qtyBase: 0,
+                unitPrice: item.unitPrice,
+                discountPercent: item.discountPercent || 0,
+                discountAmount: item.discountAmount || 0,
+                subtotal: 0,
+                dosageRules: item.dosageRules || null,
+                isVoided: true,
+                originalQty: item.quantity,
+                voidReason: `[Batal Draft oleh ${authStore.user?.fullName || "Supervisor"}] ${reason.trim()}`
+              }))
+            }
+          ]
+        });
+      } catch (err) {
+        console.warn("Gagal sinkron pembatalan draft ke server:", err);
+      }
+    }
+
+    if (index !== -1) {
+      heldCarts.splice(index, 1);
+    } else {
+      heldCarts = heldCarts.filter((hc) => hc.id !== target.id && hc.refNo !== target.refNo);
+    }
+    persistHeldCarts();
+    alertStore.toast(`Draft ${target.refNo} berhasil dibatalkan dan tercatat di audit trail.`, "info", "Batal Draft");
+  }
+
+  async function refreshActiveShift() {
+    if (!networkStore.effectiveOnline) return;
+    try {
+      const res = await api.pos.getActiveShift(selectedBranchId);
+      if (res?.success && res.shift) {
+        activeShift = res.shift;
+        shiftInitialCash = Number(res.shift.initialCash || 0);
+        shiftCashSales = Number(res.shift.cashSales || res.shift.currentCashSales || 0);
+        shiftQrisSales = Number(res.shift.qrisSales || res.shift.currentNonCashSales || 0);
+        shiftCashRefunds = Number(res.shift.currentCashRefunds ?? res.shift.cashRefunds ?? 0);
+        shiftPettyCashOut = Number(res.shift.pettyCashOut || 0);
+        shiftPettyCashIn = Number(res.shift.pettyCashIn || 0);
+        shiftActualCash = Number(res.shift.expectedCash || res.shift.initialCash || 0);
+      }
+    } catch (e) {
+      console.warn("[POS] Gagal memuat data shift kasir terbaru:", e);
+    }
+  }
+
+  // Petty Cash (F5) Save to Database
+  async function handleSavePettyCash() {
+    if (isSubmittingPettyCash) return;
+    if (!pettyCashAmount || Number(pettyCashAmount) <= 0) {
+      alertStore.warning("Nominal Tidak Valid", "Masukkan nominal kas kecil yang dikeluarkan (minimal Rp 500).");
+      tick().then(() => pettyCashAmountInputEl?.focus());
+      return;
+    }
+
+    const amt = Number(pettyCashAmount);
+    const targetBranch = selectedBranchId || authStore.user?.branchId || "1";
+    const operatorName = authStore.user?.fullName || "Kasir Utama";
+    const desc = pettyCashReason.trim() || `${pettyCashCategory} (KAS_LACI)`;
+
+    isSubmittingPettyCash = true;
+    try {
+      const res = await api.finance.recordCashMutation({
+        branchId: targetBranch,
+        type: "OUT",
+        category: pettyCashCategory,
+        account: "KAS_LACI",
+        amount: amt,
+        description: desc,
+        operator: operatorName
+      });
+
+      if (res?.success) {
+        shiftPettyCashOut += amt;
+        alertStore.success(
+          `Pengeluaran kas kecil Rp ${amt.toLocaleString("id-ID")} berhasil dicatat ke buku kas laci.`,
+          "F5 - Kas Keluar"
+        );
+        await refreshActiveShift();
+        pettyCashAmount = 0;
+        pettyCashReason = "";
+        pettyCashCategory = "Perlengkapan Kasir (Kertas, Plastik, ATK)";
+        showPettyCashModal = false;
+        focusSearchInput();
+      } else {
+        throw new Error(res?.error || "Gagal menyimpan pengeluaran kas kecil");
+      }
+    } catch (err: any) {
+      console.error("[POS] Gagal menyimpan kas kecil:", err);
+      alertStore.danger(
+        "Gagal Menyimpan Kas Keluar",
+        err?.message || "Terjadi kesalahan saat menyimpan transaksi kas kecil."
+      );
+    } finally {
+      isSubmittingPettyCash = false;
+    }
   }
 
   // In-Place Checkout Submit (F2)
@@ -1949,6 +2648,15 @@
       }
     }
 
+    const isResepTrx =
+      currentPriceTier === "prescription" ||
+      cart.some(
+        (i) =>
+          i.isPrescription ||
+          (i.tuslahAmount && i.tuslahAmount > 0) ||
+          i.dosageInstruction?.includes("[RACIKAN:")
+      );
+
     const customerTypeMap: Record<string, "UMUM" | "RESEP" | "GROSIR" | "MEMBER" | "DELIVERY"> = {
       general: "UMUM",
       prescription: "RESEP",
@@ -1957,7 +2665,12 @@
       member: "MEMBER"
     };
 
+    const finalCustomerType = (isResepTrx ? "RESEP" : (customerTypeMap[currentPriceTier] || "UMUM")) as "UMUM" | "RESEP" | "GROSIR" | "MEMBER" | "DELIVERY";
+    const finalPatientName = patientName || selectedCustomer?.name || (isResepTrx ? "Pasien Resep" : "Pasien Umum");
+    const finalDoctorName = doctorName || (isResepTrx ? (doctorName || "Dokter Luar / Mandiri") : undefined);
+
     const payload = {
+      invoiceNo: currentInvoiceNo,
       branchId: selectedBranchId,
       locationId: selectedLocationId || defaultLocationId,
       cashierShiftId: activeShift?.id || null,
@@ -1965,9 +2678,9 @@
       cashierName: authStore.user?.fullName || "Kasir Utama",
       customerId: selectedCustomer?.id && selectedCustomer.id !== "cust-general" ? selectedCustomer.id : undefined,
       customerName: selectedCustomer?.name,
-      customerType: customerTypeMap[currentPriceTier] || "UMUM",
-      patientName: patientName || selectedCustomer?.name || "Pasien Umum",
-      doctorName: doctorName || undefined,
+      customerType: finalCustomerType,
+      patientName: finalPatientName,
+      doctorName: finalDoctorName,
       deliveryRecipientPhone: currentPriceTier === "delivery" ? (deliveryRecipientPhone || selectedCustomer?.phone) : undefined,
       deliveryRecipientAddress: currentPriceTier === "delivery" ? (deliveryAddress || selectedCustomer?.address) : undefined,
       deliveryAddress: currentPriceTier === "delivery" ? (deliveryAddress || selectedCustomer?.address) : undefined,
@@ -2002,20 +2715,30 @@
     const result = await mockApi.checkoutSale(payload);
     lastCheckoutResult = result;
 
-    const saleId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "01931818-" + Date.now().toString(16).padStart(12, "0");
-    await networkStore.queueSale({
-      id: saleId,
-      invoiceNo: result.invoiceNumber,
-      payload: JSON.parse(JSON.stringify(payload))
-    });
+    isCompletingCheckout = true;
+    try {
+      const saleId = currentTransactionId;
+      await networkStore.queueSale({
+        id: saleId,
+        invoiceNo: result.invoiceNumber || currentInvoiceNo,
+        payload: JSON.parse(JSON.stringify({ ...payload, invoiceNo: result.invoiceNumber || currentInvoiceNo }))
+      });
 
-    buildReceiptPreview(result);
-    showReceiptModal = true;
+      buildReceiptPreview(result);
+      showReceiptModal = true;
 
-    clearCart();
-    currentInvoiceNo = generateInvoiceNo();
-    await loadLocalProducts();
-    focusSearchInput();
+      clearCart();
+      currentInvoiceNo = generateInvoiceNo(customerTypeDropdown);
+      currentTransactionId =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : "01931818-" + Date.now().toString(16).padStart(12, "0");
+      clearActiveWorkspace();
+      await loadLocalProducts();
+      focusSearchInput();
+    } finally {
+      isCompletingCheckout = false;
+    }
   }
 
   function buildReceiptPreview(res: CheckoutResult) {
@@ -2033,7 +2756,7 @@
       `Kasir     : ${p.cashierName}`,
       `Mode / Tier: ${p.customerType}`,
       `Pelanggan : ${p.customerName || "Umum"}`,
-      p.doctorName ? `Dokter    : dr. ${p.doctorName}` : "",
+      p.doctorName ? `Dokter    : ${p.doctorName.toLowerCase().startsWith("dr") ? p.doctorName : "dr. " + p.doctorName}` : "",
       "----------------------------------------",
       ...p.items
         .filter((i: any) => !i.isVoided && Number(i.quantity || 0) > 0)
@@ -2183,10 +2906,14 @@
     if (showDoctorModal) {
       if (e.key === "Escape") {
         e.preventDefault(); e.stopPropagation();
-        handleDismissDoctorModal();
+        if (showAddDoctorForm) {
+          resetAddDoctorForm();
+        } else {
+          handleDismissDoctorModal();
+        }
         return;
       }
-      if (filteredDoctors.length > 0) {
+      if (!showAddDoctorForm && filteredDoctors.length > 0) {
         if (e.key === "ArrowDown") {
           e.preventDefault(); e.stopPropagation();
           selectedDoctorIndex = (selectedDoctorIndex + 1) % filteredDoctors.length;
@@ -2212,8 +2939,7 @@
     if (showHeldModal) {
       if (e.key === "Escape") {
         e.preventDefault(); e.stopPropagation();
-        showHeldModal = false;
-        focusSearchInput();
+        closeHeldModal();
         return;
       }
       if (filteredHeldCarts.length > 0) {
@@ -2231,8 +2957,7 @@
           e.preventDefault(); e.stopPropagation();
           const target = filteredHeldCarts[selectedHeldIndex];
           if (target) {
-            const originalIdx = heldCarts.indexOf(target);
-            if (originalIdx >= 0) recallCart(originalIdx);
+            recallCart(target);
           }
           return;
         }
@@ -2470,33 +3195,6 @@
       return;
     }
 
-    if (showRacikanModal) {
-      if (e.key === "Escape") {
-        e.preventDefault(); e.stopPropagation();
-        showRacikanModal = false;
-        focusSearchInput();
-        return;
-      }
-      const activeEl = typeof document !== "undefined" ? document.activeElement : null;
-      const isInput = activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "SELECT");
-      if (!isInput && (e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowUp")) {
-        e.preventDefault(); e.stopPropagation();
-        racikanBtnIndex = racikanBtnIndex === 0 ? 1 : 0;
-        return;
-      }
-      if (e.key === "Enter") {
-        e.preventDefault(); e.stopPropagation();
-        if (racikanBtnIndex === 1) {
-          handleAddRacikanToCart();
-        } else {
-          showRacikanModal = false;
-          focusSearchInput();
-        }
-        return;
-      }
-      return;
-    }
-
     // Alt key alone: Show / Toggle Mode Selector Bar
     if (e.key === "Alt") {
       e.preventDefault();
@@ -2565,7 +3263,7 @@
     if (e.key === "F7") {
       e.preventDefault();
       e.stopPropagation();
-      showHeldModal = true;
+      openHeldModal();
       return;
     }
 
@@ -2579,7 +3277,7 @@
     if (e.key === "F9") {
       e.preventDefault();
       e.stopPropagation();
-      showRacikanModal = true;
+      goto("/pelayanan");
       return;
     }
 
@@ -2593,7 +3291,7 @@
     if (e.key === "F11") {
       e.preventDefault();
       e.stopPropagation();
-      goto("/penjualan/retur");
+      goto("/retur");
       return;
     }
 
@@ -2615,9 +3313,8 @@
       if (showDeliverySlipModal) { showDeliverySlipModal = false; focusSearchInput(); return; }
       if (showB2bInvoiceModal) { showB2bInvoiceModal = false; focusSearchInput(); return; }
       if (isShiftModalOpen) { isShiftModalOpen = false; focusSearchInput(); return; }
-      if (showHeldModal) { showHeldModal = false; focusSearchInput(); return; }
+      if (showHeldModal) { closeHeldModal(); return; }
       if (showPettyCashModal) { showPettyCashModal = false; focusSearchInput(); return; }
-      if (showRacikanModal) { showRacikanModal = false; focusSearchInput(); return; }
       if (showCustomerModal) { handleDismissCustomerModal(); return; }
       if (showDoctorModal) { handleDismissDoctorModal(); return; }
       if (!isFullscreen && showPaymentPanelInWindowed) {
@@ -2716,6 +3413,13 @@
   }
 
   async function handleCloseShift() {
+    if (heldCarts.length > 0) {
+      const confirmClose = confirm(
+        `Perhatian: Terdapat ${heldCarts.length} draft transaksi yang belum diselesaikan/dibatalkan.\n\nApakah Anda yakin ingin tetap menutup shift? (Draft yang tersisa dapat dilanjutkan pada shift berikutnya).`
+      );
+      if (!confirmClose) return;
+    }
+
     if (activeShift?.id) {
       try {
         if (networkStore.effectiveOnline) {
@@ -2980,6 +3684,17 @@
             value={currentInvoiceNo}
             class="flex-1 bg-slate-50 border border-slate-200 rounded-md px-2 py-1 text-xs font-mono font-bold text-slate-800"
           />
+          {#if isAutosaving}
+            <span class="flex items-center gap-1 text-[10px] text-blue-700 bg-blue-50 px-2 py-1 rounded-lg border border-blue-200 font-medium shrink-0 animate-pulse" title="Menyimpan draft secara otomatis ke server">
+              <RefreshCw class="w-2.5 h-2.5 animate-spin text-blue-600" />
+              <span>Menyimpan...</span>
+            </span>
+          {:else if lastAutosavedAt && cart.length > 0}
+            <span class="flex items-center gap-1 text-[10px] text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 font-medium shrink-0" title={`Draft tersimpan aman pada ${lastAutosavedAt}`}>
+              <CheckCircle2 class="w-2.5 h-2.5 text-emerald-600" />
+              <span>Draft Tersimpan</span>
+            </span>
+          {/if}
           <button
             type="button"
             onclick={() => (showModeBar = !showModeBar)}
@@ -3035,7 +3750,10 @@
           <button
             type="button"
             bind:this={doctorSelectBtnEl}
-            onclick={() => (showDoctorModal = true)}
+            onclick={() => {
+              showDoctorModal = true;
+              loadDoctors();
+            }}
             class="flex-1 px-2 py-1 rounded-md border text-xs font-semibold flex items-center justify-between transition-colors {isDoctorMissing
               ? 'border-2 border-red-500 bg-red-50 hover:bg-red-100 text-red-700 ring-1 ring-red-400 font-bold'
               : customerTypeDropdown === 'prescription'
@@ -3043,7 +3761,7 @@
                 : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'}"
             title="Pilih Dokter Penulis Resep"
           >
-            <span class="truncate">{doctorName ? `dr. ${doctorName}` : "-- Pilih Dokter --"}</span>
+            <span class="truncate">{doctorName ? (doctorName.toLowerCase().startsWith('dr') ? doctorName : `dr. ${doctorName}`) : "-- Pilih Dokter --"}</span>
             <Stethoscope class="w-3.5 h-3.5 {isDoctorMissing ? 'text-red-600' : 'text-blue-600'} shrink-0 ml-1" />
           </button>
         </div>
@@ -3338,7 +4056,7 @@
                     selectedAutocompleteIndex = 0;
                   }}
                   onkeydown={handleFastSearchKeydown}
-                  placeholder="Ketik nama obat / scan barcode di sini... [F3 Katalog Stok]"
+                  placeholder="Ketik nama obat / scan barcode di sini..."
                   class="w-full h-full pl-7 pr-6 text-xs font-semibold bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-blue-950 placeholder:text-slate-400"
                 />
                 {#if fastSearchQuery}
@@ -3437,7 +4155,7 @@
           <!-- 3. HELPER JIKA KERANJANG MASIH KOSONG -->
           {#if cart.length === 0}
             <tr>
-              <td colspan="14" class="py-10 text-center text-slate-400 bg-slate-50/40">
+              <td colspan="14" class="py-10 text-center text-slate-400">
                 <div class="flex flex-col items-center justify-center space-y-1">
                   <ShoppingCart class="w-7 h-7 text-slate-300 mb-1" />
                   <span class="text-xs font-bold text-slate-600">Keranjang Transaksi {MODE_CONFIG[customerTypeDropdown].badge}</span>
@@ -3715,18 +4433,20 @@
         type="button"
         onclick={holdCurrentCart}
         class="px-2 py-1 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-700 font-bold text-[11px] border border-slate-200 flex items-center gap-1 cursor-pointer"
+        title="Simpan draft dan buka transaksi baru untuk pelanggan berikutnya (F6)"
       >
         <kbd class="font-mono text-[9px] bg-white px-1 py-0.2 rounded border">F6</kbd>
-        <span>Pending</span>
+        <span>Draft Baru</span>
       </button>
 
       <button
         type="button"
-        onclick={() => (showHeldModal = true)}
+        onclick={openHeldModal}
         class="px-2 py-1 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-700 font-bold text-[11px] border border-slate-200 flex items-center gap-1 cursor-pointer"
+        title="Daftar Draft Transaksi Kasir (F7)"
       >
         <kbd class="font-mono text-[9px] bg-white px-1 py-0.2 rounded border">F7</kbd>
-        <span>Recall ({heldCarts.length})</span>
+        <span>Daftar Draft ({heldCarts.length})</span>
       </button>
 
       <button
@@ -3740,11 +4460,12 @@
 
       <button
         type="button"
-        onclick={() => (showRacikanModal = true)}
+        onclick={() => goto("/pelayanan")}
         class="px-2 py-1 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-700 font-bold text-[11px] border border-slate-200 flex items-center gap-1 cursor-pointer"
+        title="Buka Halaman Pelayanan Resep Dokter & Racikan (F9)"
       >
         <kbd class="font-mono text-[9px] bg-white px-1 py-0.2 rounded border">F9</kbd>
-        <span>Racikan</span>
+        <span>Pelayanan</span>
       </button>
 
       <button
@@ -4126,11 +4847,12 @@
 
 <ThermalReceiptSheet receipt={activeThermalReceipt} />
 
-<!-- MODAL: RECALL TRANSAKSI TERTUNDA (F7) -->
+<!-- MODAL: DAFTAR DRAFT TRANSAKSI KASIR (F7) -->
 {#if showHeldModal}
   <div
     use:portal
     data-modal-overlay
+    onclick={(e) => { if (e.target === e.currentTarget) closeHeldModal(); }}
     class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/50 backdrop-blur-md z-[100] flex items-center justify-center p-4 overflow-y-auto"
     role="presentation"
   >
@@ -4138,16 +4860,16 @@
       <div class="flex items-center justify-between pb-3 border-b border-slate-100">
         <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
           <RotateCcw class="w-4 h-4 text-blue-600" />
-          <span>Daftar Transaksi Diparkir / Pending (F7)</span>
+          <span>Daftar Draft Transaksi (F7)</span>
         </h3>
-        <button onclick={() => (showHeldModal = false)} class="text-slate-400 hover:text-slate-600 p-1">
+        <button type="button" onclick={closeHeldModal} class="text-slate-400 hover:text-slate-600 p-1 cursor-pointer transition-colors" title="Tutup (Esc)">
           <X class="w-4 h-4" />
         </button>
       </div>
 
       {#if heldCarts.length === 0}
         <div class="py-8 text-center text-slate-400 text-xs">
-          Tidak ada transaksi yang sedang diparkir saat ini.
+          Tidak ada draft transaksi saat ini.
         </div>
       {:else}
         <!-- Search Filter -->
@@ -4158,7 +4880,7 @@
               bind:this={heldSearchInputEl}
               type="text"
               bind:value={heldSearchQuery}
-              placeholder="Cari no. ref / invoice, nama pasien, atau pelanggan..."
+              placeholder="Cari no. draft / invoice, nama pasien, atau pelanggan..."
               class="w-full pl-9 pr-8 py-2 text-xs font-medium rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1d63d8] transition-all"
             />
             {#if heldSearchQuery}
@@ -4175,37 +4897,47 @@
 
         {#if filteredHeldCarts.length === 0}
           <div class="py-8 text-center text-slate-400 text-xs">
-            Tidak ada transaksi diparkir yang cocok dengan "{heldSearchQuery}".
+            Tidak ada draft transaksi yang cocok dengan "{heldSearchQuery}".
           </div>
         {:else}
           <div class="space-y-2 max-h-80 overflow-y-auto">
             {#each filteredHeldCarts as hc, hcIdx}
-              {@const originalIndex = heldCarts.indexOf(hc)}
-              <div class="p-3 rounded-xl flex items-center justify-between text-xs border transition-all {selectedHeldIndex === hcIdx ? 'bg-blue-50/90 border-blue-400 ring-2 ring-blue-500/40 shadow-xs' : 'bg-slate-50 border-slate-200'}">
+              <div
+                role="button"
+                tabindex="0"
+                onclick={() => recallCart(hc)}
+                onkeydown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    recallCart(hc);
+                  }
+                }}
+                class="p-3 rounded-xl flex items-center justify-between text-xs border transition-all cursor-pointer hover:border-blue-400 hover:shadow-xs {hc.id === currentTransactionId ? 'bg-emerald-50/90 border-emerald-300 ring-2 ring-emerald-500/40 shadow-xs' : (selectedHeldIndex === hcIdx ? 'bg-blue-50/90 border-blue-400 ring-2 ring-blue-500/40 shadow-xs' : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70')}"
+              >
                 <div>
-                  <div class="font-bold text-slate-900">{hc.refNo} &bull; {hc.patientName}</div>
-                  <div class="text-[10px] text-slate-500">Diparkir pukul {hc.heldAt} &bull; {hc.cart.length} item obat &bull; Mode: {hc.customerType}</div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-bold text-slate-900">{hc.refNo} &bull; {hc.patientName}</span>
+                    {#if hc.id === currentTransactionId}
+                      <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-600 text-white shadow-2xs">Sedang Aktif</span>
+                    {/if}
+                  </div>
+                  <div class="text-[10px] text-slate-500">Draft disimpan: {hc.heldAt} &bull; {hc.cart.length} item obat &bull; Mode: {MODE_CONFIG[toValidPriceTier(hc.customerType)]?.name || hc.customerType}</div>
                   <div class="font-mono font-bold text-blue-700 mt-0.5">Rp {hc.total.toLocaleString("id-ID")}</div>
                 </div>
                 <div class="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onclick={() => recallCart(originalIndex)}
-                    class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs"
-                  >
-                    Muat Kembali
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => {
-                      heldCarts.splice(originalIndex, 1);
-                      persistHeldCarts();
-                    }}
-                    class="p-1.5 text-slate-400 hover:text-red-600"
-                    title="Hapus"
-                  >
-                    <Trash2 class="w-4 h-4" />
-                  </button>
+                  {#if isSupervisorOrAbove}
+                    <button
+                      type="button"
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        handleCancelParkedCart(hc);
+                      }}
+                      class="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
+                      title="Batalkan Draft (Khusus Supervisor / Rekam Audit)"
+                    >
+                      <Trash2 class="w-4 h-4" />
+                    </button>
+                  {/if}
                 </div>
               </div>
             {/each}
@@ -4216,8 +4948,8 @@
       <div class="pt-2 border-t border-slate-100 flex justify-end">
         <button
           type="button"
-          onclick={() => (showHeldModal = false)}
-          class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold"
+          onclick={closeHeldModal}
+          class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 cursor-pointer transition-colors"
         >
           Tutup (Esc)
         </button>
@@ -4231,226 +4963,134 @@
   <div
     use:portal
     data-modal-overlay
-    class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/50 backdrop-blur-md z-[100] flex items-center justify-center p-4 overflow-y-auto"
+    class="modal-overlay print:!hidden fixed inset-0 top-0 left-0 right-0 bottom-0 !m-0 !mt-0 !p-4 bg-[#0a192f]/50 backdrop-blur-md z-[100] flex items-center justify-center overflow-y-auto w-screen h-screen"
+    onclick={(e) => {
+      if (e.target === e.currentTarget) {
+        showPettyCashModal = false;
+        focusSearchInput();
+      }
+    }}
     role="presentation"
   >
-    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-auto">
-      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
-          <DollarSign class="w-4 h-4 text-amber-600" />
+    <div
+      class="bg-white/95 backdrop-blur-xl rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto"
+    >
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div class="flex items-center gap-2 text-slate-900 font-bold">
+          <ArrowDownLeft class="w-5 h-5 text-brand-red-600" />
           <span>Input Kas Keluar / Kas Kecil (F5)</span>
-        </h3>
-        <button onclick={() => (showPettyCashModal = false)} class="text-slate-400 hover:text-slate-600 p-1">
-          <X class="w-4 h-4" />
+        </div>
+        <button
+          onclick={() => {
+            showPettyCashModal = false;
+            focusSearchInput();
+          }}
+          class="p-1 text-slate-400 hover:text-slate-600 rounded-lg transition-colors cursor-pointer"
+          aria-label="Tutup"
+        >
+          <X class="w-5 h-5" />
         </button>
       </div>
 
-      <div class="space-y-3 text-xs">
+      <div class="grid grid-cols-2 gap-3 text-xs">
         <div>
-          <label for="pos-petty-amount" class="font-bold text-slate-700 block mb-1">Nominal Pengeluaran (Rp):</label>
+          <span class="font-bold text-slate-700 block mb-1">Jenis Arus Kas</span>
+          <div class="px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-rose-600 flex items-center justify-between select-none">
+            <span class="flex items-center gap-1.5">
+              <ArrowDownLeft class="w-4 h-4 text-rose-600" />
+              <span>Pengeluaran Kas (OUT)</span>
+            </span>
+            <span class="text-[10px] bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded font-mono">Terkunci</span>
+          </div>
+        </div>
+
+        <div>
+          <span class="font-bold text-slate-700 block mb-1">Sumber / Akun Kas</span>
+          <div class="px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-amber-700 flex items-center justify-between select-none">
+            <span>Kas Kecil / Laci Kasir (KAS_LACI)</span>
+            <span class="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-mono">Terkunci</span>
+          </div>
+          <span class="pl-1 text-[10px] text-amber-600 block mt-1 font-medium leading-tight">
+            Memotong saldo fisik kas laci kasir saat ini.
+          </span>
+        </div>
+
+        <div class="col-span-2">
+          <label for="pos-petty-cat" class="font-bold text-slate-700 block mb-1">Kategori Transaksi</label>
+          <Select
+            id="pos-petty-cat"
+            value={pettyCashCategory}
+            onchange={(val) => (pettyCashCategory = val)}
+            options={pettyCashCategories}
+          />
+        </div>
+
+        <div>
+          <label for="pos-petty-amount" class="font-bold text-slate-700 block mb-1">Nominal (Rp)</label>
           <input
             bind:this={pettyCashAmountInputEl}
             id="pos-petty-amount"
             type="number"
-            min="0"
+            min="500"
+            step="500"
             bind:value={pettyCashAmount}
             placeholder="0"
-            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-mono font-bold text-slate-900"
+            onkeydown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleSavePettyCash();
+              }
+            }}
+            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-brand-red-600 text-sm focus:bg-white focus:ring-2 focus:ring-brand-red-500"
           />
+          {#if pettyCashAmount > 0}
+            <span class="pl-1 text-[11px] font-mono font-semibold text-slate-500 block mt-1">
+              Rp {pettyCashAmount.toLocaleString("id-ID")}
+            </span>
+          {/if}
         </div>
 
         <div>
-          <label for="pos-petty-reason" class="font-bold text-slate-700 block mb-1">Keperluan / Keterangan:</label>
-          <input
-            id="pos-petty-reason"
-            type="text"
+          <span class="font-bold text-slate-700 block mb-1">Cabang Apotek</span>
+          <div class="px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 flex items-center justify-between select-none">
+            <div class="flex items-center gap-1.5 truncate">
+              <Store class="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span class="truncate">{selectedBranch?.name || authStore.user?.branchName || "Cabang Utama"}</span>
+            </div>
+            <span class="text-[10px] bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded font-mono shrink-0">Terkunci</span>
+          </div>
+        </div>
+
+        <div class="col-span-2">
+          <label for="pos-petty-desc" class="font-bold text-slate-700 block mb-1">Keterangan Lengkap</label>
+          <textarea
+            id="pos-petty-desc"
+            rows="2"
             bind:value={pettyCashReason}
-            placeholder="Contoh: Beli plastik kresek, air galon apotek..."
-            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs"
-          />
+            placeholder="Contoh: Beli 5 roll kertas thermal 80mm kasir, plastik kresek apotek..."
+            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:bg-white focus:ring-2 focus:ring-amber-500"
+          ></textarea>
         </div>
       </div>
 
-      <div class="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+      <div class="border-t border-slate-100 pt-4 flex items-center justify-end gap-2">
         <button
           type="button"
-          onclick={() => (showPettyCashModal = false)}
-          class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold transition-all {pettyCashBtnIndex === 0 ? 'ring-2 ring-offset-2 ring-blue-500 scale-[1.01]' : ''}"
+          onclick={() => {
+            showPettyCashModal = false;
+            focusSearchInput();
+          }}
+          class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold text-xs hover:bg-slate-50 transition-all cursor-pointer {pettyCashBtnIndex === 0 ? 'ring-2 ring-offset-2 ring-blue-500 scale-[1.01]' : ''}"
         >
           Batal
         </button>
         <button
           type="button"
           onclick={handleSavePettyCash}
-          class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition-all {pettyCashBtnIndex === 1 ? 'ring-2 ring-offset-2 ring-amber-500 scale-[1.01]' : ''}"
+          disabled={isSubmittingPettyCash}
+          class="px-4 py-2 rounded-xl bg-brand-red-600 hover:bg-brand-red-700 text-white font-bold text-xs shadow-sm disabled:opacity-50 transition-all cursor-pointer {pettyCashBtnIndex === 1 ? 'ring-2 ring-offset-2 ring-brand-red-500 scale-[1.01]' : ''}"
         >
-          Simpan Kas Keluar
-        </button>
-      </div>
-    </div>
-  </div>
-{/if}
-
-<!-- MODAL: RACIKAN / RESEP KHUSUS (F9) -->
-{#if showRacikanModal}
-  <div
-    use:portal
-    data-modal-overlay
-    class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/50 backdrop-blur-md z-[100] flex items-center justify-center p-4 overflow-y-auto"
-    role="presentation"
-  >
-    <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-auto">
-      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
-          <Layers class="w-4 h-4 text-blue-600" />
-          <span>Formulir Obat Racikan (F9)</span>
-        </h3>
-        <button onclick={() => (showRacikanModal = false)} class="text-slate-400 hover:text-slate-600 p-1">
-          <X class="w-4 h-4" />
-        </button>
-      </div>
-
-      <div class="space-y-3 text-xs">
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label for="pos-racikan-name" class="font-bold text-slate-700 block mb-1">Nama Racikan:</label>
-            <input
-              id="pos-racikan-name"
-              type="text"
-              bind:value={racikanName}
-              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-            />
-          </div>
-          <div>
-            <label for="pos-racikan-qty" class="font-bold text-slate-700 block mb-1">Jumlah & Satuan Jadi:</label>
-            <div class="flex gap-2">
-              <input
-                id="pos-racikan-qty"
-                type="number"
-                min="1"
-                bind:value={racikanPackageQty}
-                class="w-20 bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 text-center font-bold"
-              />
-              <select
-                bind:value={racikanPackageType}
-                class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 font-bold"
-              >
-                <option value="Bungkus">Bungkus (Puyer)</option>
-                <option value="Kapsul">Kapsul</option>
-                <option value="Botol">Botol (Sirup Campur)</option>
-                <option value="Pot">Pot (Salep Racik)</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <div>
-          <label for="pos-racikan-instruction" class="font-bold text-slate-700 block mb-1">Aturan Pakai (Signa):</label>
-          <input
-            id="pos-racikan-instruction"
-            type="text"
-            bind:value={racikanInstruction}
-            placeholder="3 x 1 sehari sesudah makan"
-            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs"
-          />
-        </div>
-
-        <!-- Tambah Bahan Obat -->
-        <div>
-          <label for="pos-racikan-ingredient-search" class="font-bold text-slate-700 block mb-1">Pilih Bahan Baku Obat:</label>
-          <div class="flex gap-2">
-            <input
-              bind:this={racikanSearchInputEl}
-              id="pos-racikan-ingredient-search"
-              type="text"
-              bind:value={racikanSearchQuery}
-              placeholder="Cari nama obat bahan racik..."
-              class="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs"
-            />
-          </div>
-          {#if racikanSearchQuery}
-            <div class="mt-1 max-h-36 overflow-y-auto bg-slate-50 border border-slate-200 rounded-xl divide-y">
-              {#each allCatalogProducts.filter((p) => p.name.toLowerCase().includes(racikanSearchQuery.toLowerCase())).slice(0, 5) as item}
-                <button
-                  type="button"
-                  onclick={() => {
-                    racikanIngredients.push({ product: item, qty: 1, unitName: item.baseUnit });
-                    racikanSearchQuery = "";
-                  }}
-                  class="w-full p-2 text-left hover:bg-blue-50 flex items-center justify-between text-xs"
-                >
-                  <span class="font-bold text-slate-800">{item.name}</span>
-                  <span class="text-blue-700 font-mono">Pilih</span>
-                </button>
-              {/each}
-            </div>
-          {/if}
-        </div>
-
-        <!-- Daftar Komposisi -->
-        {#if racikanIngredients.length > 0}
-          <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-1.5">
-            <div class="font-bold text-slate-700 text-[11px]">Komposisi Bahan:</div>
-            {#each racikanIngredients as ing, ingIdx}
-              <div class="flex items-center justify-between text-xs">
-                <span>{ing.product.name}</span>
-                <div class="flex items-center gap-1.5">
-                  <input
-                    type="number"
-                    min="1"
-                    bind:value={ing.qty}
-                    class="w-16 bg-white border border-slate-200 rounded px-1.5 py-0.5 text-center font-bold"
-                  />
-                  <span>{ing.unitName}</span>
-                  <button
-                    type="button"
-                    onclick={() => racikanIngredients.splice(ingIdx, 1)}
-                    class="text-red-500 p-1"
-                  >
-                    <X class="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-
-        <div class="grid grid-cols-2 gap-3 pt-1">
-          <div>
-            <label for="pos-racikan-tuslah" class="font-bold text-slate-700 block mb-1">Jasa Racik / Tuslah (Rp):</label>
-            <input
-              id="pos-racikan-tuslah"
-              type="number"
-              bind:value={racikanTuslah}
-              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold"
-            />
-          </div>
-          <div>
-            <label for="pos-racikan-embalase" class="font-bold text-slate-700 block mb-1">Embalase / Kemasan (Rp):</label>
-            <input
-              id="pos-racikan-embalase"
-              type="number"
-              bind:value={racikanEmbalase}
-              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold"
-            />
-          </div>
-        </div>
-      </div>
-
-      <div class="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
-        <button
-          type="button"
-          onclick={() => (showRacikanModal = false)}
-          class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold transition-all {racikanBtnIndex === 0 ? 'ring-2 ring-offset-2 ring-blue-500 scale-[1.01]' : ''}"
-        >
-          Batal
-        </button>
-        <button
-          type="button"
-          onclick={handleAddRacikanToCart}
-          class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-all {racikanBtnIndex === 1 ? 'ring-2 ring-offset-2 ring-blue-500 scale-[1.01]' : ''}"
-        >
-          Masukkan ke Transaksi
+          {isSubmittingPettyCash ? "Menyimpan..." : "Simpan ke Buku Kas"}
         </button>
       </div>
     </div>
@@ -4549,68 +5189,219 @@
       <div class="flex items-center justify-between pb-3 border-b border-slate-100">
         <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
           <Stethoscope class="w-4 h-4 text-blue-600" />
-          <span>Pilih Dokter Penulis Resep</span>
+          <span>{showAddDoctorForm ? "Tambah Dokter Baru" : "Pilih Dokter Penulis Resep"}</span>
         </h3>
-        <button onclick={handleDismissDoctorModal} class="text-slate-400 hover:text-slate-600 p-1">
-          <X class="w-4 h-4" />
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            onclick={() => {
+              showAddDoctorForm = !showAddDoctorForm;
+              if (showAddDoctorForm && doctorSearchQuery.trim() && !newDoctorName) {
+                newDoctorName = doctorSearchQuery.trim();
+              }
+            }}
+            class="flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-lg transition-colors {showAddDoctorForm
+              ? 'bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-200'
+              : 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'}"
+          >
+            {#if showAddDoctorForm}
+              <ArrowLeft class="w-3.5 h-3.5" />
+              <span>Daftar</span>
+            {:else}
+              <Plus class="w-3.5 h-3.5" />
+              <span>+ Tambah</span>
+            {/if}
+          </button>
+          <button onclick={handleDismissDoctorModal} class="text-slate-400 hover:text-slate-600 p-1">
+            <X class="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
-      <!-- Search Filter -->
-      <div class="pb-1 flex-shrink-0">
-        <div class="relative flex items-center">
-          <Search class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            bind:this={doctorSearchInputEl}
-            type="text"
-            bind:value={doctorSearchQuery}
-            placeholder="Cari nama dokter, SIP, rumah sakit / klinik..."
-            class="w-full pl-9 pr-8 py-2 text-xs font-medium rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1d63d8] transition-all"
-          />
-          {#if doctorSearchQuery}
+      {#if showAddDoctorForm}
+        <!-- Form Tambah Dokter Baru -->
+        <form onsubmit={(e) => { e.preventDefault(); handleSaveNewDoctor(); }} class="space-y-3">
+          <div>
+            <label for="new-doc-name" class="block text-[11px] font-bold text-slate-700 mb-1">
+              Nama Dokter <span class="text-red-500">*</span>
+            </label>
+            <input
+              id="new-doc-name"
+              type="text"
+              bind:value={newDoctorName}
+              placeholder="Contoh: dr. Andi Pratama, Sp.A"
+              class="w-full px-3 py-2 text-xs font-medium rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1d63d8] transition-all"
+              required
+            />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label for="new-doc-sip" class="block text-[11px] font-bold text-slate-700 mb-1">
+                No. SIP
+              </label>
+              <input
+                id="new-doc-sip"
+                type="text"
+                bind:value={newDoctorSip}
+                placeholder="503/SIP/2024 (opsional)"
+                class="w-full px-3 py-2 text-xs font-medium rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1d63d8] transition-all"
+              />
+            </div>
+            <div>
+              <label for="new-doc-spec" class="block text-[11px] font-bold text-slate-700 mb-1">
+                Spesialisasi
+              </label>
+              <input
+                id="new-doc-spec"
+                type="text"
+                bind:value={newDoctorSpecialization}
+                placeholder="Dokter Umum / Spesialis"
+                class="w-full px-3 py-2 text-xs font-medium rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1d63d8] transition-all"
+              />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label for="new-doc-hosp" class="block text-[11px] font-bold text-slate-700 mb-1">
+                Rumah Sakit / Klinik
+              </label>
+              <input
+                id="new-doc-hosp"
+                type="text"
+                bind:value={newDoctorHospital}
+                placeholder="Praktik Mandiri / RSUD"
+                class="w-full px-3 py-2 text-xs font-medium rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1d63d8] transition-all"
+              />
+            </div>
+            <div>
+              <label for="new-doc-phone" class="block text-[11px] font-bold text-slate-700 mb-1">
+                No. Telepon / HP
+              </label>
+              <input
+                id="new-doc-phone"
+                type="text"
+                bind:value={newDoctorPhone}
+                placeholder="08xxxxxxxxxx (opsional)"
+                class="w-full px-3 py-2 text-xs font-medium rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1d63d8] transition-all"
+              />
+            </div>
+          </div>
+
+          <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
             <button
               type="button"
-              onclick={() => { doctorSearchQuery = ""; doctorSearchInputEl?.focus(); }}
-              class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              onclick={resetAddDoctorForm}
+              class="px-3 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 transition-colors"
             >
-              <X class="w-4 h-4" />
+              Batal
             </button>
-          {/if}
-        </div>
-      </div>
-
-      {#if filteredDoctors.length === 0}
-        <div class="py-8 text-center text-slate-400 text-xs">
-          Tidak ada dokter yang cocok dengan pencarian "{doctorSearchQuery}".
-        </div>
+            <button
+              type="submit"
+              disabled={isSavingDoctor}
+              class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {#if isSavingDoctor}
+                <RefreshCw class="w-3.5 h-3.5 animate-spin" />
+                <span>Menyimpan...</span>
+              {:else}
+                <Check class="w-3.5 h-3.5" />
+                <span>Simpan & Pilih Dokter</span>
+              {/if}
+            </button>
+          </div>
+        </form>
       {:else}
-        <div class="space-y-2 max-h-80 overflow-y-auto text-xs">
-          {#each filteredDoctors as doc, dIdx}
-            <button
-              type="button"
-              onclick={() => handleSelectDoctor(doc)}
-              class="w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between {selectedDoctorIndex === dIdx ? 'bg-blue-100 border-blue-400 ring-2 ring-blue-500/40 shadow-xs' : 'bg-slate-50 border-slate-200 hover:bg-blue-50'}"
-            >
-              <div>
-                <div class="font-bold text-slate-900">{doc.name}</div>
-                <div class="text-[10px] text-slate-500 font-mono">SIP: {doc.sip}</div>
-                <div class="text-[10px] text-slate-400">{doc.hospital || "Praktik Mandiri"}</div>
-              </div>
-              <span class="text-blue-700 font-bold text-xs">Pilih</span>
-            </button>
-          {/each}
+        <!-- Search Filter -->
+        <div class="pb-1 flex-shrink-0">
+          <div class="relative flex items-center">
+            <Search class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              bind:this={doctorSearchInputEl}
+              type="text"
+              bind:value={doctorSearchQuery}
+              placeholder="Cari nama dokter, SIP, spesialisasi, atau RS/klinik..."
+              class="w-full pl-9 pr-8 py-2 text-xs font-medium rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1d63d8] transition-all"
+            />
+            {#if doctorSearchQuery}
+              <button
+                type="button"
+                onclick={() => { doctorSearchQuery = ""; doctorSearchInputEl?.focus(); }}
+                class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X class="w-4 h-4" />
+              </button>
+            {/if}
+          </div>
+        </div>
+
+        {#if isLoadingDoctors && doctors.length === 0}
+          <div class="py-12 flex flex-col items-center justify-center text-slate-400 text-xs space-y-2">
+            <RefreshCw class="w-6 h-6 animate-spin text-blue-600" />
+            <span>Memuat daftar dokter...</span>
+          </div>
+        {:else if filteredDoctors.length === 0}
+          <div class="py-8 text-center text-slate-400 text-xs space-y-3">
+            {#if doctors.length === 0}
+              <p class="font-medium text-slate-600">Belum ada data dokter terdaftar di sistem.</p>
+              <button
+                type="button"
+                onclick={() => {
+                  showAddDoctorForm = true;
+                }}
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold transition-colors shadow-xs"
+              >
+                <Plus class="w-3.5 h-3.5" />
+                Tambah Dokter Baru
+              </button>
+            {:else}
+              <p>Tidak ada dokter yang cocok dengan pencarian "{doctorSearchQuery}".</p>
+              {#if doctorSearchQuery.trim()}
+                <button
+                  type="button"
+                  onclick={() => {
+                    newDoctorName = doctorSearchQuery.trim();
+                    showAddDoctorForm = true;
+                  }}
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold border border-blue-200 transition-colors"
+                >
+                  <Plus class="w-3.5 h-3.5" />
+                  Tambah "{doctorSearchQuery.trim()}" sebagai Dokter Baru
+                </button>
+              {/if}
+            {/if}
+          </div>
+        {:else}
+          <div class="space-y-2 max-h-80 overflow-y-auto text-xs">
+            {#each filteredDoctors as doc, dIdx}
+              <button
+                type="button"
+                onclick={() => handleSelectDoctor(doc)}
+                class="w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between {selectedDoctorIndex === dIdx ? 'bg-blue-100 border-blue-400 ring-2 ring-blue-500/40 shadow-xs' : 'bg-slate-50 border-slate-200 hover:bg-blue-50'}"
+              >
+                <div>
+                  <div class="font-bold text-slate-900">{doc.name}</div>
+                  <div class="text-[10px] text-slate-500 font-mono">SIP: {doc.sip || "-"}</div>
+                  <div class="text-[10px] text-slate-400">{doc.specialization ? `${doc.specialization} • ` : ""}{doc.hospital || "Praktik Mandiri"}</div>
+                </div>
+                <span class="text-blue-700 font-bold text-xs">Pilih</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+
+        <div class="pt-2 border-t border-slate-100 flex justify-between items-center">
+          <span class="text-[11px] text-slate-400">{filteredDoctors.length} dokter terdaftar</span>
+          <button
+            type="button"
+            onclick={handleDismissDoctorModal}
+            class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50"
+          >
+            Tutup (Esc)
+          </button>
         </div>
       {/if}
-
-      <div class="pt-2 border-t border-slate-100 flex justify-end">
-        <button
-          type="button"
-          onclick={handleDismissDoctorModal}
-          class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold"
-        >
-          Tutup (Esc)
-        </button>
-      </div>
     </div>
   </div>
 {/if}
@@ -5099,11 +5890,11 @@
               <kbd class="px-2 py-0.5 rounded bg-white font-mono font-bold text-slate-800 border">F5</kbd>
             </div>
             <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-              <span>Pending (Parkir Transaksi)</span>
+              <span>Draft Baru (Buka Transaksi Baru)</span>
               <kbd class="px-2 py-0.5 rounded bg-white font-mono font-bold text-slate-800 border">F6</kbd>
             </div>
             <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-              <span>Recall (Muat Parkir)</span>
+              <span>Daftar Draft Transaksi</span>
               <kbd class="px-2 py-0.5 rounded bg-white font-mono font-bold text-slate-800 border">F7</kbd>
             </div>
             <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
@@ -5111,7 +5902,7 @@
               <kbd class="px-2 py-0.5 rounded bg-white font-mono font-bold text-slate-800 border">F8</kbd>
             </div>
             <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-              <span>Obat Racikan / Resep</span>
+              <span>Pelayanan Resep & Racikan</span>
               <kbd class="px-2 py-0.5 rounded bg-white font-mono font-bold text-slate-800 border">F9</kbd>
             </div>
             <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">

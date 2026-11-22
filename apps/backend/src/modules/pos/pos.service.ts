@@ -1,5 +1,5 @@
 import { db, schema } from "@apoteku/db";
-import { eq, and, gt, sql, or, gte } from "drizzle-orm";
+import { eq, and, gt, sql, or, gte, desc, inArray } from "drizzle-orm";
 import type { Static } from "elysia";
 import type { SyncSalesBodySchema } from "./pos.schema.js";
 import { calculateCashierShiftReconciliation, resolveShiftName } from "@apoteku/core";
@@ -432,25 +432,51 @@ export class PosService {
 
     for (const trx of payload.transactions) {
       try {
-        // 1. Idempotency check: cek apakah ID transaksi sudah ada di DB
+        // 1. Idempotency & Lifecycle check: cek apakah ID transaksi atau nomor invoice sudah ada di DB
         let existingTrx: any[] = [];
         try {
           existingTrx = await db
-            .select({ id: schema.salesTransactions.id })
+            .select({
+              id: schema.salesTransactions.id,
+              status: schema.salesTransactions.status
+            })
             .from(schema.salesTransactions)
-            .where(eq(schema.salesTransactions.id, trx.id))
+            .where(
+              or(
+                eq(schema.salesTransactions.id, trx.id),
+                trx.invoiceNo
+                  ? eq(schema.salesTransactions.invoiceNo, trx.invoiceNo)
+                  : sql`false`
+              )
+            )
             .limit(1);
         } catch (_) {}
 
+        const newStatus = (trx.status || "COMPLETED") as
+          | "COMPLETED"
+          | "VOID"
+          | "HOLD"
+          | "DRAFT"
+          | "PARKED"
+          | "CANCELLED";
+
         if (existingTrx.length > 0) {
-          duplicateCount++;
-          results.push({
-            clientTransactionId: trx.id,
-            serverTransactionId: trx.id,
-            invoiceNo: trx.invoiceNo,
-            status: "ALREADY_EXISTS"
-          });
-          continue;
+          const oldStatus = existingTrx[0].status;
+
+          // Jika status lama sudah COMPLETED dan status baru tetap COMPLETED, skip (idempotent duplicate)
+          if (
+            (oldStatus === "COMPLETED" && newStatus === "COMPLETED") ||
+            (oldStatus === "VOID" && newStatus === "VOID")
+          ) {
+            duplicateCount++;
+            results.push({
+              clientTransactionId: trx.id,
+              serverTransactionId: existingTrx[0].id,
+              invoiceNo: trx.invoiceNo,
+              status: "ALREADY_EXISTS"
+            });
+            continue;
+          }
         }
 
         // Sanitasi Foreign Key Pelanggan & Kasir
@@ -508,36 +534,89 @@ export class PosService {
           }
         }
 
-        // 2. Commit transaction record to PostgreSQL
+        // Jangan simpan draft kosong tanpa item obat
+        if ((newStatus === "DRAFT" || newStatus === "PARKED" || newStatus === "HOLD") && (!trx.items || trx.items.length === 0)) {
+          continue;
+        }
+
+        // 2. Commit transaction record to PostgreSQL (Insert atau Update Draft/Parked)
+        const isVoidOrCancelled = newStatus === "VOID" || newStatus === "CANCELLED";
+        const finalStatus = isVoidOrCancelled ? "VOID" : newStatus;
+        const voidReasonVal = isVoidOrCancelled ? (trx.notes || "Dibatalkan kasir saat draft") : null;
+        const voidedAtVal = isVoidOrCancelled ? new Date() : null;
+        const voidedByVal = isVoidOrCancelled ? validCashierUserId : null;
+
         try {
-          await db.insert(schema.salesTransactions).values({
-            id: trx.id,
-            tenantId,
-            branchId: payload.branchId,
-            cashierShiftId: validShiftId,
-            invoiceNo: trx.invoiceNo,
-            cashierUserId: validCashierUserId,
-            customerType: trx.customerType,
-            customerId: validCustomerId,
-            patientName: trx.patientName,
-            doctorName: trx.doctorName,
-            deliveryAddress: trx.deliveryAddress || null,
-            deliveryPhone: trx.deliveryPhone || null,
-            notes: trx.notes || null,
-            paymentMethod: trx.paymentMethod,
-            subtotal: String(trx.subtotal),
-            discountPercent: String(trx.discountPercent),
-            discountAmount: String(trx.discountAmount),
-            taxPercent: String(trx.taxPercent),
-            taxAmount: String(trx.taxAmount),
-            tuslahAmount: String(trx.tuslahAmount),
-            embalaseAmount: String(trx.embalaseAmount),
-            grandTotal: String(trx.grandTotal),
-            paidAmount: String(trx.paidAmount),
-            changeAmount: String(trx.changeAmount),
-            status: trx.status || "COMPLETED",
-            createdAt: new Date(trx.createdAt)
-          });
+          if (existingTrx.length > 0) {
+            // Update transaksi draft/parkir yang sudah ada sebelumnya
+            await db
+              .update(schema.salesTransactions)
+              .set({
+                customerType: trx.customerType,
+                customerId: validCustomerId,
+                patientName: trx.patientName,
+                doctorName: trx.doctorName,
+                deliveryAddress: trx.deliveryAddress || null,
+                deliveryPhone: trx.deliveryPhone || null,
+                notes: trx.notes || null,
+                paymentMethod: trx.paymentMethod,
+                subtotal: String(trx.subtotal),
+                discountPercent: String(trx.discountPercent),
+                discountAmount: String(trx.discountAmount),
+                taxPercent: String(trx.taxPercent),
+                taxAmount: String(trx.taxAmount),
+                tuslahAmount: String(trx.tuslahAmount),
+                embalaseAmount: String(trx.embalaseAmount),
+                grandTotal: String(trx.grandTotal),
+                paidAmount: String(trx.paidAmount),
+                changeAmount: String(trx.changeAmount),
+                status: finalStatus,
+                voidReason: voidReasonVal,
+                voidedAt: voidedAtVal,
+                voidedBy: voidedByVal,
+                syncedAt: new Date()
+              })
+              .where(eq(schema.salesTransactions.id, trx.id));
+
+            // Hapus baris item lama agar tersinkronisasi bersih dengan baris item terbaru
+            await db
+              .delete(schema.salesTransactionItems)
+              .where(eq(schema.salesTransactionItems.transactionId, trx.id));
+          } else {
+            // Insert baru
+            await db.insert(schema.salesTransactions).values({
+              id: trx.id,
+              tenantId,
+              branchId: payload.branchId,
+              cashierShiftId: validShiftId,
+              invoiceNo: trx.invoiceNo,
+              cashierUserId: validCashierUserId,
+              customerType: trx.customerType,
+              customerId: validCustomerId,
+              patientName: trx.patientName,
+              doctorName: trx.doctorName,
+              deliveryAddress: trx.deliveryAddress || null,
+              deliveryPhone: trx.deliveryPhone || null,
+              notes: trx.notes || null,
+              paymentMethod: trx.paymentMethod,
+              subtotal: String(trx.subtotal),
+              discountPercent: String(trx.discountPercent),
+              discountAmount: String(trx.discountAmount),
+              taxPercent: String(trx.taxPercent),
+              taxAmount: String(trx.taxAmount),
+              tuslahAmount: String(trx.tuslahAmount),
+              embalaseAmount: String(trx.embalaseAmount),
+              grandTotal: String(trx.grandTotal),
+              paidAmount: String(trx.paidAmount),
+              changeAmount: String(trx.changeAmount),
+              status: finalStatus,
+              voidReason: voidReasonVal,
+              voidedAt: voidedAtVal,
+              voidedBy: voidedByVal,
+              createdAt: new Date(trx.createdAt),
+              syncedAt: new Date()
+            });
+          }
 
           // Insert items
           let lineNo = 1;
@@ -625,8 +704,8 @@ export class PosService {
               voidReason: item.voidReason || null
             });
 
-            // 3. Stock Deductions & Deficit Oversell Handling (Hanya jika bukan item void dan bukan transaksi HOLD)
-            if (!isVoided && Number(item.qty || 0) > 0 && trx.status !== "HOLD" && validBatchId && itemLocationId) {
+            // 3. Stock Deductions & Deficit Oversell Handling (Hanya jika status COMPLETED dan bukan item void)
+            if (!isVoided && Number(item.qty || 0) > 0 && finalStatus === "COMPLETED" && validBatchId && itemLocationId) {
               const batchRecords = await db
                 .select()
                 .from(schema.branchBatchStocks)
@@ -773,6 +852,43 @@ export class PosService {
                 createdBy: cashierAuditUserId
               });
             }
+          }
+
+          // Sinkronisasi otomatis ke profil resep (schema.prescriptionProfiles) jika transaksi bertipe RESEP
+          if (trx.customerType === "RESEP") {
+            try {
+              const existingProfile = await db
+                .select({ id: schema.prescriptionProfiles.id })
+                .from(schema.prescriptionProfiles)
+                .where(eq(schema.prescriptionProfiles.transactionId, trx.id))
+                .limit(1);
+
+              if (existingProfile.length === 0) {
+                await db.insert(schema.prescriptionProfiles).values({
+                  tenantId,
+                  transactionId: trx.id,
+                  prescriptionType: "NON_RACIKAN",
+                  etiketType: "PUTIH",
+                  signa: trx.items?.find((i) => i.dosageRules)?.dosageRules || "3 x Sehari 1",
+                  instruction: "Sesudah Makan",
+                  status: finalStatus === "COMPLETED" ? "DISPENSED" : "DRAFT",
+                  adminComplete: true,
+                  doseVerified: true,
+                  noInteraction: true,
+                  notes: trx.notes || `Pelayanan Resep Kasir (Nota ${trx.invoiceNo})`,
+                  createdAt: new Date(trx.createdAt),
+                  updatedAt: new Date()
+                });
+              } else {
+                await db
+                  .update(schema.prescriptionProfiles)
+                  .set({
+                    status: finalStatus === "COMPLETED" ? "DISPENSED" : "DRAFT",
+                    updatedAt: new Date()
+                  })
+                  .where(eq(schema.prescriptionProfiles.transactionId, trx.id));
+              }
+            } catch (_) {}
           }
         } catch (dbErr) {
           console.error("[PosService] DB write error during transaction sync:", dbErr);
@@ -1337,6 +1453,95 @@ export class PosService {
     } catch (err: any) {
       console.error("[PosService] closeShift error:", err);
       return { success: false, error: err?.message };
+    }
+  }
+
+  /**
+   * Mengambil daftar transaksi kasir yang sedang diparkir / pending di cabang ini
+   */
+  async getParkedTransactions(tenantId: string, branchId: string) {
+    try {
+      const parked = await db
+        .select({
+          id: schema.salesTransactions.id,
+          invoiceNo: schema.salesTransactions.invoiceNo,
+          customerType: schema.salesTransactions.customerType,
+          customerId: schema.salesTransactions.customerId,
+          customerName: schema.customers.name,
+          patientName: schema.salesTransactions.patientName,
+          notes: schema.salesTransactions.notes,
+          subtotal: schema.salesTransactions.subtotal,
+          grandTotal: schema.salesTransactions.grandTotal,
+          status: schema.salesTransactions.status,
+          createdAt: schema.salesTransactions.createdAt
+        })
+        .from(schema.salesTransactions)
+        .leftJoin(schema.customers, eq(schema.salesTransactions.customerId, schema.customers.id))
+        .where(
+          and(
+            eq(schema.salesTransactions.branchId, branchId),
+            inArray(schema.salesTransactions.status, ["DRAFT", "PARKED", "HOLD"])
+          )
+        )
+        .orderBy(desc(schema.salesTransactions.createdAt));
+
+      if (parked.length === 0) return { success: true, data: [] };
+
+      const parkedIds = parked.map((p) => p.id);
+      const items = await db
+        .select({
+          id: schema.salesTransactionItems.id,
+          transactionId: schema.salesTransactionItems.transactionId,
+          productId: schema.salesTransactionItems.productId,
+          productName: schema.products.name,
+          unitName: schema.salesTransactionItems.unitName,
+          conversionFactor: schema.salesTransactionItems.conversionFactor,
+          qty: schema.salesTransactionItems.qty,
+          unitPrice: schema.salesTransactionItems.unitPrice,
+          discountAmount: schema.salesTransactionItems.discountAmount,
+          subtotal: schema.salesTransactionItems.subtotal,
+          isVoided: schema.salesTransactionItems.isVoided,
+          originalQty: schema.salesTransactionItems.originalQty,
+          voidReason: schema.salesTransactionItems.voidReason,
+          batchId: schema.salesTransactionItems.batchId,
+          batchNo: schema.productBatches.batchNo,
+          dosageRules: schema.salesTransactionItems.dosageRules
+        })
+        .from(schema.salesTransactionItems)
+        .leftJoin(schema.products, eq(schema.salesTransactionItems.productId, schema.products.id))
+        .leftJoin(schema.productBatches, eq(schema.salesTransactionItems.batchId, schema.productBatches.id))
+        .where(inArray(schema.salesTransactionItems.transactionId, parkedIds));
+
+      const itemsMap = new Map<string, any[]>();
+      for (const item of items) {
+        let finalProductName = item.productName || "Obat";
+        if (item.dosageRules && item.dosageRules.includes("[RACIKAN:")) {
+          const match = item.dosageRules.match(/\[RACIKAN:\s*([^\]]+)\]/);
+          if (match && match[1]) {
+            finalProductName = match[1].trim();
+          }
+        }
+        const mappedItem = {
+          ...item,
+          productName: finalProductName
+        };
+        const arr = itemsMap.get(item.transactionId) || [];
+        arr.push(mappedItem);
+        itemsMap.set(item.transactionId, arr);
+      }
+
+      return {
+        success: true,
+        data: parked
+          .map((p) => ({
+            ...p,
+            items: itemsMap.get(p.id) || []
+          }))
+          .filter((p) => p.items.length > 0)
+      };
+    } catch (err: any) {
+      console.error("[PosService] Failed to get parked transactions:", err);
+      return { success: false, data: [] };
     }
   }
 }

@@ -97,6 +97,6 @@ export const app = new Elysia()
   });
 
 export type App = typeof app;
-// Reload trigger: shift cashierName join users
+// Reload trigger: RBAC strict finance:cashflow:manage audit verification
 
 

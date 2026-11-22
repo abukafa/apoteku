@@ -59,7 +59,9 @@
 
   export function mapCheckoutToThermalReceipt(result: any, branch?: any): ThermalReceiptData {
     const p = result?.payload ?? {};
-    const items: ThermalReceiptItem[] = (p.items || []).map((item: any) => ({
+    const items: ThermalReceiptItem[] = (p.items || [])
+      .filter((item: any) => !item.isVoided && Number(item.quantity ?? item.qty ?? 0) > 0)
+      .map((item: any) => ({
       name: item.name || "Obat",
       unit: item.selectedUnit || item.unit || "",
       quantity: Number(item.quantity || 0),
@@ -105,7 +107,9 @@
   }
 
   export function mapSaleToThermalReceipt(trx: any, branchFallback?: any): ThermalReceiptData {
-    const items: ThermalReceiptItem[] = (trx?.items || []).map((item: any) => ({
+    const items: ThermalReceiptItem[] = (trx?.items || [])
+      .filter((item: any) => !item.isVoided && Number(item.qty ?? item.quantity ?? 0) > 0)
+      .map((item: any) => ({
       name: item.productName || item.name || "Obat",
       unit: item.unit || item.unitName || "",
       quantity: Number(item.qty ?? item.quantity ?? 0),
@@ -115,6 +119,22 @@
         ? [{ batchNumber: item.batchNo, expiryDate: item.expDate || "-" }]
         : []
     }));
+
+    const activeSubtotal = items.reduce((acc, it) => acc + it.subtotal, 0);
+    const hasVoided = (trx?.items || []).some((it: any) => it.isVoided);
+    let subtotal = Number(trx?.subtotal || 0);
+    let taxAmount = Number(trx?.taxAmount || 0);
+    let grandTotal = Number(trx?.grandTotal || 0);
+    let paidAmount = Number(trx?.paidAmount || 0);
+
+    if (hasVoided && items.length > 0 && Math.abs(activeSubtotal - subtotal) > 1) {
+      subtotal = activeSubtotal;
+      const taxRate = Number(trx?.taxPercent || 11);
+      taxAmount = taxRate > 0 ? Math.round(activeSubtotal * (taxRate / 100)) : 0;
+      const rawTotal = activeSubtotal - Number(trx?.discountAmount || 0) + taxAmount + Number(trx?.tuslahAmount || 0) + Number(trx?.embalaseAmount || 0);
+      grandTotal = Math.round(rawTotal / 100) * 100;
+      paidAmount = grandTotal;
+    }
 
     return {
       storeName: (tenantStore.current?.name || "APOTEK HAFIDZ FARMA").toUpperCase(),
@@ -131,14 +151,14 @@
       doctorName: trx?.doctorName || null,
       paymentMethod: trx?.paymentMethod || "CASH",
       items,
-      subtotal: Number(trx?.subtotal || 0),
+      subtotal,
       discountAmount: Number(trx?.discountAmount || 0),
-      taxAmount: Number(trx?.taxAmount || 0),
+      taxAmount,
       tuslahAmount: Number(trx?.tuslahAmount || 0),
       embalaseAmount: Number(trx?.embalaseAmount || 0),
       roundingAmount: Number(trx?.roundingAmount || 0),
-      grandTotal: Number(trx?.grandTotal || 0),
-      paidAmount: Number(trx?.paidAmount || 0),
+      grandTotal,
+      paidAmount,
       changeAmount: Number(trx?.changeAmount || 0),
       isReprint: true
     };

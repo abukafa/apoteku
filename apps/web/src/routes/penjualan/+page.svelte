@@ -90,7 +90,16 @@
         const raw = localStorage.getItem("apoteku_pos_held_carts");
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) localHeldCarts = parsed;
+          if (Array.isArray(parsed)) {
+            // Bersihkan draft kosong tanpa item obat
+            const valid = parsed.filter(
+              (h: any) =>
+                (Array.isArray(h.cart) && h.cart.length > 0) ||
+                (Array.isArray(h.items) && h.items.length > 0)
+            );
+            localHeldCarts = valid;
+            localStorage.setItem("apoteku_pos_held_carts", JSON.stringify(valid));
+          }
         }
       } catch (_) {}
     }
@@ -1171,7 +1180,7 @@
                   <Eye class="w-4 h-4" />
                 </button>
                 <a
-                  href="/pos"
+                  href="/pos?recallId={encodeURIComponent(h.id)}"
                   class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors shadow-2xs"
                   title="Buka Kasir POS untuk Recall Antrean (F7)"
                 >
@@ -1832,7 +1841,7 @@
           Tutup
         </button>
         <a
-          href="/pos"
+          href="/pos?recallId={encodeURIComponent(selectedHeldCart.id)}"
           class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm"
         >
           <span>Panggil di Kasir POS (F7)</span>
@@ -1842,3 +1851,5 @@
     </div>
   </div>
 {/if}
+
+<ThermalReceiptSheet receipt={activeReprintReceipt} />

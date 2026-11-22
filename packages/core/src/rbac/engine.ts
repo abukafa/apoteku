@@ -105,7 +105,7 @@ export function canAccessRoute(
           allowed: false,
           redirectTo: ROLE_DEFAULT_ROUTES[role] || "/",
           requiredPermission: rule.requiredPermission,
-          reason: `Peran '${role}' tidak memiliki izin '${rule.requiredPermission}' untuk rute '${rule.pathPrefix}'`
+          reason: `Dibutuhkan akses "${rule.requiredPermission}" untuk bisa melakukan aksi ini`
         };
       }
       return { allowed: true, requiredPermission: rule.requiredPermission };
@@ -163,15 +163,25 @@ export function canAccessApi(
     });
 
     const rule = candidateRules[0];
-    const allowed = hasPermission(role, rule.requiredPermission, customPermissions);
+    const allowed = Array.isArray(rule.requiredPermission)
+      ? hasAnyPermission(role, rule.requiredPermission as unknown as PermissionKey[], customPermissions)
+      : hasPermission(role, rule.requiredPermission as PermissionKey, customPermissions);
+
+    const primaryPerm = Array.isArray(rule.requiredPermission)
+      ? (rule.requiredPermission[0] as PermissionKey)
+      : (rule.requiredPermission as PermissionKey);
+
     if (!allowed) {
+      const permLabel = Array.isArray(rule.requiredPermission)
+        ? rule.requiredPermission.join('" atau "')
+        : rule.requiredPermission;
       return {
         allowed: false,
-        requiredPermission: rule.requiredPermission,
-        reason: `Peran '${role}' tidak memiliki hak akses '${rule.requiredPermission}' untuk endpoint [${normMethod}] ${pathname}`
+        requiredPermission: primaryPerm,
+        reason: `Dibutuhkan akses "${permLabel}" untuk bisa melakukan aksi ini`
       };
     }
-    return { allowed: true, requiredPermission: rule.requiredPermission };
+    return { allowed: true, requiredPermission: primaryPerm };
   }
 
   // Jika tidak ada aturan spesifik yang memblokir, izinkan secara default

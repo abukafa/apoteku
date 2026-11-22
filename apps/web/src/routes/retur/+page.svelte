@@ -31,6 +31,7 @@
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import { formatRupiah } from "@apoteku/core";
+  import CustomerReturnExchangeModal from "$lib/components/retur/CustomerReturnExchangeModal.svelte";
 
   interface CustomerReturnRecord {
     id: string;
@@ -95,6 +96,12 @@
 
   let selectedBranchId = $state(authStore.isAllBranches ? "ALL" : (authStore.user?.branchId || "1"));
   let activeTab = $state<"penjualan" | "pembelian">("penjualan");
+
+  $effect(() => {
+    if (!canCustomerReturn && canSupplierReturn && activeTab === "penjualan") {
+      activeTab = "pembelian";
+    }
+  });
   let salesReturnStatusFilter = $state<"ALL" | "PENDING" | "APPROVED">("ALL");
   let purchaseReturnStatusFilter = $state<
     "ALL" | "QUARANTINED" | "SENT_TO_SUPPLIER" | "RESOLVED"
@@ -104,6 +111,7 @@
 
   // Modals State
   let isAddReturModalOpen = $state(false);
+  let isCustomerExchangeModalOpen = $state(false);
   let isDetailModalOpen = $state(false);
   let selectedDetailType = $state<"PENJUALAN" | "PEMBELIAN">("PENJUALAN");
   let selectedCustomerReturn = $state<CustomerReturnRecord | null>(null);
@@ -153,10 +161,13 @@
   );
 
   // Daftar obat yang valid dan boleh diretur:
-  // Jika memilih No. Struk Kasir, HANYA menampilkan obat yang dibeli pada struk tersebut!
+  // Jika memilih No. Struk Kasir, HANYA menampilkan obat yang dibeli pada struk tersebut (bukan item yang dinolkan/void)!
   let eligibleProducts = $derived.by(() => {
     if (newReturForm.returCategory === "PENJUALAN" && selectedSaleInvoice?.items?.length) {
-      return selectedSaleInvoice.items.map((item: any) => {
+      const activeSaleItems = selectedSaleInvoice.items.filter(
+        (item: any) => !item.isVoided && Number(item.qty ?? item.quantity ?? 0) > 0 && Number(item.subtotal ?? 0) > 0
+      );
+      return activeSaleItems.map((item: any) => {
         const master =
           masterProducts.find((p: any) => p.id === item.productId || p.name === item.productName) ||
           products.find((p: any) => p.id === item.productId || p.name === item.productName);
@@ -193,14 +204,15 @@
           (u: any) => (u.unitName || u.unit)?.toUpperCase() === (item.unit || "").toUpperCase()
         );
         const factorPurchased = Number(purchasedUnitInfo?.conversionFactor) || 1;
-        const purchasedQtyBase = Number(item.qty || 1) * factorPurchased;
+        const itemPurchasedQty = Number(item.qty ?? item.quantity ?? 1);
+        const purchasedQtyBase = itemPurchasedQty * factorPurchased;
 
         return {
           id: item.productId,
           name: item.productName,
           sku: master?.sku || item.productId?.slice(0, 8),
-          stock: Number(item.qty || 1),
-          purchasedQty: Number(item.qty || 1),
+          stock: itemPurchasedQty,
+          purchasedQty: itemPurchasedQty,
           purchasedUnit: item.unit,
           purchasedQtyBase,
           baseUnit: master?.baseUnit || item.unit || "PCS",
@@ -352,8 +364,12 @@
     try {
       const targetBranch = branchId ?? selectedBranchId ?? (authStore.isAllBranches ? "ALL" : authStore.user?.branchId);
       const [custRetRes, suppRetRes] = await Promise.all([
-        api.returns.getCustomerReturns({ branchId: targetBranch }),
-        api.returns.getSupplierReturns({ branchId: targetBranch })
+        canCustomerReturn || authStore.can("returns:read")
+          ? api.returns.getCustomerReturns({ branchId: targetBranch }).catch(() => ({ success: false, data: [] }))
+          : Promise.resolve({ success: true, data: [] }),
+        canSupplierReturn || authStore.can("returns:read")
+          ? api.returns.getSupplierReturns({ branchId: targetBranch }).catch(() => ({ success: false, data: [] }))
+          : Promise.resolve({ success: true, data: [] })
       ]);
       if (custRetRes?.success && Array.isArray(custRetRes.data)) {
         customerReturns = custRetRes.data;
@@ -377,17 +393,17 @@
     if (newBranchId !== "ALL") {
       newReturForm.branchId = newBranchId;
       await Promise.all([
-        loadReturnsData(newBranchId),
-        loadProductsForBranch(newBranchId),
-        checkBranchShift(newBranchId)
+        loadReturnsData(newBranchId).catch((e) => console.warn(e)),
+        loadProductsForBranch(newBranchId).catch((e) => console.warn(e)),
+        checkBranchShift(newBranchId).catch((e) => console.warn(e))
       ]);
     } else {
       const fallbackBranch = branches[0]?.id || "";
       newReturForm.branchId = fallbackBranch;
       await Promise.all([
-        loadReturnsData("ALL"),
-        fallbackBranch ? loadProductsForBranch(fallbackBranch) : Promise.resolve(),
-        checkBranchShift("")
+        loadReturnsData("ALL").catch((e) => console.warn(e)),
+        fallbackBranch ? loadProductsForBranch(fallbackBranch).catch((e) => console.warn(e)) : Promise.resolve(),
+        checkBranchShift("").catch((e) => console.warn(e))
       ]);
     }
   }
@@ -395,11 +411,15 @@
   onMount(async () => {
     try {
       const [branchList, suppRes, custList, purchaseRes, salesRes] = await Promise.all([
-        api.erp.getBranches(),
-        api.erp.getSuppliers(),
-        api.erp.getCustomers(),
-        api.erp.getPurchases(100),
-        api.erp.getSales(100)
+        api.erp.getBranches().catch(() => ({ success: false, data: [] })),
+        canSupplierReturn
+          ? api.erp.getSuppliers().catch(() => ({ success: false, data: [] }))
+          : Promise.resolve({ success: true, data: [] }),
+        api.erp.getCustomers().catch(() => ({ success: false, data: [] })),
+        canSupplierReturn
+          ? api.erp.getPurchases(100).catch(() => ({ success: false, data: [] }))
+          : Promise.resolve({ success: true, data: [] }),
+        api.erp.getSales(100).catch(() => ({ success: false, data: [] }))
       ]);
 
       const bList = branchList?.data || (Array.isArray(branchList) ? branchList : []);
@@ -443,13 +463,13 @@
 
       const activeBranch = selectedBranchId !== "ALL" ? selectedBranchId : (branches[0]?.id || "");
       await Promise.all([
-        loadReturnsData(selectedBranchId),
-        activeBranch ? loadProductsForBranch(activeBranch) : Promise.resolve(),
-        activeBranch && selectedBranchId !== "ALL" ? checkBranchShift(activeBranch) : Promise.resolve()
+        loadReturnsData(selectedBranchId).catch((e) => console.warn("loadReturnsData error:", e)),
+        activeBranch ? loadProductsForBranch(activeBranch).catch((e) => console.warn("loadProductsForBranch error:", e)) : Promise.resolve(),
+        activeBranch && selectedBranchId !== "ALL" ? checkBranchShift(activeBranch).catch((e) => console.warn("checkBranchShift error:", e)) : Promise.resolve()
       ]);
     } catch (e) {
       console.warn("Retur onMount API error:", e);
-      await loadReturnsData(selectedBranchId);
+      await loadReturnsData(selectedBranchId).catch(() => {});
     }
   });
 
@@ -750,8 +770,16 @@
     if (sale) {
       newReturForm.customerName =
         sale.customerName || sale.patientName || "Pelanggan Umum";
-      if (Array.isArray(sale.items) && sale.items.length > 0) {
-        handleProductSelect(sale.items[0].productName);
+      const validItems = (sale.items || []).filter(
+        (it: any) => !it.isVoided && Number(it.qty ?? it.quantity ?? 0) > 0 && Number(it.subtotal ?? 0) > 0
+      );
+      if (validItems.length > 0) {
+        handleProductSelect(validItems[0].productName);
+      } else {
+        newReturForm.productId = "";
+        newReturForm.productName = "";
+        newReturForm.unitPrice = 0;
+        newReturForm.qty = 1;
       }
     } else {
       // Manual mode / struk tidak dipilih
@@ -812,16 +840,20 @@
         : (branches[0]?.id || "81d3bcff-9577-47b6-9a35-7d510c0d4225");
     newReturForm.branchId = effectiveBranch;
 
-    // Load produk & status shift
-    await Promise.all([
-      loadProductsForBranch(effectiveBranch),
-      checkBranchShift(effectiveBranch),
-      api.erp.getProducts().then((res) => {
-        if (res?.success && Array.isArray(res.data)) masterProducts = res.data;
-      })
-    ]);
+    // Load produk & status shift dengan try/catch agar modal selalu terbuka
+    try {
+      await Promise.all([
+        loadProductsForBranch(effectiveBranch).catch((e) => console.warn("loadProductsForBranch:", e)),
+        checkBranchShift(effectiveBranch).catch((e) => console.warn("checkBranchShift:", e)),
+        api.erp.getProducts().then((res) => {
+          if (res?.success && Array.isArray(res.data)) masterProducts = res.data;
+        }).catch((e) => console.warn("api.erp.getProducts:", e))
+      ]);
+    } catch (e) {
+      console.warn("Gagal memuat data pendukung modal retur:", e);
+    }
 
-    if (category === "PENJUALAN") {
+    if (resolvedCategory === "PENJUALAN") {
       const branchSales = salesInvoices.filter(
         (s) => !s.branchId || s.branchId === effectiveBranch
       );
@@ -1041,14 +1073,20 @@
             </div>
           {/if}
 
-          {#if canProcessAnyReturn}
+          {#if (activeTab === "penjualan" && canCustomerReturn) || (activeTab === "pembelian" && canSupplierReturn)}
             <button
               type="button"
-              onclick={() => openAddReturModal(activeTab === "pembelian" ? "PEMBELIAN" : "PENJUALAN")}
+              onclick={() => {
+                if (activeTab === "penjualan") {
+                  isCustomerExchangeModalOpen = true;
+                } else {
+                  openAddReturModal("PEMBELIAN");
+                }
+              }}
               class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm"
             >
               <Plus class="w-4 h-4" />
-              <span>Input Retur Baru</span>
+              <span>{activeTab === "pembelian" ? "Input Retur ke PBF" : "Input Retur & Tukar Barang"}</span>
             </button>
           {/if}
         </div>
@@ -2094,3 +2132,11 @@
     </div>
   </div>
 {/if}
+
+<!-- MODAL FAKTORISASI: RETUR PENJUALAN & TUKAR BARANG MULTI-ITEM -->
+<CustomerReturnExchangeModal
+  bind:isOpen={isCustomerExchangeModalOpen}
+  branchId={selectedBranchId !== "ALL" ? selectedBranchId : undefined}
+  onsuccess={() => loadReturnsData(selectedBranchId)}
+  onclose={() => (isCustomerExchangeModalOpen = false)}
+/>

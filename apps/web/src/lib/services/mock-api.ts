@@ -124,10 +124,12 @@ export interface CartItemBatchAllocation {
 }
 
 export interface CartItem {
+  id?: string;
   productId: string;
   sku: string;
   name: string;
   selectedUnit: string;
+  baseUnit?: string;
   multiplier: number;
   priceTier: PriceTier;
   unitPrice: number;
@@ -137,6 +139,7 @@ export interface CartItem {
   subtotal: number;
   batches: CartItemBatchAllocation[];
   isPrescription?: boolean;
+  isConsignment?: boolean;
   dosageInstruction?: string;
   dosageRules?: string;
   selectedBatchNo?: string;
@@ -197,12 +200,14 @@ const DEFAULT_CATEGORIES: Category[] = [
   { id: "cat-5", name: "Herbal & Suplemen", code: "HERBAL", description: "Jamu, herbal terstandar & fitofarmaka" }
 ];
 
+const DEFAULT_DOCTORS: Doctor[] = [];
+
 class MockApiService {
   private products: Product[] = [];
   private branches: Branch[] = [];
   private categories: Category[] = DEFAULT_CATEGORIES;
   private customers: Customer[] = [];
-  private doctors: Doctor[] = [];
+  private doctors: Doctor[] = DEFAULT_DOCTORS;
   private suppliers: Supplier[] = [];
   private shifts: CashierShift[] = [];
   private users: ActiveUser[] = [];
@@ -431,7 +436,7 @@ class MockApiService {
   async getDoctors(searchQuery?: string): Promise<Doctor[]> {
     try {
       const res = await api.prescription.listDoctors();
-      if (res?.success && Array.isArray(res.data)) {
+      if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
         this.doctors = res.data;
       }
     } catch (_) {}
@@ -441,6 +446,7 @@ class MockApiService {
       (d) =>
         d.name.toLowerCase().includes(q) ||
         d.sip.toLowerCase().includes(q) ||
+        (d.specialization && d.specialization.toLowerCase().includes(q)) ||
         (d.hospital ? d.hospital.toLowerCase().includes(q) : false)
     );
   }
@@ -620,11 +626,11 @@ class MockApiService {
   async checkoutSale(payload: CheckoutPayload): Promise<CheckoutResult> {
     await delay(100);
 
-    // Generate Invoice Number format: INV/YYYYMMDD/{BRANCH}/{SEQ}
+    // Gunakan nomor faktur dari payload jika ada, atau buat format standar: INV/YYYYMMDD/{SEQ}
     const today = new Date();
     const ymd = today.toISOString().slice(0, 10).replace(/-/g, '');
     const randomSeq = Math.floor(1000 + Math.random() * 9000);
-    const invoiceNumber = `INV/${ymd}/${payload.branchId}/${randomSeq}`;
+    const invoiceNumber = (payload as any).invoiceNo || (payload as any).invoiceNumber || `INV/${ymd}/${randomSeq}`;
 
     // Kurangi stok di memory mock data (hanya untuk item aktif, lewati item yang dinolkan)
     for (const item of payload.items) {
@@ -640,29 +646,18 @@ class MockApiService {
       }
     }
 
-    // Queue to networkStore for automatic synchronization to PostgreSQL database!
-    if (browser) {
-      try {
-        const { networkStore } = await import("../stores/networkStore.svelte.js");
-        await networkStore.queueSale({
-          id: crypto.randomUUID(),
-          invoiceNo: invoiceNumber,
-          payload: {
-            ...payload,
-            branchId: payload.branchId
-          }
-        });
-      } catch (e) {
-        console.warn("Failed to queue sale to networkStore:", e);
-      }
-    }
+    // Catatan: networkStore.queueSale dikelola secara terpusat oleh pemanggil (pos/+page.svelte)
+    // agar sinkronisasi ke PostgreSQL tidak terjadi dua kali (mencegah transaksi double/duplikat).
 
     return {
       success: true,
       invoiceNumber,
       transactionTime: new Date().toISOString(),
       message: 'Transaksi kasir berhasil dicatat!',
-      payload
+      payload: {
+        ...payload,
+        invoiceNo: invoiceNumber
+      } as any
     };
   }
 

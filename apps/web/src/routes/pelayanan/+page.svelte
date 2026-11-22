@@ -514,13 +514,20 @@
       if (branchRes?.success && Array.isArray(branchRes.data)) {
         branches = branchRes.data;
         if (!isPrivilegedBranchSwitcher) {
-          const matchedUserBranch = branches.find((b) => b.id === authStore.user?.branchId);
+          const matchedUserBranch = branches.find(
+            (b) => b.id === authStore.user?.branchId || b.code === authStore.user?.branchId
+          );
           selectedBranchId = matchedUserBranch?.id || branches[0]?.id || "ALL";
+        } else if (selectedBranchId !== "ALL" && !branches.some((b) => b.id === selectedBranchId)) {
+          const matched = branches.find(
+            (b) => b.code === selectedBranchId || b.code === `HF${selectedBranchId}`
+          );
+          selectedBranchId = matched?.id || "ALL";
         }
         newResepForm.branchId =
           selectedBranchId !== "ALL"
             ? selectedBranchId
-            : authStore.user?.branchId || branches[0]?.id || "";
+            : branches.find((b) => b.id === authStore.user?.branchId)?.id || branches[0]?.id || "";
       }
 
       if (custRes?.success && Array.isArray(custRes.data)) {
@@ -592,9 +599,13 @@
 
   // Reactive Derived Data
   let branchFilteredPrescriptions = $derived(
-    prescriptions.filter(
-      (r) => selectedBranchId === "ALL" || r.branchId === selectedBranchId
-    )
+    prescriptions.filter((r) => {
+      if (selectedBranchId === "ALL") return true;
+      if (r.branchId === selectedBranchId) return true;
+      const matched = branches.find((b) => b.id === selectedBranchId);
+      if (matched && (r.branchId === matched.id || r.branchName === matched.name)) return true;
+      return false;
+    })
   );
 
   let racikanCount = $derived(
@@ -1432,7 +1443,7 @@
                       class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors shadow-xs"
                       title="Serahkan Obat & Catat Edukasi PIO"
                     >
-                      Serahkan & PIO
+                      Serahkan
                     </button>
                   {/if}
 

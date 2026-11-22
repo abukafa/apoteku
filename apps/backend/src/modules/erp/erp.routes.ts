@@ -1,6 +1,6 @@
 import { Elysia, t } from "elysia";
 import { db, schema } from "@apoteku/db";
-import { desc, count, sql, eq, and } from "drizzle-orm";
+import { desc, count, sql, eq, and, ne } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { generateOrderNumber, inferPurchaseOrderType, calculateDebtSettlement } from "@apoteku/core";
 import { consignmentService } from "./consignment.service.js";
@@ -1354,6 +1354,13 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         conditions.push(eq(schema.salesTransactions.branchId, targetBranch));
       }
 
+      const statusParam = (query as any)?.status;
+      if (statusParam) {
+        conditions.push(eq(schema.salesTransactions.status, statusParam));
+      } else if ((query as any)?.include_drafts !== "1" && (query as any)?.include_drafts !== "true") {
+        conditions.push(ne(schema.salesTransactions.status, "DRAFT"));
+      }
+
       const voidUsers = alias(schema.users, "void_users");
       const salesData = await db
         .select({
@@ -1374,7 +1381,9 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           shiftNumber: schema.cashierShifts.shiftNumber,
           paymentMethod: schema.salesTransactions.paymentMethod,
           subtotal: schema.salesTransactions.subtotal,
+          discountPercent: schema.salesTransactions.discountPercent,
           discountAmount: schema.salesTransactions.discountAmount,
+          taxPercent: schema.salesTransactions.taxPercent,
           taxAmount: schema.salesTransactions.taxAmount,
           tuslahAmount: schema.salesTransactions.tuslahAmount,
           embalaseAmount: schema.salesTransactions.embalaseAmount,
@@ -1471,10 +1480,34 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         success: true,
         data: salesData.map((s) => {
           const items = itemsBySaleId.get(s.id) || [];
-          const paid = Number(s.paidAmount);
-          const total = Number(s.grandTotal);
+          const activeItems = items.filter((it) => !it.isVoided && Number(it.qty) > 0);
+          const hasVoided = items.some((it) => it.isVoided);
+
+          let subtotal = Number(s.subtotal);
+          let taxAmount = Number(s.taxAmount);
+          let total = Number(s.grandTotal);
+          let paid = Number(s.paidAmount);
+
+          // Jika ada item yang di-void / dinolkan via retur atau kasir, pastikan total bersih selalu sinkron
+          if (hasVoided && items.length > 0) {
+            const activeSubtotal = activeItems.reduce((acc, it) => acc + Number(it.subtotal || 0), 0);
+            if (activeSubtotal <= 0) {
+              subtotal = 0;
+              taxAmount = 0;
+              total = 0;
+              paid = 0;
+            } else if (Math.abs(activeSubtotal - subtotal) > 1) {
+              subtotal = activeSubtotal;
+              const taxRate = Number(s.taxPercent || 0);
+              taxAmount = taxRate > 0 ? Math.round(activeSubtotal * (taxRate / 100)) : 0;
+              const rawTotal = activeSubtotal - Number(s.discountAmount || 0) + taxAmount + Number(s.tuslahAmount || 0) + Number(s.embalaseAmount || 0);
+              total = Math.round(rawTotal / 100) * 100;
+              paid = total;
+            }
+          }
+
           let paymentStatus = "PAID";
-          if (s.status === "VOID") {
+          if (s.status === "VOID" || (hasVoided && activeItems.length === 0 && items.length > 0)) {
             paymentStatus = "VOID";
           } else if (paid < total) {
             paymentStatus = paid > 0 ? "PARTIAL" : "UNPAID";
@@ -1487,7 +1520,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             branchPhone: s.branchPhone || "",
             invoiceNo: s.invoiceNo,
             invoiceNumber: s.invoiceNo,
-            status: s.status || "COMPLETED",
+            status: (hasVoided && activeItems.length === 0 && items.length > 0) ? "VOID" : (s.status || "COMPLETED"),
             voidReason: s.voidReason || null,
             voidedAt: s.voidedAt ? s.voidedAt.toISOString() : null,
             voidedBy: s.voidedBy || null,
@@ -1512,9 +1545,9 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             transactionType: s.customerType || "UMUM",
             paymentMethod: s.paymentMethod,
             paymentStatus,
-            subtotal: Number(s.subtotal),
+            subtotal,
             discountAmount: Number(s.discountAmount),
-            taxAmount: Number(s.taxAmount),
+            taxAmount,
             tuslahAmount: Number(s.tuslahAmount || 0),
             embalaseAmount: Number(s.embalaseAmount || 0),
             grandTotal: total,

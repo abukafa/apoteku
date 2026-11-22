@@ -35,12 +35,16 @@
     ImageIcon,
     AlertCircle,
     Search,
-    CreditCard
+    CreditCard,
+    Truck,
+    Pill,
+    Activity
   } from "lucide-svelte";
   import {
     PERMISSION_DEFINITIONS,
     ROLE_PERMISSIONS,
     resolveEffectivePermissions,
+    formatRupiah,
     type PermissionKey,
     type UserRole as CoreUserRole
   } from "@apoteku/core";
@@ -64,7 +68,7 @@
   import type { SortDirection, SortState } from "$lib/components/ui/DataTable.types";
   import { compareTableValues } from "$lib/components/ui/DataTable.types";
 
-  let activeTab = $state<"profil" | "cabang" | "pengguna" | "printer" | "diagnostik">("profil");
+  let activeTab = $state<"profil" | "cabang" | "pengguna" | "printer" | "layanan_kurir" | "diagnostik">("profil");
   let branches = $state<any[]>([]);
   let users = $state<any[]>([]);
   let selectedBranch = $state<any>(null);
@@ -126,6 +130,8 @@
     receiptHeader: "APOTEK HAFIDZ FARMA\nJl. Letjen Ibrahim Adjie No. 125 Indihiang, Kota Tasikmalaya\nTelp / WA: 081221672110",
     receiptFooter: "Semoga Lekas Sembuh & Terima Kasih\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
     taxPercent: 11,
+    defaultTuslah: 1000,
+    defaultEmbalase: 500,
     isActive: true
   });
   let isSavingTenant = $state(false);
@@ -884,13 +890,14 @@
         authStore.user?.role !== "OWNER"
       ) {
         activeTab = "profil";
-      } else if (["profil", "cabang", "pengguna", "printer", "diagnostik"].includes(tabParam)) {
+      } else if (["profil", "cabang", "pengguna", "printer", "layanan_kurir", "diagnostik"].includes(tabParam)) {
         activeTab = tabParam;
       }
     }
 
     await loadMasterFoundationData();
     await refreshOfflineDiagnostics();
+    await Promise.all([loadServices(), loadCouriers()]);
   });
 
   async function handleSaveTenant() {
@@ -1245,6 +1252,202 @@
       console.warn("Gagal membaca diagnostik storage lokal:", err);
     }
   }
+
+  // Master Layanan Jasa & Kurir
+  let servicesList = $state<any[]>([]);
+  let couriersList = $state<any[]>([]);
+  let isLoadingServices = $state(false);
+  let isLoadingCouriers = $state(false);
+  let serviceSearch = $state("");
+  let courierSearch = $state("");
+
+  let filteredServices = $derived(
+    servicesList.filter((s) => {
+      const q = serviceSearch.toLowerCase().trim();
+      if (!q) return true;
+      return (
+        s.name?.toLowerCase().includes(q) ||
+        s.code?.toLowerCase().includes(q) ||
+        s.category?.toLowerCase().includes(q) ||
+        s.description?.toLowerCase().includes(q)
+      );
+    })
+  );
+
+  let filteredCouriers = $derived(
+    couriersList.filter((c) => {
+      const q = courierSearch.toLowerCase().trim();
+      if (!q) return true;
+      return (
+        c.name?.toLowerCase().includes(q) ||
+        c.code?.toLowerCase().includes(q)
+      );
+    })
+  );
+
+  // Modal Service
+  let showServiceModal = $state(false);
+  let editingService = $state<any>(null);
+  let serviceForm = $state({
+    id: "",
+    code: "",
+    name: "",
+    category: "TINDAKAN",
+    tariff: 0,
+    description: "",
+    isActive: true
+  });
+
+  // Modal Courier
+  let showCourierModal = $state(false);
+  let editingCourier = $state<any>(null);
+  let courierForm = $state({
+    id: "",
+    code: "",
+    name: "",
+    defaultFee: 0,
+    isActive: true
+  });
+
+  async function loadServices() {
+    try {
+      isLoadingServices = true;
+      const res = await api.erp.getServices();
+      if (res?.success) servicesList = res.data || [];
+    } catch (e: any) {
+      console.warn("Error loading services:", e);
+    } finally {
+      isLoadingServices = false;
+    }
+  }
+
+  async function loadCouriers() {
+    try {
+      isLoadingCouriers = true;
+      const res = await api.erp.getCouriers();
+      if (res?.success) couriersList = res.data || [];
+    } catch (e: any) {
+      console.warn("Error loading couriers:", e);
+    } finally {
+      isLoadingCouriers = false;
+    }
+  }
+
+  function openNewServiceModal() {
+    editingService = null;
+    serviceForm = {
+      id: "",
+      code: "",
+      name: "",
+      category: "TINDAKAN",
+      tariff: 0,
+      description: "",
+      isActive: true
+    };
+    showServiceModal = true;
+  }
+
+  function openEditServiceModal(s: any) {
+    editingService = s;
+    serviceForm = {
+      id: s.id,
+      code: s.code,
+      name: s.name,
+      category: s.category || "TINDAKAN",
+      tariff: s.tariff || 0,
+      description: s.description || "",
+      isActive: s.isActive !== false
+    };
+    showServiceModal = true;
+  }
+
+  async function handleSaveService() {
+    if (!serviceForm.code.trim() || !serviceForm.name.trim()) {
+      alertStore.warning("Validasi", "Kode dan Nama Layanan wajib diisi.");
+      return;
+    }
+    try {
+      const res = await api.erp.saveService(serviceForm);
+      if (res?.success) {
+        alertStore.toast(res.message || "Layanan berhasil disimpan", "success");
+        showServiceModal = false;
+        await loadServices();
+      } else {
+        alertStore.danger("Gagal", res?.error || "Gagal menyimpan layanan");
+      }
+    } catch (e: any) {
+      alertStore.danger("Gagal", e.message);
+    }
+  }
+
+  async function handleDeleteService(s: any) {
+    if (!confirm(`Hapus layanan "${s.name}"?`)) return;
+    try {
+      const res = await api.erp.deleteService(s.id);
+      if (res?.success) {
+        alertStore.toast("Layanan berhasil dihapus", "success");
+        await loadServices();
+      }
+    } catch (e: any) {
+      alertStore.danger("Gagal", e.message);
+    }
+  }
+
+  function openNewCourierModal() {
+    editingCourier = null;
+    courierForm = {
+      id: "",
+      code: "",
+      name: "",
+      defaultFee: 0,
+      isActive: true
+    };
+    showCourierModal = true;
+  }
+
+  function openEditCourierModal(c: any) {
+    editingCourier = c;
+    courierForm = {
+      id: c.id,
+      code: c.code,
+      name: c.name,
+      defaultFee: c.defaultFee || 0,
+      isActive: c.isActive !== false
+    };
+    showCourierModal = true;
+  }
+
+  async function handleSaveCourier() {
+    if (!courierForm.code.trim() || !courierForm.name.trim()) {
+      alertStore.warning("Validasi", "Kode dan Nama Kurir wajib diisi.");
+      return;
+    }
+    try {
+      const res = await api.erp.saveCourier(courierForm);
+      if (res?.success) {
+        alertStore.toast(res.message || "Kurir berhasil disimpan", "success");
+        showCourierModal = false;
+        await loadCouriers();
+      } else {
+        alertStore.danger("Gagal", res?.error || "Gagal menyimpan kurir");
+      }
+    } catch (e: any) {
+      alertStore.danger("Gagal", e.message);
+    }
+  }
+
+  async function handleDeleteCourier(c: any) {
+    if (!confirm(`Hapus kurir/ekspedisi "${c.name}"?`)) return;
+    try {
+      const res = await api.erp.deleteCourier(c.id);
+      if (res?.success) {
+        alertStore.toast("Kurir berhasil dihapus", "success");
+        await loadCouriers();
+      }
+    } catch (e: any) {
+      alertStore.danger("Gagal", e.message);
+    }
+  }
 </script>
 
 <svelte:head>
@@ -1337,6 +1540,22 @@
           <span>Printer Thermal & Laci Kasir</span>
         </div>
         {#if activeTab === "printer"}
+          <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
+        {/if}
+      </button>
+    {/if}
+
+    {#if canEditTenant || isSuperOrOwner}
+      <button
+        type="button"
+        onclick={() => (activeTab = "layanan_kurir")}
+        class="pb-3 px-2.5 sm:px-3 transition-colors relative shrink-0 whitespace-nowrap {activeTab === 'layanan_kurir' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
+      >
+        <div class="flex items-center gap-2">
+          <Truck class="w-4 h-4 text-orange-600 shrink-0" />
+          <span>Layanan Jasa & Kurir</span>
+        </div>
+        {#if activeTab === "layanan_kurir"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
         {/if}
       </button>
@@ -2071,6 +2290,49 @@
                 <Percent class="w-3.5 h-3.5 text-slate-400 absolute right-3 top-2.5" />
               </div>
             </div>
+
+            <!-- TARIF TUSLAH & EMBALASE RESEP DEFAULT -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div class="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200 flex flex-col justify-between gap-2">
+                <div>
+                  <label for="tn-tuslah" class="font-bold text-slate-800 text-xs block">Tarif Bawaan Tuslah Resep (Rp)</label>
+                  <p class="text-[11px] text-slate-500">
+                    Jasa peracikan/dispensing otomatis per nomor R/ resep dokter di POS.
+                  </p>
+                </div>
+                <div class="relative w-full">
+                  <span class="absolute left-3 top-2 text-xs font-mono text-slate-400">Rp</span>
+                  <input
+                    id="tn-tuslah"
+                    type="number"
+                    step="500"
+                    min="0"
+                    bind:value={tenantForm.defaultTuslah}
+                    class="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-3 py-1.5 font-mono font-bold text-slate-900 text-sm focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
+                  />
+                </div>
+              </div>
+
+              <div class="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200 flex flex-col justify-between gap-2">
+                <div>
+                  <label for="tn-embalase" class="font-bold text-slate-800 text-xs block">Tarif Bawaan Embalase Resep (Rp)</label>
+                  <p class="text-[11px] text-slate-500">
+                    Biaya wadah, klip plastik, botol, atau pot salep per nomor R/ di POS.
+                  </p>
+                </div>
+                <div class="relative w-full">
+                  <span class="absolute left-3 top-2 text-xs font-mono text-slate-400">Rp</span>
+                  <input
+                    id="tn-embalase"
+                    type="number"
+                    step="500"
+                    min="0"
+                    bind:value={tenantForm.defaultEmbalase}
+                    class="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-3 py-1.5 font-mono font-bold text-slate-900 text-sm focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- 5. CETAK DOKUMEN & TTD DIGITAL -->
@@ -2758,10 +3020,275 @@
         </div>
       </div>
     </div>
-  {/if}
+
+  <!-- TAB: LAYANAN JASA & KURIR -->
+  {:else if activeTab === "layanan_kurir" && (canEditTenant || isSuperOrOwner)}
+    <div class="space-y-8">
+      <!-- 0. STANDAR BIAYA RESEP DOKTER (TUSLAH & EMBALASE) -->
+      <div class="bg-gradient-to-r from-blue-50/80 via-white to-emerald-50/80 border border-blue-200/80 rounded-2xl p-4 sm:p-5 shadow-xs">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-blue-100/80 pb-3 mb-4">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
+              <Pill class="w-5 h-5" />
+            </div>
+            <div>
+              <h3 class="text-sm font-bold text-slate-900">Standar Biaya Resep Dokter (Tuslah & Embalase)</h3>
+              <p class="text-[11px] text-slate-500">Tarif otomatis per item R/ yang diterapkan di kasir POS saat mode Resep Dokter aktif.</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onclick={handleSaveTenant}
+            disabled={isSavingTenant}
+            class="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-blue hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all disabled:opacity-50 cursor-pointer self-end sm:self-auto"
+          >
+            {#if isSavingTenant}
+              <div class="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+              <span>Menyimpan...</span>
+            {:else}
+              <Save class="w-3.5 h-3.5" />
+              <span>Simpan Tarif Resep</span>
+            {/if}
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="bg-white p-3.5 rounded-xl border border-blue-100 shadow-2xs space-y-1.5">
+            <label for="quick-tuslah" class="block text-xs font-bold text-slate-800">Tuslah Standar (Jasa Peracikan R/)</label>
+            <p class="text-[11px] text-slate-500">Otomatis terisi di kolom Tuslah kasir POS untuk setiap item resep.</p>
+            <div class="relative pt-1">
+              <span class="absolute left-3 top-3 text-xs font-mono text-slate-400">Rp</span>
+              <input
+                id="quick-tuslah"
+                type="number"
+                min="0"
+                step="500"
+                bind:value={tenantForm.defaultTuslah}
+                class="w-full pl-9 pr-3 py-2 text-xs font-mono font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-brand-blue"
+              />
+            </div>
+          </div>
+
+          <div class="bg-white p-3.5 rounded-xl border border-blue-100 shadow-2xs space-y-1.5">
+            <label for="quick-embalase" class="block text-xs font-bold text-slate-800">Embalase Standar (Wadah/Plastik R/)</label>
+            <p class="text-[11px] text-slate-500">Biaya wadah klip obat, botol, atau pot salep per R/ di kasir POS.</p>
+            <div class="relative pt-1">
+              <span class="absolute left-3 top-3 text-xs font-mono text-slate-400">Rp</span>
+              <input
+                id="quick-embalase"
+                type="number"
+                min="0"
+                step="500"
+                bind:value={tenantForm.defaultEmbalase}
+                class="w-full pl-9 pr-3 py-2 text-xs font-mono font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-brand-blue"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1. TABEL MASTER LAYANAN KLINIS & APOTEK -->
+      <DataTable
+        title="Tarif Layanan & Tindakan Apotek / Klinik"
+        subtitle="Kelola tarif cek lab sederhana (gula darah, kolesterol, asam urat), tensi, injeksi, dan konsultasi PIO"
+        totalCount={filteredServices.length}
+        bind:searchValue={serviceSearch}
+        searchPlaceholder="Cari kode layanan, nama tindakan, kategori..."
+        emptyText="Belum ada layanan/tindakan klinis yang didaftarkan."
+      >
+        {#snippet badgeContent()}
+          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-blue-50 text-brand-blue border border-blue-100">
+            {filteredServices.length} Layanan
+          </span>
+        {/snippet}
+
+        {#snippet actions()}
+          <button
+            type="button"
+            onclick={openNewServiceModal}
+            class="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl bg-brand-blue hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer shrink-0"
+          >
+            <Plus class="w-3.5 h-3.5" />
+            <span>Tambah Layanan Baru</span>
+          </button>
+        {/snippet}
+
+        {#snippet header()}
+          <th class="py-3 px-4 text-left">Kode</th>
+          <th class="py-3 px-4 text-left">Nama Layanan / Tindakan</th>
+          <th class="py-3 px-4 text-left">Kategori</th>
+          <th class="py-3 px-4 text-right">Tarif Biaya (Rp)</th>
+          <th class="py-3 px-4 text-center">Status</th>
+          <th class="py-3 px-4 text-center">Aksi</th>
+        {/snippet}
+
+        {#snippet rows()}
+          {#if filteredServices.length === 0}
+            <tr>
+              <td colspan="6" class="py-12 text-center text-xs text-slate-400">
+                <div class="flex flex-col items-center justify-center gap-2">
+                  <Activity class="w-8 h-8 text-slate-300" />
+                  <span class="font-bold">Belum ada layanan/tindakan klinis yang didaftarkan</span>
+                </div>
+              </td>
+            </tr>
+          {:else}
+            {#each filteredServices as s}
+              <tr class="hover:bg-slate-50/80 transition-colors">
+                <td class="py-3 px-4">
+                  <span class="font-mono font-bold text-xs bg-slate-100 px-2 py-0.5 rounded text-slate-700">
+                    {s.code}
+                  </span>
+                </td>
+                <td class="py-3 px-4">
+                  <div class="font-bold text-slate-800 text-xs">{s.name}</div>
+                  {#if s.description}
+                    <div class="text-[11px] text-slate-500 line-clamp-1">{s.description}</div>
+                  {/if}
+                </td>
+                <td class="py-3 px-4">
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold {s.category === 'PEMERIKSAAN' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' : s.category === 'TINDAKAN' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}">
+                    {s.category}
+                  </span>
+                </td>
+                <td class="py-3 px-4 text-right font-mono font-bold text-xs text-slate-900">
+                  {formatRupiah(s.tariff)}
+                </td>
+                <td class="py-3 px-4 text-center">
+                  {#if s.isActive}
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Aktif
+                    </span>
+                  {:else}
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">
+                      Nonaktif
+                    </span>
+                  {/if}
+                </td>
+                <td class="py-3 px-4 text-center">
+                  <div class="flex items-center justify-center gap-1">
+                    <button
+                      type="button"
+                      onclick={() => openEditServiceModal(s)}
+                      title="Edit Layanan"
+                      class="p-1 rounded-lg text-slate-400 hover:text-brand-blue hover:bg-blue-50 transition-colors"
+                    >
+                      <Edit3 class="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onclick={() => handleDeleteService(s)}
+                      title="Hapus Layanan"
+                      class="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                    >
+                      <Trash2 class="w-4 h-4" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            {/each}
+          {/if}
+        {/snippet}
+      </DataTable>
+
+      <!-- 2. TABEL MASTER KURIR & JASA PENGIRIMAN -->
+      <DataTable
+        title="Ekspedisi & Jasa Kirim (Delivery Pasien)"
+        subtitle="Kelola opsi kurir pengantaran obat pesanan pelanggan dan tarif standar ongkir"
+        totalCount={filteredCouriers.length}
+        bind:searchValue={courierSearch}
+        searchPlaceholder="Cari kode kurir, nama ekspedisi..."
+        emptyText="Belum ada ekspedisi / kurir yang didaftarkan."
+      >
+        {#snippet badgeContent()}
+          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-orange-50 text-orange-700 border border-orange-100">
+            {filteredCouriers.length} Kurir
+          </span>
+        {/snippet}
+
+        {#snippet actions()}
+          <button
+            type="button"
+            onclick={openNewCourierModal}
+            class="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer shrink-0"
+          >
+            <Plus class="w-3.5 h-3.5" />
+            <span>Tambah Kurir Baru</span>
+          </button>
+        {/snippet}
+
+        {#snippet header()}
+          <th class="py-3 px-4 text-left">Kode</th>
+          <th class="py-3 px-4 text-left">Nama Kurir / Ekspedisi</th>
+          <th class="py-3 px-4 text-right">Tarif Standar Ongkir (Rp)</th>
+          <th class="py-3 px-4 text-center">Status</th>
+          <th class="py-3 px-4 text-center">Aksi</th>
+        {/snippet}
+
+        {#snippet rows()}
+          {#if filteredCouriers.length === 0}
+            <tr>
+              <td colspan="5" class="py-12 text-center text-xs text-slate-400">
+                <div class="flex flex-col items-center justify-center gap-2">
+                  <Truck class="w-8 h-8 text-slate-300" />
+                  <span class="font-bold">Belum ada kurir delivery yang didaftarkan</span>
+                </div>
+              </td>
+            </tr>
+          {:else}
+            {#each filteredCouriers as c}
+              <tr class="hover:bg-slate-50/80 transition-colors">
+                <td class="py-3 px-4">
+                  <span class="font-mono font-bold text-xs bg-slate-100 px-2 py-0.5 rounded text-slate-700">
+                    {c.code}
+                  </span>
+                </td>
+                <td class="py-3 px-4">
+                  <div class="font-bold text-slate-800 text-xs">{c.name}</div>
+                </td>
+                <td class="py-3 px-4 text-right font-mono font-bold text-xs text-slate-900">
+                  {formatRupiah(c.defaultFee)}
+                </td>
+                <td class="py-3 px-4 text-center">
+                  {#if c.isActive}
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Aktif
+                    </span>
+                  {:else}
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">
+                      Nonaktif
+                    </span>
+                  {/if}
+                </td>
+                <td class="py-3 px-4 text-center">
+                  <div class="flex items-center justify-center gap-1">
+                    <button
+                      type="button"
+                      onclick={() => openEditCourierModal(c)}
+                      title="Edit Kurir"
+                      class="p-1 rounded-lg text-slate-400 hover:text-brand-blue hover:bg-blue-50 transition-colors"
+                    >
+                      <Edit3 class="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onclick={() => handleDeleteCourier(c)}
+                      title="Hapus Kurir"
+                      class="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                    >
+                      <Trash2 class="w-4 h-4" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            {/each}
+          {/if}
+        {/snippet}
+      </DataTable>
+    </div>
 
   <!-- TAB 4: DIAGNOSTIK & STORAGE OFFLINE -->
-  {#if activeTab === "diagnostik"}
+  {:else if activeTab === "diagnostik"}
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-6">
       <div class="border-b border-slate-100 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -3622,6 +4149,173 @@
             {editingBankIndex !== null ? "Simpan Perubahan" : "Tambahkan Rekening"}
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if showServiceModal}
+  <div use:portal data-modal-overlay class="modal-overlay fixed inset-0 bg-[#0a192f]/60 backdrop-blur-xs z-[99] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="font-bold text-sm text-slate-800 flex items-center gap-2">
+          <Activity class="w-4 h-4 text-brand-blue" />
+          <span>{editingService ? "Edit Layanan / Tindakan" : "Tambah Layanan Klinis Baru"}</span>
+        </h3>
+        <button type="button" onclick={() => (showServiceModal = false)} class="p-1 rounded-lg text-slate-400 hover:text-slate-600">
+          <X class="w-4 h-4" />
+        </button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label for="service-form-code" class="block font-bold text-slate-700 mb-1">Kode Layanan <span class="text-rose-500">*</span></label>
+          <input
+            id="service-form-code"
+            type="text"
+            bind:value={serviceForm.code}
+            placeholder="misal: GULA_DARAH, TENSI"
+            class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-xs uppercase focus:ring-2 focus:ring-brand-blue"
+          />
+        </div>
+        <div>
+          <label for="service-form-name" class="block font-bold text-slate-700 mb-1">Nama Layanan / Tindakan <span class="text-rose-500">*</span></label>
+          <input
+            id="service-form-name"
+            type="text"
+            bind:value={serviceForm.name}
+            placeholder="misal: Cek Gula Darah Sewaktu (GDS)"
+            class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-brand-blue"
+          />
+        </div>
+        <div>
+          <label for="service-form-category" class="block font-bold text-slate-700 mb-1">Kategori Layanan</label>
+          <select
+            id="service-form-category"
+            bind:value={serviceForm.category}
+            class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:ring-2 focus:ring-brand-blue"
+          >
+            <option value="PEMERIKSAAN">PEMERIKSAAN (Tes Lab Sederhana / Gula / Asam Urat / Tensi)</option>
+            <option value="TINDAKAN">TINDAKAN (Injeksi, Perawatan Luka, Nebulizer, dll.)</option>
+            <option value="KONSULTASI">KONSULTASI (Konseling Obat, PIO Apoteker)</option>
+          </select>
+        </div>
+        <div>
+          <label for="service-form-tariff" class="block font-bold text-slate-700 mb-1">Tarif Biaya Layanan (Rp) <span class="text-rose-500">*</span></label>
+          <input
+            id="service-form-tariff"
+            type="number"
+            bind:value={serviceForm.tariff}
+            min="0"
+            step="1000"
+            placeholder="0"
+            class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-xs focus:ring-2 focus:ring-brand-blue"
+          />
+        </div>
+        <div>
+          <label for="service-form-desc" class="block font-bold text-slate-700 mb-1">Deskripsi / SOP Pelayanan</label>
+          <textarea
+            id="service-form-desc"
+            bind:value={serviceForm.description}
+            rows="2"
+            placeholder="Keterangan alat strip tes, jarum steril, atau SOP..."
+            class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-brand-blue"
+          ></textarea>
+        </div>
+        <label class="flex items-center gap-2 cursor-pointer pt-1">
+          <input type="checkbox" bind:checked={serviceForm.isActive} class="rounded border-slate-300 text-brand-blue" />
+          <span class="font-bold text-slate-700">Layanan Aktif (Tersedia Dipilih di Kasir POS)</span>
+        </label>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+        <button
+          type="button"
+          onclick={() => (showServiceModal = false)}
+          class="px-3.5 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 text-xs"
+        >
+          Batal
+        </button>
+        <button
+          type="button"
+          onclick={handleSaveService}
+          class="px-4 py-2 rounded-xl bg-brand-blue hover:bg-blue-700 text-white font-bold text-xs"
+        >
+          Simpan Layanan
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if showCourierModal}
+  <div use:portal data-modal-overlay class="modal-overlay fixed inset-0 bg-[#0a192f]/60 backdrop-blur-xs z-[99] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="font-bold text-sm text-slate-800 flex items-center gap-2">
+          <Truck class="w-4 h-4 text-orange-600" />
+          <span>{editingCourier ? "Edit Ekspedisi / Kurir" : "Tambah Ekspedisi / Kurir Baru"}</span>
+        </h3>
+        <button type="button" onclick={() => (showCourierModal = false)} class="p-1 rounded-lg text-slate-400 hover:text-slate-600">
+          <X class="w-4 h-4" />
+        </button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label for="courier-form-code" class="block font-bold text-slate-700 mb-1">Kode Kurir <span class="text-rose-500">*</span></label>
+          <input
+            id="courier-form-code"
+            type="text"
+            bind:value={courierForm.code}
+            placeholder="misal: GOJEK, JNT, KURIR_TOKO"
+            class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-xs uppercase focus:ring-2 focus:ring-brand-blue"
+          />
+        </div>
+        <div>
+          <label for="courier-form-name" class="block font-bold text-slate-700 mb-1">Nama Ekspedisi / Kurir <span class="text-rose-500">*</span></label>
+          <input
+            id="courier-form-name"
+            type="text"
+            bind:value={courierForm.name}
+            placeholder="misal: Gojek (Gosend Instant)"
+            class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-brand-blue"
+          />
+        </div>
+        <div>
+          <label for="courier-form-fee" class="block font-bold text-slate-700 mb-1">Tarif Standar Ongkir (Rp) <span class="text-rose-500">*</span></label>
+          <input
+            id="courier-form-fee"
+            type="number"
+            bind:value={courierForm.defaultFee}
+            min="0"
+            step="1000"
+            placeholder="0"
+            class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-xs focus:ring-2 focus:ring-brand-blue"
+          />
+          <p class="text-[10px] text-slate-400 mt-1">Tarif default yang otomatis terisi saat kurir dipilih di POS (dapat diedit kasir sesuai jarak).</p>
+        </div>
+        <label class="flex items-center gap-2 cursor-pointer pt-1">
+          <input type="checkbox" bind:checked={courierForm.isActive} class="rounded border-slate-300 text-brand-blue" />
+          <span class="font-bold text-slate-700">Kurir Aktif (Tersedia Dipilih di Kasir POS)</span>
+        </label>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+        <button
+          type="button"
+          onclick={() => (showCourierModal = false)}
+          class="px-3.5 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 text-xs"
+        >
+          Batal
+        </button>
+        <button
+          type="button"
+          onclick={handleSaveCourier}
+          class="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs"
+        >
+          Simpan Kurir
+        </button>
       </div>
     </div>
   </div>

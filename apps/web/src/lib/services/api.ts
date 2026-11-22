@@ -274,6 +274,49 @@ export const api = {
       return await apiFetch<any>(`/api/consignments/${id}`, {
         method: "DELETE"
       });
+    },
+    async getBundles(branchId?: string) {
+      const qs = branchId && branchId !== "ALL" ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+      return await apiFetch<any>(`/api/bundles${qs}`);
+    },
+    async saveBundle(payload: any) {
+      return await apiFetch<any>("/api/bundles", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    },
+    async deleteBundle(id: string) {
+      return await apiFetch<any>(`/api/bundles/${id}`, {
+        method: "DELETE"
+      });
+    },
+    async getServices() {
+      return await apiFetch<any>("/api/services");
+    },
+    async saveService(payload: any) {
+      return await apiFetch<any>("/api/services", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    },
+    async deleteService(id: string) {
+      return await apiFetch<any>(`/api/services/${id}`, {
+        method: "DELETE"
+      });
+    },
+    async getCouriers() {
+      return await apiFetch<any>("/api/couriers");
+    },
+    async saveCourier(payload: any) {
+      return await apiFetch<any>("/api/couriers", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    },
+    async deleteCourier(id: string) {
+      return await apiFetch<any>(`/api/couriers/${id}`, {
+        method: "DELETE"
+      });
     }
   },
   customers: {

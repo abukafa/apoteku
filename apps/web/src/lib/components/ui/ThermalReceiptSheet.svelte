@@ -36,6 +36,10 @@
     taxAmount?: number;
     tuslahAmount?: number;
     embalaseAmount?: number;
+    shippingCost?: number;
+    shippingCourier?: string | null;
+    serviceFee?: number;
+    serviceFeeNote?: string | null;
     roundingAmount?: number;
     grandTotal: number;
     paidAmount: number;
@@ -98,6 +102,10 @@
       taxAmount: Number(p.taxAmount || 0),
       tuslahAmount: Number(p.tuslahAmount || 0),
       embalaseAmount: Number(p.embalaseAmount || 0),
+      shippingCost: Number(p.shippingCost || 0),
+      shippingCourier: p.shippingCourier || p.deliveryCourier || null,
+      serviceFee: Number(p.serviceFee || 0),
+      serviceFeeNote: p.serviceFeeNote || null,
       roundingAmount: Number(p.roundingAmount || 0),
       grandTotal: Number(p.grandTotal || 0),
       paidAmount: Number(p.cashPaid || 0),
@@ -156,6 +164,10 @@
       taxAmount,
       tuslahAmount: Number(trx?.tuslahAmount || 0),
       embalaseAmount: Number(trx?.embalaseAmount || 0),
+      shippingCost: Number(trx?.shippingCost || 0),
+      shippingCourier: trx?.shippingCourier || null,
+      serviceFee: Number(trx?.serviceFee || 0),
+      serviceFeeNote: trx?.serviceFeeNote || null,
       roundingAmount: Number(trx?.roundingAmount || 0),
       grandTotal,
       paidAmount,
@@ -329,6 +341,18 @@
         <div class="thermal-receipt-row">
           <span>Embalase / Wadah</span>
           <span>{formatThermalRupiah(receipt.embalaseAmount)}</span>
+        </div>
+      {/if}
+      {#if (receipt.serviceFee ?? 0) > 0}
+        <div class="thermal-receipt-row">
+          <span>Jasa / Tindakan{receipt.serviceFeeNote ? ` (${receipt.serviceFeeNote})` : ""}</span>
+          <span>{formatThermalRupiah(receipt.serviceFee)}</span>
+        </div>
+      {/if}
+      {#if (receipt.shippingCost ?? 0) > 0}
+        <div class="thermal-receipt-row">
+          <span>Ongkir{receipt.shippingCourier ? ` (${receipt.shippingCourier})` : ""}</span>
+          <span>{formatThermalRupiah(receipt.shippingCost)}</span>
         </div>
       {/if}
       {#if (receipt.roundingAmount ?? 0) !== 0}

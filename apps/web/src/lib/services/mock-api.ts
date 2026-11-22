@@ -50,6 +50,7 @@ export interface Product {
   baseUnit: string;
   defaultPurchaseUnit?: string;
   referenceBuyPriceBase?: number;
+  productType?: "REGULAR" | "COMPOUND" | "BUNDLE" | "SERVICE";
   units: ProductUnit[];
   batches: ProductBatch[];
 }
@@ -165,6 +166,10 @@ export interface CheckoutPayload {
   deliveryRecipientAddress?: string;
   deliveryAddress?: string;
   deliveryCourier?: string;
+  shippingCost?: number;
+  shippingCourier?: string;
+  serviceFee?: number;
+  serviceFeeNote?: string;
   paymentMethod: 'CASH' | 'QRIS' | 'DEBIT' | 'TRANSFER' | 'TEMPO';
   items: CartItem[];
   subtotal: number;
@@ -253,6 +258,13 @@ class MockApiService {
             stocksByProductId.set(s.productId, list);
           }
 
+          const bundleItemsByBundleId = new Map<string, any[]>();
+          for (const bi of d.bundleItems || []) {
+            const list = bundleItemsByBundleId.get(bi.bundleProductId) || [];
+            list.push(bi);
+            bundleItemsByBundleId.set(bi.bundleProductId, list);
+          }
+
           if (Array.isArray(d.products) && d.products.length > 0) {
             this.products = d.products.map((p: any) => {
               const rawClass = String(p.drugClass || "BEBAS").toUpperCase();
@@ -335,6 +347,35 @@ class MockApiService {
                 }
               }
 
+              if (mappedBatches.length === 0 && (p.productType === "BUNDLE" || bundleItemsByBundleId.has(p.id))) {
+                const items = bundleItemsByBundleId.get(p.id) || [];
+                let availableBundleStock = items.length > 0 ? Infinity : 0;
+                for (const item of items) {
+                  const reqQty = Number(item.quantity) || 1;
+                  const cBatches = batchesByProductId.get(item.componentProductId) || [];
+                  let cStock = cBatches.reduce((acc, b) => acc + (Number(b.qtyBase) || 0), 0);
+                  if (cStock === 0) {
+                    const cStocks = stocksByProductId.get(item.componentProductId) || [];
+                    cStock = cStocks.reduce((acc, s) => acc + (Number(s.totalQtyBase || s.unbatchedQtyBase) || 0), 0);
+                  }
+                  const possible = reqQty > 0 ? Math.floor(cStock / reqQty) : 0;
+                  if (possible < availableBundleStock) {
+                    availableBundleStock = possible;
+                  }
+                }
+                if (availableBundleStock === Infinity) availableBundleStock = 0;
+                mappedBatches = [
+                  {
+                    id: `virt-batch-${p.id}`,
+                    batchNumber: "PAKET-BUNDLE",
+                    branchId: activeBranchId,
+                    expiryDate: "2029-12-31",
+                    stock: availableBundleStock,
+                    buyPrice: 0
+                  }
+                ];
+              }
+
               return {
                 id: p.id,
                 sku: p.sku || "",
@@ -359,6 +400,7 @@ class MockApiService {
                 description: p.activeSubstance || p.name,
                 indication: p.indication || "Sesuai anjuran medis",
                 dosage: p.defaultDosage || "3x1 Sehari",
+                productType: (p.productType || "REGULAR") as any,
                 baseUnit: p.baseUnit || "PCS",
                 defaultPurchaseUnit: p.defaultPurchaseUnit || undefined,
                 referenceBuyPriceBase: Number(p.referenceBuyPriceBase || 0),
@@ -581,7 +623,7 @@ class MockApiService {
     const shouldFilterBranch = Boolean(branchId && branchId !== "ALL");
     return result.map((p) => {
       const branchBatches = shouldFilterBranch
-        ? p.batches.filter((b) => b.branchId === branchId || (branchId === "1" && (b.branchId === this.loadedBranchId || !b.branchId)))
+        ? p.batches.filter((b) => b.branchId === branchId || (branchId === "1" && (b.branchId === this.loadedBranchId || !b.branchId)) || p.productType === "BUNDLE")
         : p.batches;
       return {
         ...p,
@@ -600,7 +642,7 @@ class MockApiService {
 
     const shouldFilterBranch = Boolean(branchId && branchId !== "ALL");
     const branchBatches = shouldFilterBranch
-      ? product.batches.filter((b) => b.branchId === branchId || (branchId === "1" && (b.branchId === this.loadedBranchId || !b.branchId)))
+      ? product.batches.filter((b) => b.branchId === branchId || (branchId === "1" && (b.branchId === this.loadedBranchId || !b.branchId)) || product.productType === "BUNDLE")
       : product.batches;
     return {
       ...product,
@@ -615,7 +657,7 @@ class MockApiService {
 
     const shouldFilterBranch = Boolean(branchId && branchId !== "ALL");
     const branchBatches = shouldFilterBranch
-      ? product.batches.filter((b) => b.branchId === branchId || (branchId === "1" && (b.branchId === this.loadedBranchId || !b.branchId)))
+      ? product.batches.filter((b) => b.branchId === branchId || (branchId === "1" && (b.branchId === this.loadedBranchId || !b.branchId)) || product.productType === "BUNDLE")
       : product.batches;
     return {
       ...product,

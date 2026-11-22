@@ -38,6 +38,8 @@ export interface TenantProfile {
   receiptHeader: string;
   receiptFooter: string;
   taxPercent: number;
+  defaultTuslah: number;
+  defaultEmbalase: number;
   isActive: boolean;
   createdAt?: string;
 }
@@ -76,6 +78,8 @@ const DEFAULT_TENANT_PROFILE: TenantProfile = {
   receiptHeader: "APOTEK HAFIDZ FARMA\nJl. Letjen Ibrahim Adjie No. 125 Indihiang, Kota Tasikmalaya\nTelp / WA: 081221672110",
   receiptFooter: "Semoga Lekas Sembuh & Terima Kasih\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
   taxPercent: 11,
+  defaultTuslah: 1000,
+  defaultEmbalase: 500,
   isActive: true
 };
 
@@ -166,6 +170,8 @@ class TenantStore {
           receiptHeader: d.receiptHeader || this.current.receiptHeader,
           receiptFooter: d.receiptFooter || this.current.receiptFooter,
           taxPercent: Number(d.taxPercent ?? this.current.taxPercent),
+          defaultTuslah: Number(d.defaultTuslah ?? this.current.defaultTuslah ?? 1000),
+          defaultEmbalase: Number(d.defaultEmbalase ?? this.current.defaultEmbalase ?? 500),
           isActive: d.isActive !== false,
           createdAt: d.createdAt
         };

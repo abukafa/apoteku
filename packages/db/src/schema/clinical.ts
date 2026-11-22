@@ -6,6 +6,7 @@ import {
   boolean,
   timestamp,
   integer,
+  numeric,
   uniqueIndex,
   index
 } from "drizzle-orm/pg-core";
@@ -93,6 +94,27 @@ export const prescriptionCounselings = pgTable(
   (t) => [
     index("idx_counselings_branch_time").on(t.branchId, t.counseledAt),
     index("idx_counselings_trx").on(t.transactionId)
+  ]
+);
+
+// MASTER TARIF TINDAKAN & LAYANAN KLINIS / APOTEK
+export const clinicServices = pgTable(
+  "clinic_services",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    code: varchar("code", { length: 50 }).notNull(),
+    name: varchar("name", { length: 255 }).notNull(),
+    category: varchar("category", { length: 100 }).default("TINDAKAN").notNull(),
+    tariff: numeric("tariff", { precision: 24, scale: 8 }).default("0").notNull(),
+    description: text("description"),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+  },
+  (t) => [
+    uniqueIndex("uq_clinic_service_code").on(t.tenantId, t.code)
   ]
 );
 

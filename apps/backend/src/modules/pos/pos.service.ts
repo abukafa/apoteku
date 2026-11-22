@@ -205,6 +205,7 @@ export class PosService {
           defaultDosage: p.defaultDosage,
           rackLocation: p.rackLocation,
           drugClass: p.drugClass,
+          productType: p.productType || "REGULAR",
           baseUnit: p.baseUnit,
           defaultPurchaseUnit: p.defaultPurchaseUnit,
           referenceBuyPriceBase: Number(p.referenceBuyPriceBase || 0),
@@ -291,6 +292,88 @@ export class PosService {
           )
           .where(eq(schema.branchBatchStocks.branchId, branchId));
 
+        // Fetch Couriers, Services & Bundles
+        const couriersList = await db
+          .select()
+          .from(schema.deliveryCouriers)
+          .where(
+            and(
+              eq(schema.deliveryCouriers.tenantId, tenantId),
+              eq(schema.deliveryCouriers.isActive, true)
+            )
+          );
+
+        const servicesList = await db
+          .select()
+          .from(schema.clinicServices)
+          .where(
+            and(
+              eq(schema.clinicServices.tenantId, tenantId),
+              eq(schema.clinicServices.isActive, true)
+            )
+          );
+
+        const bundleItemsList = await db
+          .select()
+          .from(schema.productBundleItems)
+          .where(eq(schema.productBundleItems.tenantId, tenantId));
+
+        // 5. Calculate virtual available stock for BUNDLE products in this branch
+        const defaultLocationId = locationsList.find((l) => l.isDefault)?.id || locationsList[0]?.id || null;
+        const bundleProducts = formattedProducts.filter((p) => p.productType === "BUNDLE");
+        if (bundleProducts.length > 0 && bundleItemsList.length > 0) {
+          const compStockMap = new Map<string, number>();
+          for (const s of branchStocksData) {
+            const prev = compStockMap.get(s.productId) || 0;
+            compStockMap.set(s.productId, prev + (Number(s.totalQtyBase) || 0));
+          }
+
+          const bundleItemsMap = new Map<string, typeof bundleItemsList>();
+          for (const bi of bundleItemsList) {
+            const list = bundleItemsMap.get(bi.bundleProductId) || [];
+            list.push(bi);
+            bundleItemsMap.set(bi.bundleProductId, list);
+          }
+
+          for (const bp of bundleProducts) {
+            const items = bundleItemsMap.get(bp.id) || [];
+            let availableBundleStock = items.length > 0 ? Infinity : 0;
+            for (const item of items) {
+              const reqQty = Number(item.quantity) || 1;
+              const currentStock = compStockMap.get(item.componentProductId) || 0;
+              const possible = reqQty > 0 ? Math.floor(currentStock / reqQty) : 0;
+              if (possible < availableBundleStock) {
+                availableBundleStock = possible;
+              }
+            }
+            if (availableBundleStock === Infinity) availableBundleStock = 0;
+
+            // Push virtual stock row to branchStocksData
+            branchStocksData.push({
+              id: `virt-stock-${bp.id}`,
+              tenantId,
+              branchId,
+              productId: bp.id,
+              locationId: defaultLocationId,
+              totalQtyBase: String(availableBundleStock),
+              unbatchedQtyBase: String(availableBundleStock),
+              createdAt: new Date(),
+              updatedAt: new Date()
+            } as any);
+
+            // Push virtual batch row to branchBatchesData so FEFO in POS has a valid batch to allocate
+            branchBatchesData.push({
+              productId: bp.id,
+              locationId: defaultLocationId,
+              batchId: `virt-batch-${bp.id}`,
+              qtyBase: String(availableBundleStock),
+              buyPrice: "0",
+              batchNo: "PAKET-BUNDLE",
+              expiredDate: "2029-12-31"
+            } as any);
+          }
+        }
+
         return {
           success: true,
           timestamp,
@@ -321,6 +404,27 @@ export class PosService {
               expiredDate: b.expiredDate,
               qtyBase: Number(b.qtyBase),
               buyPrice: Number(b.buyPrice)
+            })),
+            couriers: couriersList.map((c) => ({
+              id: c.id,
+              code: c.code,
+              name: c.name,
+              defaultFee: Number(c.defaultFee || 0)
+            })),
+            services: servicesList.map((s) => ({
+              id: s.id,
+              code: s.code,
+              name: s.name,
+              category: s.category,
+              tariff: Number(s.tariff || 0),
+              description: s.description || ""
+            })),
+            bundleItems: bundleItemsList.map((b) => ({
+              id: b.id,
+              bundleProductId: b.bundleProductId,
+              componentProductId: b.componentProductId,
+              quantity: Number(b.quantity),
+              sortOrder: b.sortOrder
             }))
           }
         };
@@ -567,6 +671,10 @@ export class PosService {
                 taxAmount: String(trx.taxAmount),
                 tuslahAmount: String(trx.tuslahAmount),
                 embalaseAmount: String(trx.embalaseAmount),
+                shippingCost: String(trx.shippingCost || 0),
+                shippingCourier: trx.shippingCourier || null,
+                serviceFee: String(trx.serviceFee || 0),
+                serviceFeeNote: trx.serviceFeeNote || null,
                 grandTotal: String(trx.grandTotal),
                 paidAmount: String(trx.paidAmount),
                 changeAmount: String(trx.changeAmount),
@@ -606,6 +714,10 @@ export class PosService {
               taxAmount: String(trx.taxAmount),
               tuslahAmount: String(trx.tuslahAmount),
               embalaseAmount: String(trx.embalaseAmount),
+              shippingCost: String(trx.shippingCost || 0),
+              shippingCourier: trx.shippingCourier || null,
+              serviceFee: String(trx.serviceFee || 0),
+              serviceFeeNote: trx.serviceFeeNote || null,
               grandTotal: String(trx.grandTotal),
               paidAmount: String(trx.paidAmount),
               changeAmount: String(trx.changeAmount),
@@ -705,7 +817,97 @@ export class PosService {
             });
 
             // 3. Stock Deductions & Deficit Oversell Handling (Hanya jika status COMPLETED dan bukan item void)
-            if (!isVoided && Number(item.qty || 0) > 0 && finalStatus === "COMPLETED" && validBatchId && itemLocationId) {
+            if (!isVoided && Number(item.qty || 0) > 0 && finalStatus === "COMPLETED") {
+              const [prodRec] = await db
+                .select({ productType: schema.products.productType, name: schema.products.name })
+                .from(schema.products)
+                .where(eq(schema.products.id, validProductId))
+                .limit(1);
+
+              if (prodRec?.productType === "SERVICE") {
+                // Layanan Jasa / Ongkir: tidak ada pengurangan stok fisik
+              } else if (prodRec?.productType === "BUNDLE") {
+                const bundleComponents = await db
+                  .select()
+                  .from(schema.productBundleItems)
+                  .where(eq(schema.productBundleItems.bundleProductId, validProductId));
+
+                for (const bc of bundleComponents) {
+                  const compRequiredQtyBase = Number(bc.quantity) * Number(item.qtyBase || item.qty || 1);
+                  if (compRequiredQtyBase <= 0) continue;
+
+                  // FEFO Batches deduction
+                  const compBatches = await db
+                    .select({
+                      batchId: schema.branchBatchStocks.batchId,
+                      locationId: schema.branchBatchStocks.locationId,
+                      qtyBase: schema.branchBatchStocks.qtyBase
+                    })
+                    .from(schema.branchBatchStocks)
+                    .innerJoin(schema.productBatches, eq(schema.branchBatchStocks.batchId, schema.productBatches.id))
+                    .where(
+                      and(
+                        eq(schema.branchBatchStocks.branchId, payload.branchId),
+                        eq(schema.branchBatchStocks.productId, bc.componentProductId),
+                        itemLocationId ? eq(schema.branchBatchStocks.locationId, itemLocationId) : sql`true`,
+                        gt(schema.branchBatchStocks.qtyBase, "0")
+                      )
+                    )
+                    .orderBy(schema.productBatches.expiredDate);
+
+                  let remainingToDeduct = compRequiredQtyBase;
+                  for (const b of compBatches) {
+                    if (remainingToDeduct <= 0) break;
+                    const availableInBatch = Number(b.qtyBase);
+                    const take = Math.min(availableInBatch, remainingToDeduct);
+                    const newBatchQty = availableInBatch - take;
+
+                    await db
+                      .update(schema.branchBatchStocks)
+                      .set({ qtyBase: String(newBatchQty), updatedAt: new Date() })
+                      .where(
+                        and(
+                          eq(schema.branchBatchStocks.branchId, payload.branchId),
+                          eq(schema.branchBatchStocks.productId, bc.componentProductId),
+                          eq(schema.branchBatchStocks.batchId, b.batchId),
+                          eq(schema.branchBatchStocks.locationId, b.locationId)
+                        )
+                      );
+
+                    remainingToDeduct -= take;
+                  }
+
+                  // Update branchStocks for component product
+                  await db
+                    .update(schema.branchStocks)
+                    .set({
+                      totalQtyBase: sql`${schema.branchStocks.totalQtyBase} - ${compRequiredQtyBase}`,
+                      updatedAt: new Date()
+                    })
+                    .where(
+                      and(
+                        eq(schema.branchStocks.branchId, payload.branchId),
+                        eq(schema.branchStocks.productId, bc.componentProductId),
+                        itemLocationId ? eq(schema.branchStocks.locationId, itemLocationId) : sql`true`
+                      )
+                    );
+
+                  // Audit trail for bundle component in stockLedger
+                  await db.insert(schema.stockLedger).values({
+                    tenantId,
+                    branchId: payload.branchId,
+                    locationId: itemLocationId || defaultLocationId!,
+                    productId: bc.componentProductId,
+                    batchId: compBatches[0]?.batchId || null,
+                    mutationType: "POS_SALE",
+                    quantityBase: String(-compRequiredQtyBase),
+                    costPerUnit: "0",
+                    referenceId: trx.id,
+                    notes: `Penjualan paket ${trx.invoiceNo} (${prodRec?.name || "Paket"} -> komponen)`,
+                    createdBy: cashierAuditUserId
+                  });
+                }
+              } else if (validBatchId && itemLocationId) {
               const batchRecords = await db
                 .select()
                 .from(schema.branchBatchStocks)
@@ -853,6 +1055,7 @@ export class PosService {
               });
             }
           }
+        }
 
           // Sinkronisasi otomatis ke profil resep (schema.prescriptionProfiles) jika transaksi bertipe RESEP
           if (trx.customerType === "RESEP") {

@@ -149,6 +149,18 @@
           <span class="text-right flex-shrink-0">{formatThermalRupiah(receipt.embalaseAmount)}</span>
         </div>
       {/if}
+      {#if (receipt.serviceFee ?? 0) > 0 && !receipt.items.some(it => it.name?.includes('[JASA]'))}
+        <div class="flex justify-between items-baseline gap-2">
+          <span class="text-slate-600">Jasa / Tindakan{receipt.serviceFeeNote ? ` (${receipt.serviceFeeNote})` : ""}</span>
+          <span class="text-right flex-shrink-0">{formatThermalRupiah(receipt.serviceFee)}</span>
+        </div>
+      {/if}
+      {#if (receipt.shippingCost ?? 0) > 0 && !receipt.items.some(it => it.name?.includes('[ONGKIR]'))}
+        <div class="flex justify-between items-baseline gap-2">
+          <span class="text-slate-600">Ongkir{receipt.shippingCourier ? ` (${receipt.shippingCourier})` : ""}</span>
+          <span class="text-right flex-shrink-0">{formatThermalRupiah(receipt.shippingCost)}</span>
+        </div>
+      {/if}
       {#if (receipt.roundingAmount ?? 0) !== 0}
         <div class="flex justify-between items-baseline gap-2">
           <span class="text-slate-600">Pembulatan</span>

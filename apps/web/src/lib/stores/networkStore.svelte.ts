@@ -362,6 +362,10 @@ export class NetworkState {
           deliveryAddress: p.deliveryAddress || p.deliveryRecipientAddress || null,
           deliveryPhone: p.deliveryRecipientPhone || p.deliveryPhone || null,
           notes: p.notes || null,
+          shippingCost: Number(p.shippingCost || 0),
+          shippingCourier: p.shippingCourier || p.deliveryCourier || null,
+          serviceFee: Number(p.serviceFee || 0),
+          serviceFeeNote: p.serviceFeeNote || null,
           paymentMethod: (p.paymentMethod || "CASH") as
             | "CASH"
             | "QRIS"

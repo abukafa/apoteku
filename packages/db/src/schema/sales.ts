@@ -71,6 +71,10 @@ export const salesTransactions = pgTable(
     taxAmount: numeric("tax_amount", { precision: 24, scale: 8 }).default("0").notNull(),
     tuslahAmount: numeric("tuslah_amount", { precision: 24, scale: 8 }).default("0").notNull(),
     embalaseAmount: numeric("embalase_amount", { precision: 24, scale: 8 }).default("0").notNull(),
+    shippingCost: numeric("shipping_cost", { precision: 24, scale: 8 }).default("0").notNull(),
+    shippingCourier: varchar("shipping_courier", { length: 50 }),
+    serviceFee: numeric("service_fee", { precision: 24, scale: 8 }).default("0").notNull(),
+    serviceFeeNote: text("service_fee_note"),
     grandTotal: numeric("grand_total", { precision: 24, scale: 8 }).notNull(),
     paidAmount: numeric("paid_amount", { precision: 24, scale: 8 }).notNull(),
     changeAmount: numeric("change_amount", { precision: 24, scale: 8 }).notNull(),
@@ -164,5 +168,24 @@ export const salesCompoundItems = pgTable(
   (t) => [
     uniqueIndex("uq_compound_item_line").on(t.compoundId, t.lineNo),
     index("idx_compound_product").on(t.compoundId, t.productId)
+  ]
+);
+
+// 9. MASTER JASA KIRIM / EXPEDISI DELIVERY
+export const deliveryCouriers = pgTable(
+  "delivery_couriers",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    code: varchar("code", { length: 50 }).notNull(),
+    name: varchar("name", { length: 100 }).notNull(),
+    defaultFee: numeric("default_fee", { precision: 24, scale: 8 }).default("0").notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+  },
+  (t) => [
+    uniqueIndex("uq_delivery_courier_code").on(t.tenantId, t.code)
   ]
 );

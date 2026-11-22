@@ -9,6 +9,8 @@ export interface CartCalculationOptions {
   taxRatePercent?: number;
   tuslahAmount?: number;
   embalaseAmount?: number;
+  shippingCost?: number;
+  serviceFee?: number;
   paidAmount?: number;
   roundingStep?: number; // e.g. 50 or 100 for Indonesian cash rounding
 }
@@ -20,6 +22,8 @@ export function calculateCartTotals(
   const taxRate = options.taxRatePercent ?? 11;
   const tuslah = options.tuslahAmount ?? 0;
   const embalase = options.embalaseAmount ?? 0;
+  const shipping = options.shippingCost ?? 0;
+  const service = options.serviceFee ?? 0;
   const paid = options.paidAmount ?? 0;
 
   const subtotal = items.reduce((acc, curr) => acc + curr.qty * curr.unitPrice, 0);
@@ -35,7 +39,7 @@ export function calculateCartTotals(
 
   const taxableAmount = Math.max(0, subtotal - totalDiscount);
   const taxAmount = Math.round((taxableAmount * taxRate) / 100);
-  const rawGrandTotal = taxableAmount + taxAmount + tuslah + embalase;
+  const rawGrandTotal = taxableAmount + taxAmount + tuslah + embalase + shipping + service;
 
   // Rounding if requested
   const grandTotal = options.roundingStep && options.roundingStep > 0
@@ -52,6 +56,8 @@ export function calculateCartTotals(
     taxAmount,
     tuslahAmount: tuslah,
     embalaseAmount: embalase,
+    shippingCost: shipping,
+    serviceFee: service,
     grandTotal,
     roundingDifference,
     changeAmount,

@@ -1229,6 +1229,8 @@ export const authRoutes = new Elysia({ prefix: "/api" })
             receiptHeader: tenantRow.receiptHeader || "APOTEK HAFIDZ FARMA\nJl. Letjen Ibrahim Adjie No. 125 Indihiang, Kota Tasikmalaya\nTelp / WA: 081221672110",
             receiptFooter: tenantRow.receiptFooter || "Semoga Lekas Sembuh & Terima Kasih\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
             taxPercent: Number(tenantRow.taxPercent || 11),
+            defaultTuslah: Number(tenantRow.defaultTuslah || 1000),
+            defaultEmbalase: Number(tenantRow.defaultEmbalase || 500),
             isActive: tenantRow.isActive,
             createdAt: tenantRow.createdAt
           }
@@ -1288,6 +1290,8 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         if (body.receiptHeader !== undefined) updatePayload.receiptHeader = body.receiptHeader || null;
         if (body.receiptFooter !== undefined) updatePayload.receiptFooter = body.receiptFooter || null;
         if (body.taxPercent !== undefined) updatePayload.taxPercent = String(Number(body.taxPercent));
+        if (body.defaultTuslah !== undefined) updatePayload.defaultTuslah = String(Number(body.defaultTuslah));
+        if (body.defaultEmbalase !== undefined) updatePayload.defaultEmbalase = String(Number(body.defaultEmbalase));
         if (body.isActive !== undefined) updatePayload.isActive = Boolean(body.isActive);
 
         const [updated] = await db
@@ -1345,6 +1349,8 @@ export const authRoutes = new Elysia({ prefix: "/api" })
             receiptHeader: updated.receiptHeader || "APOTEK HAFIDZ FARMA\nJl. Letjen Ibrahim Adjie No. 125 Indihiang, Kota Tasikmalaya\nTelp / WA: 081221672110",
             receiptFooter: updated.receiptFooter || "Semoga Lekas Sembuh & Terima Kasih\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
             taxPercent: Number(updated.taxPercent || 11),
+            defaultTuslah: Number(updated.defaultTuslah || 1000),
+            defaultEmbalase: Number(updated.defaultEmbalase || 500),
             isActive: updated.isActive,
             createdAt: updated.createdAt
           }
@@ -1385,7 +1391,9 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         stampUrl: t.Optional(t.String()),
         receiptHeader: t.Optional(t.String()),
         receiptFooter: t.Optional(t.String()),
-        taxPercent: t.Optional(t.Number()),
+        taxPercent: t.Optional(t.Union([t.Number(), t.String()])),
+        defaultTuslah: t.Optional(t.Union([t.Number(), t.String()])),
+        defaultEmbalase: t.Optional(t.Union([t.Number(), t.String()])),
         isActive: t.Optional(t.Boolean())
       }),
       detail: {

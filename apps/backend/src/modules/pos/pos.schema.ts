@@ -27,6 +27,10 @@ export const SyncSalesBodySchema = t.Object({
       deliveryAddress: t.Optional(t.Nullable(t.String())),
       deliveryPhone: t.Optional(t.Nullable(t.String())),
       notes: t.Optional(t.Nullable(t.String())),
+      shippingCost: t.Optional(t.Number()),
+      shippingCourier: t.Optional(t.Nullable(t.String())),
+      serviceFee: t.Optional(t.Number()),
+      serviceFeeNote: t.Optional(t.Nullable(t.String())),
       paymentMethod: t.Union([
         t.Literal("CASH"),
         t.Literal("QRIS"),

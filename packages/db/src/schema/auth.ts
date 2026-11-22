@@ -59,6 +59,8 @@ export const tenants = pgTable("tenants", {
   receiptFooter: text("receipt_footer"),
 
   taxPercent: numeric("tax_percent", { precision: 5, scale: 2 }).default("11.00").notNull(),
+  defaultTuslah: numeric("default_tuslah", { precision: 12, scale: 2 }).default("1000.00").notNull(),
+  defaultEmbalase: numeric("default_embalase", { precision: 12, scale: 2 }).default("500.00").notNull(),
   isActive: boolean("is_active").default(true).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
 });

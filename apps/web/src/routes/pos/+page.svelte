@@ -215,6 +215,223 @@
   let deliveryRecipientPhone = $state("");
   let deliveryAddress = $state("");
   let courierName = $state("Kurir Apotek");
+  let shippingCost = $state<number>(0);
+  let couriers = $state<any[]>([]);
+  const defaultClinicServices = [
+    { id: "srv-gds", code: "GULA_DARAH", name: "Cek Gula Darah Sewaktu (GDS)", category: "PEMERIKSAAN", tariff: 15000, description: "Pemeriksaan kadar glukosa darah kapiler." },
+    { id: "srv-kolesterol", code: "KOLESTEROL", name: "Cek Kolesterol Total", category: "PEMERIKSAAN", tariff: 25000, description: "Pemeriksaan kolesterol total kapiler." },
+    { id: "srv-asamurat", code: "ASAM_URAT", name: "Cek Asam Urat (Uric Acid)", category: "PEMERIKSAAN", tariff: 15000, description: "Pemeriksaan kadar asam urat kapiler." },
+    { id: "srv-tensi", code: "TENSI_DARAH", name: "Pemeriksaan Tekanan Darah (Tensi)", category: "PEMERIKSAAN", tariff: 5000, description: "Pemeriksaan tekanan darah digital/tensimeter." },
+    { id: "srv-injeksi", code: "INJEKSI_VIT", name: "Jasa Injeksi / Suntik Vitamin", category: "TINDAKAN", tariff: 20000, description: "Jasa penyuntikan obat/vitamin." },
+    { id: "srv-verband", code: "GANTI_VERBAND", name: "Perawatan Luka & Ganti Verband", category: "TINDAKAN", tariff: 30000, description: "Pembersihan luka minor & ganti perban." },
+    { id: "srv-konsul", code: "KONSULTASI_PIO", name: "Konsultasi Apoteker Khusus (PIO)", category: "KONSULTASI", tariff: 10000, description: "Konseling mendalam mengenai obat." }
+  ];
+  let clinicServices = $state<any[]>(defaultClinicServices);
+
+  // Jasa / Tindakan Layanan Apotek / Klinik
+  let serviceFee = $state<number>(0);
+  let serviceFeeNote = $state<string>("");
+  let selectedServiceId = $state<string | null>(null);
+  let showServiceFeeModal = $state<boolean>(false);
+  let modalServiceFee = $state<number>(0);
+  let modalServiceFeeNote = $state<string>("");
+  let modalSelectedServiceId = $state<string | null>(null);
+
+  function openServiceFeeModal() {
+    modalServiceFee = serviceFee;
+    modalServiceFeeNote = serviceFeeNote;
+    modalSelectedServiceId = selectedServiceId;
+    showServiceFeeModal = true;
+  }
+
+  function selectPresetService(srv: any) {
+    modalSelectedServiceId = srv.id;
+    modalServiceFee = Number(srv.tariff ?? srv.fee ?? 0);
+    modalServiceFeeNote = srv.name || srv.serviceName || srv.code || "";
+  }
+
+  function applyServiceFee() {
+    const fee = Number(modalServiceFee || 0);
+    const note = (modalServiceFeeNote || "Tindakan / Layanan Medis").trim();
+    if (fee <= 0) {
+      alertStore.warning("Nominal Jasa", "Masukkan nominal biaya jasa lebih dari 0.");
+      return;
+    }
+
+    const serviceProd = allCatalogProducts.find((p) => p.sku === "SYS-JASA") || {
+      id: "a78e5455-573c-417f-8255-3add9cb0f98d",
+      sku: "SYS-JASA",
+      name: "Biaya Jasa / Tindakan Medis",
+      baseUnit: "LAYANAN",
+      units: [{ unit: "LAYANAN", multiplier: 1, prices: { general: fee } }],
+      batches: []
+    };
+    productMap.set(serviceProd.id, serviceProd as any);
+
+    const existingIdx = cart.findIndex((i) => i.sku === "SYS-JASA" && !i.isVoided);
+    if (existingIdx >= 0) {
+      cart[existingIdx].name = `[JASA] ${note}`;
+      cart[existingIdx].unitPrice = fee;
+      cart[existingIdx].subtotal = cart[existingIdx].quantity * fee;
+      cart[existingIdx].dosageRules = note;
+    } else {
+      cart.push({
+        productId: serviceProd.id,
+        sku: "SYS-JASA",
+        name: `[JASA] ${note}`,
+        selectedUnit: "LAYANAN",
+        multiplier: 1,
+        priceTier: currentPriceTier,
+        unitPrice: fee,
+        quantity: 1,
+        discountPercent: 0,
+        discountAmount: 0,
+        subtotal: fee,
+        batches: [
+          {
+            batchId: `service-${Date.now()}`,
+            batchNumber: "LAYANAN",
+            expiryDate: "2099-12-31",
+            quantity: 1
+          }
+        ],
+        dosageRules: note
+      });
+    }
+
+    serviceFee = fee;
+    serviceFeeNote = note;
+    selectedServiceId = modalSelectedServiceId;
+    showServiceFeeModal = false;
+    alertStore.toast(`Jasa "${note}" (Rp ${fee.toLocaleString("id-ID")}) dimasukkan ke keranjang.`, "success");
+    focusSearchInput();
+  }
+
+  function removeServiceFee() {
+    serviceFee = 0;
+    serviceFeeNote = "";
+    selectedServiceId = null;
+    modalServiceFee = 0;
+    modalServiceFeeNote = "";
+    modalSelectedServiceId = null;
+    showServiceFeeModal = false;
+    const existingIdx = cart.findIndex((i) => i.sku === "SYS-JASA" && !i.isVoided);
+    if (existingIdx >= 0) {
+      cart.splice(existingIdx, 1);
+    }
+    focusSearchInput();
+  }
+
+  // Pengiriman & Ongkir Modal
+  let showShippingModal = $state(false);
+  let modalCourierName = $state("Kurir Internal Apotek");
+  let modalShippingCost = $state(5000);
+  let modalDeliveryAddress = $state("");
+  let modalDeliveryPhone = $state("");
+
+  function openShippingModal() {
+    modalCourierName = courierName || (couriers[0]?.name ?? "Kurir Internal Apotek");
+    modalShippingCost = shippingCost || Number(couriers[0]?.defaultFee || couriers[0]?.defaultCost || 5000);
+    modalDeliveryAddress = deliveryAddress;
+    modalDeliveryPhone = deliveryRecipientPhone;
+    showShippingModal = true;
+  }
+
+  function selectPresetCourier(c: any) {
+    modalCourierName = c.name;
+    modalShippingCost = Number(c.defaultFee || c.defaultCost || 0);
+  }
+
+  function applyShippingFee() {
+    const cost = Number(modalShippingCost || 0);
+    const cName = (modalCourierName || "Kurir Pengantar").trim();
+    if (cost <= 0) {
+      alertStore.warning("Nominal Ongkir", "Masukkan nominal ongkir lebih dari 0.");
+      return;
+    }
+
+    const ongkirProd = allCatalogProducts.find((p) => p.sku === "SYS-ONGKIR") || {
+      id: "7341b57c-1c09-430f-ae2f-986100b6a462",
+      sku: "SYS-ONGKIR",
+      name: "Biaya Pengiriman & Kurir",
+      baseUnit: "PENGIRIMAN",
+      units: [{ unit: "PENGIRIMAN", multiplier: 1, prices: { general: cost } }],
+      batches: []
+    };
+    productMap.set(ongkirProd.id, ongkirProd as any);
+
+    courierName = cName;
+    shippingCost = cost;
+    if (modalDeliveryAddress) deliveryAddress = modalDeliveryAddress;
+    if (modalDeliveryPhone) deliveryRecipientPhone = modalDeliveryPhone;
+
+    const existingIdx = cart.findIndex((i) => i.sku === "SYS-ONGKIR" && !i.isVoided);
+    const note = modalDeliveryAddress ? `${cName} - Alamat: ${modalDeliveryAddress}` : cName;
+    if (existingIdx >= 0) {
+      cart[existingIdx].name = `[ONGKIR] ${cName}`;
+      cart[existingIdx].unitPrice = cost;
+      cart[existingIdx].subtotal = cart[existingIdx].quantity * cost;
+      cart[existingIdx].dosageRules = note;
+    } else {
+      cart.push({
+        productId: ongkirProd.id,
+        sku: "SYS-ONGKIR",
+        name: `[ONGKIR] ${cName}`,
+        selectedUnit: "PENGIRIMAN",
+        multiplier: 1,
+        priceTier: currentPriceTier,
+        unitPrice: cost,
+        quantity: 1,
+        discountPercent: 0,
+        discountAmount: 0,
+        subtotal: cost,
+        batches: [
+          {
+            batchId: `shipping-${Date.now()}`,
+            batchNumber: "DELIVERY",
+            expiryDate: "2099-12-31",
+            quantity: 1
+          }
+        ],
+        dosageRules: note
+      });
+    }
+
+    showShippingModal = false;
+    alertStore.toast(`Ongkir "${cName}" (Rp ${cost.toLocaleString("id-ID")}) dimasukkan ke keranjang.`, "success");
+    focusSearchInput();
+  }
+
+  function removeShippingFee() {
+    shippingCost = 0;
+    showShippingModal = false;
+    const existingIdx = cart.findIndex((i) => i.sku === "SYS-ONGKIR" && !i.isVoided);
+    if (existingIdx >= 0) {
+      cart.splice(existingIdx, 1);
+    }
+    focusSearchInput();
+  }
+
+  function onCourierChange(cName: string) {
+    courierName = cName;
+    const found = couriers.find((c: any) => c.name === cName);
+    if (found && Number(found.defaultCost || found.defaultFee || 0) > 0 && Number(shippingCost || 0) === 0) {
+      shippingCost = Number(found.defaultCost || found.defaultFee);
+    }
+  }
+
+  // Sinkronisasi otomatis alamat antar dari card ke item keranjang SYS-ONGKIR
+  $effect(() => {
+    const addr = deliveryAddress;
+    const cName = courierName;
+    const existingIdx = cart.findIndex((i) => i.sku === "SYS-ONGKIR" && !i.isVoided);
+    if (existingIdx >= 0) {
+      const note = addr ? `${cName} - Alamat: ${addr}` : cName;
+      if (cart[existingIdx].dosageRules !== note) {
+        cart[existingIdx].dosageRules = note;
+      }
+    }
+  });
 
   // Input & Button Element Bindings for Mode Auto-Focus
   let prescriptionNoInputEl = $state<HTMLInputElement | null>(null);
@@ -926,6 +1143,10 @@
   let totalEmbalase = $derived(activeCartItems.reduce((s, i) => s + (i.embalaseAmount || 0), 0));
   let taxRatePercent = $derived(isTaxApplied ? 11 : 0);
 
+  // Cek apakah item Jasa / Ongkir sudah ada di baris keranjang agar tidak double counting
+  let hasJasaInCart = $derived(activeCartItems.some((i) => i.sku === "SYS-JASA"));
+  let hasOngkirInCart = $derived(activeCartItems.some((i) => i.sku === "SYS-ONGKIR"));
+
   let totals = $derived(
     calculateCartTotals(
       activeCartItems.map((i) => ({
@@ -938,6 +1159,8 @@
         taxRatePercent,
         tuslahAmount: totalTuslah,
         embalaseAmount: totalEmbalase,
+        shippingCost: hasOngkirInCart ? 0 : (customerTypeDropdown === "delivery" ? (shippingCost || 0) : 0),
+        serviceFee: hasJasaInCart ? 0 : (serviceFee || 0),
         paidAmount: cashPaid,
         roundingStep: 100
       }
@@ -1045,7 +1268,9 @@
       showHeldModal ||
       showPettyCashModal ||
       showCustomerModal ||
-      showDoctorModal
+      showDoctorModal ||
+      showServiceFeeModal ||
+      showShippingModal
     ) {
       return;
     }
@@ -1072,7 +1297,9 @@
         showHeldModal ||
         showPettyCashModal ||
         showCustomerModal ||
-        showDoctorModal
+        showDoctorModal ||
+        showServiceFeeModal ||
+        showShippingModal
     )
   );
 
@@ -1296,8 +1523,8 @@
       // Ceklis Rsp & isi tuslah/embalase otomatis untuk SEMUA item di keranjang pada mode ini
       for (const item of cart) {
         item.isPrescription = true;
-        if (!item.tuslahAmount || item.tuslahAmount === 0) item.tuslahAmount = 1000;
-        if (!item.embalaseAmount || item.embalaseAmount === 0) item.embalaseAmount = 500;
+        if (!item.tuslahAmount || item.tuslahAmount === 0) item.tuslahAmount = Number(tenantStore.current?.defaultTuslah ?? 1000);
+        if (!item.embalaseAmount || item.embalaseAmount === 0) item.embalaseAmount = Number(tenantStore.current?.defaultEmbalase ?? 500);
       }
       if (patientName === "Pelanggan Umum") {
         patientName = "";
@@ -1682,6 +1909,15 @@
     loadPersistedHeldCarts();
     restoreActiveWorkspace();
 
+    try {
+      const [cRes, sRes] = await Promise.all([
+        api.erp.getCouriers().catch(() => null),
+        api.erp.getServices().catch(() => null)
+      ]);
+      if (cRes?.success && Array.isArray(cRes.data)) couriers = cRes.data;
+      if (sRes?.success && Array.isArray(sRes.data) && sRes.data.length > 0) clinicServices = sRes.data;
+    } catch (_) {}
+
     // Cek apakah dipanggil dari menu Daftar Penjualan dengan URL ?recallId=...
     const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
     const recallId = urlParams?.get("recallId");
@@ -1911,8 +2147,8 @@
         dosageInstruction: product.dosage || "3 x 1 sehari sesudah makan",
         selectedBatchNo: primaryBatch?.batchNumber || "BATCH-REG",
         selectedBatchExp: primaryBatch?.expiryDate || "12/2027",
-        tuslahAmount: isAutoResep ? 1000 : 0,
-        embalaseAmount: isAutoResep ? 500 : 0
+        tuslahAmount: isAutoResep ? Number(tenantStore.current?.defaultTuslah ?? 1000) : 0,
+        embalaseAmount: isAutoResep ? Number(tenantStore.current?.defaultEmbalase ?? 500) : 0
       });
     }
 
@@ -1952,8 +2188,8 @@
     const item = cart[index];
     if (!item) return;
     if (item.isPrescription) {
-      if (!item.tuslahAmount) item.tuslahAmount = 1000;
-      if (!item.embalaseAmount) item.embalaseAmount = 500;
+      if (!item.tuslahAmount) item.tuslahAmount = Number(tenantStore.current?.defaultTuslah ?? 1000);
+      if (!item.embalaseAmount) item.embalaseAmount = Number(tenantStore.current?.defaultEmbalase ?? 500);
     } else {
       item.tuslahAmount = 0;
       item.embalaseAmount = 0;
@@ -2055,6 +2291,11 @@
     deliveryRecipientPhone = "";
     tempoDueDate = "";
     selectedPaymentMethod = "CASH";
+    shippingCost = 0;
+    courierName = "Kurir Apotek";
+    serviceFee = 0;
+    serviceFeeNote = "";
+    selectedServiceId = null;
     overrideNextFocus = null;
     showPaymentPanelInWindowed = false;
   }
@@ -2084,13 +2325,13 @@
     if (cart.length === 0) return;
     alertStore.confirm({
       type: "warning",
-      title: "Batalkan Transaksi (F4)?",
+      title: "Batalkan Transaksi?",
       message: "Semua item pada keranjang kasir akan dibatalkan dan dicatat dalam riwayat audit.",
       confirmText: "Ya, Batalkan",
       cancelText: "Kembali"
     }).then(async (proceed) => {
       if (proceed) {
-        await markDraftCancelled("Dibatalkan kasir melalui tombol F4");
+        await markDraftCancelled("Dibatalkan kasir");
         clearCart();
         currentInvoiceNo = generateInvoiceNo(customerTypeDropdown);
         currentTransactionId =
@@ -2098,7 +2339,7 @@
             ? crypto.randomUUID()
             : "01931818-" + Date.now().toString(16).padStart(12, "0");
         clearActiveWorkspace();
-        alertStore.toast("Transaksi dibatalkan dan tercatat di riwayat audit.", "info", "F4 - Batal");
+        alertStore.toast("Transaksi dibatalkan dan tercatat di riwayat audit.", "info", "Batal Transaksi");
         focusSearchInput();
       }
     });
@@ -2398,7 +2639,7 @@
     if (isCashierOnly) {
       alertStore.warning(
         "Akses Terbatas",
-        "Kasir tidak diizinkan menghapus draft transaksi. Silakan klik 'Buka Draft' lalu tekan F4 untuk membatalkan dengan alasan resmi."
+        "Kasir tidak diizinkan menghapus draft transaksi. Silakan klik 'Buka Draft' lalu klik 'Batal Transaksi' untuk membatalkan dengan alasan resmi."
       );
       return;
     }
@@ -2681,10 +2922,14 @@
       customerType: finalCustomerType,
       patientName: finalPatientName,
       doctorName: finalDoctorName,
-      deliveryRecipientPhone: currentPriceTier === "delivery" ? (deliveryRecipientPhone || selectedCustomer?.phone) : undefined,
-      deliveryRecipientAddress: currentPriceTier === "delivery" ? (deliveryAddress || selectedCustomer?.address) : undefined,
-      deliveryAddress: currentPriceTier === "delivery" ? (deliveryAddress || selectedCustomer?.address) : undefined,
-      deliveryCourier: currentPriceTier === "delivery" ? courierName : undefined,
+      deliveryRecipientPhone: (currentPriceTier === "delivery" || cart.some(i => i.sku === "SYS-ONGKIR")) ? (deliveryRecipientPhone || selectedCustomer?.phone) : undefined,
+      deliveryRecipientAddress: (currentPriceTier === "delivery" || cart.some(i => i.sku === "SYS-ONGKIR")) ? (deliveryAddress || selectedCustomer?.address) : undefined,
+      deliveryAddress: (currentPriceTier === "delivery" || cart.some(i => i.sku === "SYS-ONGKIR")) ? (deliveryAddress || selectedCustomer?.address) : undefined,
+      deliveryCourier: courierName || "Kurir Apotek",
+      shippingCost: cart.filter(i => !i.isVoided && i.sku === "SYS-ONGKIR").reduce((s, i) => s + i.subtotal, 0) || (currentPriceTier === "delivery" ? Number(shippingCost || 0) : 0),
+      shippingCourier: courierName || "Kurir Apotek",
+      serviceFee: cart.filter(i => !i.isVoided && i.sku === "SYS-JASA").reduce((s, i) => s + i.subtotal, 0) || Number(serviceFee || 0),
+      serviceFeeNote: serviceFeeNote || (cart.some(i => i.sku === "SYS-JASA") ? "Layanan Jasa Kasir" : undefined),
       paymentMethod: selectedPaymentMethod,
       items: cart.map((i) => ({
         ...i,
@@ -2771,6 +3016,8 @@
       p.invoiceDiscount > 0 ? `Diskon Faktur  : -Rp ${p.invoiceDiscount.toLocaleString("id-ID")}` : "",
       (p.tuslahAmount || 0) > 0 ? `Tuslah (Jasa)  : Rp ${(p.tuslahAmount || 0).toLocaleString("id-ID")}` : "",
       (p.embalaseAmount || 0) > 0 ? `Embalase       : Rp ${(p.embalaseAmount || 0).toLocaleString("id-ID")}` : "",
+      (p.serviceFee || 0) > 0 ? `Biaya Jasa     : Rp ${(p.serviceFee || 0).toLocaleString("id-ID")}${p.serviceFeeNote ? " (" + p.serviceFeeNote + ")" : ""}` : "",
+      (p.shippingCost || 0) > 0 ? `Ongkir (${p.shippingCourier || "Kurir"}): Rp ${(p.shippingCost || 0).toLocaleString("id-ID")}` : "",
       p.taxAmount > 0 ? `PPN (11%)      : Rp ${p.taxAmount.toLocaleString("id-ID")}` : "",
       p.roundingAmount !== 0 ? `Pembulatan     : Rp ${p.roundingAmount.toLocaleString("id-ID")}` : "",
       "----------------------------------------",
@@ -2834,6 +3081,26 @@
       if (e.key === "Escape" || e.key === "Enter") {
         e.preventDefault(); e.stopPropagation();
         showShortcutModal = false;
+        focusSearchInput();
+        return;
+      }
+      return;
+    }
+
+    if (showServiceFeeModal) {
+      if (e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation();
+        showServiceFeeModal = false;
+        focusSearchInput();
+        return;
+      }
+      return;
+    }
+
+    if (showShippingModal) {
+      if (e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation();
+        showShippingModal = false;
         focusSearchInput();
         return;
       }
@@ -3242,7 +3509,7 @@
     if (e.key === "F4") {
       e.preventDefault();
       e.stopPropagation();
-      handleCancelCart();
+      openServiceFeeModal();
       return;
     }
 
@@ -3317,6 +3584,8 @@
       if (showPettyCashModal) { showPettyCashModal = false; focusSearchInput(); return; }
       if (showCustomerModal) { handleDismissCustomerModal(); return; }
       if (showDoctorModal) { handleDismissDoctorModal(); return; }
+      if (showServiceFeeModal) { showServiceFeeModal = false; focusSearchInput(); return; }
+      if (showShippingModal) { showShippingModal = false; focusSearchInput(); return; }
       if (!isFullscreen && showPaymentPanelInWindowed) {
         showPaymentPanelInWindowed = false;
         focusSearchInput();
@@ -3807,31 +4076,49 @@
 
     <!-- Col 2: Center Controls (Lokasi, Mode Tier, Checkbox Kredit, Info Khusus Mode) -->
     <div class="{customerTypeDropdown === "delivery" ? "" : "hidden"} col-span-12 md:col-span-3 space-y-2 text-xs border-t md:border-t-0 px-2">
-      <!-- Mode Khusus Delivery: Input Alamat & HP Antar -->
+      <!-- Mode Khusus Delivery: Input Alamat & HP Antar serta Tombol Ongkir & Jasa -->
       {#if customerTypeDropdown === "delivery"}
-        <div class="bg-orange-50/80 p-4 rounded-xl border border-orange-200 space-y-1.5 animate-fadeIn h-full">
-          <div class="flex items-center gap-1 text-xs font-bold text-orange-900">
-            <Truck class="w-3 h-3 text-orange-600" />
-            <span>Info Pengantaran Pasien:</span>
+        {@const ongkirItem = cart.find(i => i.sku === "SYS-ONGKIR" && !i.isVoided)}
+        {@const jasaItem = cart.find(i => i.sku === "SYS-JASA" && !i.isVoided)}
+        <div class="bg-orange-50/80 p-2.5 rounded-xl border border-orange-200 space-y-2 animate-fadeIn h-full flex flex-col justify-between">
+          <div class="space-y-1.5">
+            <input
+              type="text"
+              bind:this={deliveryPhoneInputEl}
+              bind:value={deliveryRecipientPhone}
+              placeholder="No. HP / WA Penerima (Wajib)..."
+              class="w-full rounded-md px-2 py-1 text-[11px] transition-all {isDeliveryPhoneMissing
+                ? 'border-2 border-red-500 bg-red-50 text-red-900 placeholder:text-red-400 ring-1 ring-red-400'
+                : 'bg-white border border-orange-200'}"
+            />
+            <input
+              type="text"
+              bind:this={deliveryAddressInputEl}
+              bind:value={deliveryAddress}
+              placeholder="Alamat lengkap antar (Wajib)..."
+              class="w-full rounded-md px-2 py-1 text-[11px] transition-all {isDeliveryAddressMissing
+                ? 'border-2 border-red-500 bg-red-50 text-red-900 placeholder:text-red-400 ring-1 ring-red-400'
+                : 'bg-white border border-orange-200'}"
+            />
           </div>
-          <input
-            type="text"
-            bind:this={deliveryPhoneInputEl}
-            bind:value={deliveryRecipientPhone}
-            placeholder="No. HP / WA Penerima (Wajib)..."
-            class="w-full rounded-md px-2 py-1 text-xs transition-all {isDeliveryPhoneMissing
-              ? 'border-2 border-red-500 bg-red-50 text-red-900 placeholder:text-red-400 ring-1 ring-red-400'
-              : 'bg-white border border-orange-200'}"
-          />
-          <input
-            type="text"
-            bind:this={deliveryAddressInputEl}
-            bind:value={deliveryAddress}
-            placeholder="Alamat lengkap antar (Wajib)..."
-            class="w-full rounded-md px-2 py-1 text-xs transition-all {isDeliveryAddressMissing
-              ? 'border-2 border-red-500 bg-red-50 text-red-900 placeholder:text-red-400 ring-1 ring-red-400'
-              : 'bg-white border border-orange-200'}"
-          />
+
+          <!-- Pindahkan Tombol Ongkir & Jasa ke Card Pengantaran -->
+          <div class="grid grid-cols-2 gap-1.5">
+            <div class="flex items-center gap-1 text-[11px] text-orange-900 font-semibold ml-2">
+              <span>Info Pengantaran</span>
+            </div>
+            <button
+              type="button"
+              onclick={openShippingModal}
+              class="w-full py-1 px-2 rounded-lg font-bold text-[11px] transition-all flex items-center justify-center gap-1 shadow-2xs cursor-pointer {ongkirItem || shippingCost > 0
+                ? 'bg-orange-600 hover:bg-orange-700 text-white'
+                : 'bg-white hover:bg-orange-100/80 border border-orange-300 text-orange-900'}"
+              title="Atur Kurir dan Masukkan Biaya Ongkir ke Keranjang"
+            >
+              <Truck class="w-3.5 h-3.5" />
+              <span class="truncate">{ongkirItem || shippingCost > 0 ? (courierName || "Ubah Ongkir") : "+ Ongkir / Kurir"}</span>
+            </button>
+          </div>
         </div>
       {/if}
     </div>
@@ -3856,6 +4143,25 @@
 
   <!-- PRIMARY TRANSACTION TABLE CONTAINER (REAL-LOOK EDITABLE GRID) -->
   <div class="flex-1 min-h-0 flex flex-col bg-white rounded-xl border border-slate-300 shadow-2xs overflow-hidden">
+    <!-- CART SUB-TOOLBAR: STATUS TRANSAKSI -->
+    <div class="px-3 py-1.5 bg-slate-50/90 border-b border-slate-200 flex items-center justify-between gap-2 text-xs flex-shrink-0">
+      <div class="flex items-center gap-1.5">
+        <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Tabel Transaksi:</span>
+        <span class="font-bold text-slate-800 text-xs font-mono">{activeCartItems.length} Baris Item</span>
+      </div>
+      {#if cart.length > 0}
+        <button
+          type="button"
+          onclick={handleCancelCart}
+          class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors shadow-2xs cursor-pointer"
+          title="Batalkan seluruh isi keranjang transaksi saat ini"
+        >
+          <Trash2 class="w-3.5 h-3.5 text-red-600" />
+          <span>Batal Transaksi</span>
+        </button>
+      {/if}
+    </div>
+
     <!-- TRANSACTION TABLE BODY (SCROLLABLE SPREADSHEET GRID) -->
     <div class="flex-1 min-h-0 overflow-auto scrollbar-minimalist">
       <table class="w-full border-collapse text-left text-xs">
@@ -3887,11 +4193,11 @@
               <td class="p-0 h-9 w-10 text-center border-r border-slate-200 align-middle">
                 <input
                   type="checkbox"
-                  disabled={item.isVoided}
+                  disabled={item.isVoided || item.sku === 'SYS-JASA' || item.sku === 'SYS-ONGKIR'}
                   bind:checked={item.isPrescription}
                   onchange={() => handleToggleRsp(idx)}
                   class="w-4 h-4 rounded text-[#0c2e7a] border-slate-300 focus:ring-0 focus:outline-none cursor-pointer disabled:opacity-40"
-                  title="Centang jika resep dokter (otomatis menerapkan tuslah/embalase)"
+                  title={item.sku === 'SYS-JASA' || item.sku === 'SYS-ONGKIR' ? 'Layanan/Ongkir (Bukan obat resep)' : 'Centang jika resep dokter (otomatis menerapkan tuslah/embalase)'}
                 />
               </td>
 
@@ -3899,6 +4205,13 @@
               <td class="p-0 h-9 px-2 border-r border-slate-200 align-middle">
                 <div class="flex items-center justify-between">
                   <div class="flex items-center gap-1.5 truncate">
+                    {#if item.sku === 'SYS-JASA'}
+                      <span class="px-1.5 py-0.2 rounded text-[9px] bg-emerald-100 text-emerald-800 font-bold border border-emerald-200 flex-shrink-0">JASA</span>
+                    {:else if item.sku === 'SYS-ONGKIR'}
+                      <span class="px-1.5 py-0.2 rounded text-[9px] bg-orange-100 text-orange-800 font-bold border border-orange-200 flex-shrink-0">ONGKIR</span>
+                    {:else if product?.productType === 'BUNDLE'}
+                      <span class="px-1.5 py-0.2 rounded text-[9px] bg-purple-100 text-purple-800 font-bold border border-purple-200 flex-shrink-0">PAKET</span>
+                    {/if}
                     <span class="font-bold leading-tight truncate {item.isVoided ? 'line-through text-slate-400' : 'text-slate-900'}">{item.name}</span>
                   </div>
                   <span class="text-[10px] text-slate-400 font-mono ml-1.5 flex-shrink-0">{item.sku}</span>
@@ -4363,6 +4676,50 @@
         <span>Total Diskon:</span>
         <span class="font-mono font-semibold text-rose-600">- Rp {totals.totalDiscount.toLocaleString("id-ID")}</span>
       </div>
+      {#if serviceFee > 0}
+        <div class="flex justify-between text-slate-600 items-center">
+          <span class="flex items-center gap-1">
+            <span>Biaya Jasa:</span>
+            {#if serviceFeeNote}
+              <span class="text-[10px] text-gray-500 font-medium">({serviceFeeNote})</span>
+            {/if}
+            <button
+              type="button"
+              onclick={removeServiceFee}
+              class="text-red-500 hover:text-red-700 ml-0.5"
+              title="Hapus Biaya Jasa"
+            >
+              <X class="w-3 h-3" />
+            </button>
+          </span>
+          <button
+            type="button"
+            onclick={openServiceFeeModal}
+            class="font-mono font-semibold text-emerald-700 hover:underline cursor-pointer"
+            title="Klik untuk ubah jasa"
+          >
+            Rp {serviceFee.toLocaleString("id-ID")}
+          </button>
+        </div>
+      {:else}
+        <div class="flex justify-between items-center text-slate-600">
+          <span>Biaya Jasa:</span>
+          <button
+            type="button"
+            onclick={openServiceFeeModal}
+            class="text-[11px] text-emerald-700 hover:text-emerald-800 font-bold hover:underline flex items-center gap-0.5 cursor-pointer"
+          >
+            <Plus class="w-3 h-3" />
+            <span>+ Jasa/Tindakan</span>
+          </button>
+        </div>
+      {/if}
+      {#if customerTypeDropdown === "delivery" && shippingCost > 0}
+        <div class="flex justify-between text-slate-600 items-center">
+          <span>Ongkir ({courierName}):</span>
+          <span class="font-mono font-semibold text-orange-700">Rp {shippingCost.toLocaleString("id-ID")}</span>
+        </div>
+      {/if}
       <div class="flex justify-between text-slate-600 items-center">
         <label class="inline-flex items-center gap-1.5 cursor-pointer">
           <input type="checkbox" bind:checked={isTaxApplied} class="w-3.5 h-3.5 rounded text-blue-600" />
@@ -4413,11 +4770,13 @@
 
       <button
         type="button"
-        onclick={handleCancelCart}
-        class="px-2 py-1 rounded-md bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-700 font-bold text-[11px] border border-slate-200 flex items-center gap-1 cursor-pointer"
+        onclick={openServiceFeeModal}
+        class="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-[11px] border border-emerald-300 flex items-center gap-1 cursor-pointer"
+        title="Input Jasa & Tindakan Medis (F4)"
       >
-        <kbd class="font-mono text-[9px] bg-white px-1 py-0.2 rounded border">F4</kbd>
-        <span>Batal</span>
+        <kbd class="font-mono text-[9px] bg-white px-1 py-0.2 rounded border border-emerald-300">F4</kbd>
+        <Stethoscope class="w-3 h-3 text-emerald-600 inline" />
+        <span>Jasa / Tindakan</span>
       </button>
 
       <button
@@ -4997,10 +5356,8 @@
           <span class="font-bold text-slate-700 block mb-1">Jenis Arus Kas</span>
           <div class="px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-rose-600 flex items-center justify-between select-none">
             <span class="flex items-center gap-1.5">
-              <ArrowDownLeft class="w-4 h-4 text-rose-600" />
               <span>Pengeluaran Kas (OUT)</span>
             </span>
-            <span class="text-[10px] bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded font-mono">Terkunci</span>
           </div>
         </div>
 
@@ -5008,11 +5365,7 @@
           <span class="font-bold text-slate-700 block mb-1">Sumber / Akun Kas</span>
           <div class="px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-amber-700 flex items-center justify-between select-none">
             <span>Kas Kecil / Laci Kasir (KAS_LACI)</span>
-            <span class="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-mono">Terkunci</span>
           </div>
-          <span class="pl-1 text-[10px] text-amber-600 block mt-1 font-medium leading-tight">
-            Memotong saldo fisik kas laci kasir saat ini.
-          </span>
         </div>
 
         <div class="col-span-2">
@@ -5882,8 +6235,11 @@
               <kbd class="px-2 py-0.5 rounded bg-blue-600 text-white font-mono font-bold">F3</kbd>
             </div>
             <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-              <span>Batal / Reset Transaksi</span>
-              <kbd class="px-2 py-0.5 rounded bg-white font-mono font-bold text-slate-800 border">F4</kbd>
+              <span class="flex items-center gap-1.5">
+                <Stethoscope class="w-3.5 h-3.5 text-emerald-600" />
+                <span>Input Jasa & Tindakan Medis</span>
+              </span>
+              <kbd class="px-2 py-0.5 rounded bg-emerald-100 font-mono font-bold text-emerald-900 border border-emerald-300">F4</kbd>
             </div>
             <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
               <span>Kas Keluar / Kas Kecil</span>
@@ -6055,6 +6411,319 @@
             </button>
           {/each}
         {/if}
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- MODAL: BIAYA JASA & TINDAKAN KLINIK -->
+{#if showServiceFeeModal}
+  <div
+    use:portal
+    data-modal-overlay
+    class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/60 backdrop-blur-md z-[110] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+    role="presentation"
+  >
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl border border-slate-200 flex flex-col max-h-[90vh] my-auto animate-fadeIn">
+      <!-- Modal Header -->
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100 flex-shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center border border-emerald-100 shadow-2xs">
+            <Stethoscope class="w-5 h-5" />
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <span>Biaya Jasa & Tindakan Klinik</span>
+            </h3>
+            <p class="text-[11px] text-slate-500">
+              Pilih layanan standar apotek atau input biaya tindakan manual.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onclick={() => {
+            showServiceFeeModal = false;
+            focusSearchInput();
+          }}
+          class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer transition-colors"
+          title="Tutup (Esc)"
+        >
+          <X class="w-5 h-5" />
+        </button>
+      </div>
+
+      <!-- Presets from clinicServices -->
+      <div class="py-3 flex-1 overflow-y-auto space-y-3">
+        {#if clinicServices.some((s) => s.isActive !== false)}
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-[11px] font-bold text-slate-700">Layanan & Tindakan Standar:</span>
+              <span class="text-[10px] text-slate-400 font-medium">Klik untuk memilih tarif preset</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-0.5">
+              {#each clinicServices.filter((s) => s.isActive !== false) as srv}
+                {@const isSelected = modalSelectedServiceId === srv.id}
+                {@const srvName = srv.name || srv.serviceName || srv.code || "Layanan Apotek"}
+                {@const srvTariff = Number(srv.tariff ?? srv.fee ?? 0)}
+                {@const cat = (srv.category || "TINDAKAN").toUpperCase()}
+                {@const badgeClass =
+                  cat.includes("PEMERIKSAAN") || cat.includes("LAB")
+                    ? "bg-sky-50 text-sky-700 border-sky-200/80"
+                    : cat.includes("KONSULTASI")
+                    ? "bg-indigo-50 text-indigo-700 border-indigo-200/80"
+                    : "bg-emerald-50 text-emerald-700 border-emerald-200/80"}
+                <button
+                  type="button"
+                  onclick={() => selectPresetService(srv)}
+                  class="text-left p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-1.5 {isSelected ? 'bg-emerald-50/90 border-emerald-500 ring-2 ring-emerald-500/20 shadow-xs' : 'bg-white hover:bg-slate-50/80 border-slate-200 hover:border-emerald-300'}"
+                >
+                  <div>
+                    <div class="flex items-start justify-between gap-1.5">
+                      <span class="text-xs font-bold text-slate-800 leading-snug">{srvName}</span>
+                      {#if srv.category}
+                        <span class="text-[9px] px-1.5 py-0.5 rounded border font-semibold shrink-0 uppercase {badgeClass}">
+                          {srv.category}
+                        </span>
+                      {/if}
+                    </div>
+                    {#if srv.description}
+                      <p class="text-[10px] text-slate-500 line-clamp-1 mt-0.5 leading-tight">{srv.description}</p>
+                    {/if}
+                  </div>
+                  <div class="pt-1.5 border-t border-slate-100 flex items-center justify-between mt-auto">
+                    <span class="font-mono text-xs font-bold text-emerald-700">Rp {srvTariff.toLocaleString("id-ID")}</span>
+                    {#if isSelected}
+                      <span class="text-[10px] text-emerald-700 font-bold flex items-center gap-0.5 bg-emerald-100/80 px-1.5 py-0.5 rounded-md">
+                        <Check class="w-3 h-3" /> Dipilih
+                      </span>
+                    {/if}
+                  </div>
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
+
+        <!-- Custom / Edit Inputs -->
+        <div class="bg-slate-50/80 p-3.5 rounded-xl border border-slate-200 space-y-2.5">
+          <span class="text-[11px] font-bold text-slate-700 block">Keterangan & Nominal Jasa:</span>
+          <div>
+            <label for="pos-modal-fee-note" class="text-[10px] text-slate-500 font-semibold block mb-0.5">Nama / Catatan Tindakan:</label>
+            <input
+              id="pos-modal-fee-note"
+              type="text"
+              bind:value={modalServiceFeeNote}
+              placeholder="Contoh: Cek Gula Darah Puasa, Injeksi Obat..."
+              class="w-full px-2.5 py-1.5 text-xs bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-800 font-medium"
+            />
+          </div>
+          <div>
+            <label for="pos-modal-fee-amount" class="text-[10px] text-slate-500 font-semibold block mb-0.5">Nominal Biaya Jasa (Rp):</label>
+            <div class="relative">
+              <span class="absolute left-2.5 top-1.5 text-xs text-slate-400 font-mono">Rp</span>
+              <input
+                id="pos-modal-fee-amount"
+                type="number"
+                min="0"
+                step="1000"
+                bind:value={modalServiceFee}
+                placeholder="0"
+                class="w-full pl-8 pr-2.5 py-1.5 text-xs font-mono font-bold text-slate-800 bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="flex items-center justify-between pt-3 border-t border-slate-100 flex-shrink-0">
+        {#if serviceFee > 0 || modalServiceFee > 0}
+          <button
+            type="button"
+            onclick={removeServiceFee}
+            class="px-3 py-1.5 text-xs font-bold text-red-600 hover:text-red-800 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+          >
+            Hapus Jasa
+          </button>
+        {:else}
+          <div></div>
+        {/if}
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            onclick={() => {
+              showServiceFeeModal = false;
+              focusSearchInput();
+            }}
+            class="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            onclick={applyServiceFee}
+            class="px-4 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm transition-colors cursor-pointer"
+          >
+            Terapkan Jasa
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- MODAL: BIAYA ONGKIR & EKSPEDISI PENGIRIMAN -->
+{#if showShippingModal}
+  <div
+    use:portal
+    data-modal-overlay
+    class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/60 backdrop-blur-md z-[110] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+    role="presentation"
+  >
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl border border-slate-200 flex flex-col max-h-[90vh] my-auto animate-fadeIn">
+      <!-- Modal Header -->
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100 flex-shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-orange-50 text-orange-700 flex items-center justify-center border border-orange-100 shadow-2xs">
+            <Truck class="w-5 h-5" />
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <span>Biaya Ongkos Kirim & Kurir</span>
+            </h3>
+            <p class="text-[11px] text-slate-500">
+              Pilih kurir / ekspedisi standar atau input ongkir manual ke keranjang.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onclick={() => {
+            showShippingModal = false;
+            focusSearchInput();
+          }}
+          class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer transition-colors"
+          title="Tutup (Esc)"
+        >
+          <X class="w-5 h-5" />
+        </button>
+      </div>
+
+      <!-- Presets from couriers -->
+      <div class="py-3 flex-1 overflow-y-auto space-y-3">
+        {#if couriers.length > 0}
+          <div>
+            <span class="text-[11px] font-bold text-slate-700 block mb-1.5">Pilihan Kurir & Ekspedisi Tersedia:</span>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {#each couriers as c}
+                {@const isSelected = modalCourierName === c.name}
+                <button
+                  type="button"
+                  onclick={() => selectPresetCourier(c)}
+                  class="text-left p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between {isSelected ? 'bg-orange-50/80 border-orange-500 ring-2 ring-orange-500/20 shadow-xs' : 'bg-slate-50/70 hover:bg-white border-slate-200 hover:border-orange-300'}"
+                >
+                  <div class="flex items-start justify-between gap-1">
+                    <span class="text-xs font-bold text-slate-800">{c.name}</span>
+                    {#if c.code}
+                      <span class="text-[9px] px-1.5 py-0.2 rounded bg-slate-200/70 text-slate-600 font-semibold">{c.code}</span>
+                    {/if}
+                  </div>
+                  <div class="mt-1 flex items-center justify-between">
+                    <span class="font-mono text-xs font-bold text-orange-700">Rp {Number(c.defaultFee || c.defaultCost || 0).toLocaleString("id-ID")}</span>
+                    {#if isSelected}
+                      <span class="text-[10px] text-orange-700 font-bold flex items-center gap-0.5"><Check class="w-3 h-3" /> Dipilih</span>
+                    {/if}
+                  </div>
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
+
+        <!-- Custom / Edit Inputs -->
+        <div class="bg-slate-50/80 p-3.5 rounded-xl border border-slate-200 space-y-2.5">
+          <span class="text-[11px] font-bold text-slate-700 block">Detail Pengiriman:</span>
+          <div>
+            <label for="pos-modal-courier-name" class="text-[10px] text-slate-500 font-semibold block mb-0.5">Nama Kurir / Ekspedisi:</label>
+            <input
+              id="pos-modal-courier-name"
+              type="text"
+              bind:value={modalCourierName}
+              placeholder="Contoh: Kurir Internal Apotek, Grab, J&T..."
+              class="w-full px-2.5 py-1.5 text-xs bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 text-slate-800 font-medium"
+            />
+          </div>
+          <div>
+            <label for="pos-modal-shipping-amount" class="text-[10px] text-slate-500 font-semibold block mb-0.5">Nominal Ongkir (Rp):</label>
+            <div class="relative">
+              <span class="absolute left-2.5 top-1.5 text-xs text-slate-400 font-mono">Rp</span>
+              <input
+                id="pos-modal-shipping-amount"
+                type="number"
+                min="0"
+                step="500"
+                bind:value={modalShippingCost}
+                placeholder="0"
+                class="w-full pl-8 pr-2.5 py-1.5 text-xs font-mono font-bold text-slate-800 bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+              />
+            </div>
+          </div>
+          <div>
+            <label for="pos-modal-delivery-addr" class="text-[10px] text-slate-500 font-semibold block mb-0.5">Alamat Tujuan Pengantaran (Opsional):</label>
+            <input
+              id="pos-modal-delivery-addr"
+              type="text"
+              bind:value={modalDeliveryAddress}
+              placeholder="Jl. Perintis Kemerdekaan No. 12..."
+              class="w-full px-2.5 py-1.5 text-xs bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 text-slate-800 font-medium"
+            />
+          </div>
+          <div>
+            <label for="pos-modal-delivery-phone" class="text-[10px] text-slate-500 font-semibold block mb-0.5">No. Telepon / WhatsApp Penerima (Opsional):</label>
+            <input
+              id="pos-modal-delivery-phone"
+              type="text"
+              bind:value={modalDeliveryPhone}
+              placeholder="08123456789"
+              class="w-full px-2.5 py-1.5 text-xs bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 text-slate-800 font-medium"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="flex items-center justify-between pt-3 border-t border-slate-100 flex-shrink-0">
+        {#if shippingCost > 0 || modalShippingCost > 0 || cart.some(i => i.sku === "SYS-ONGKIR")}
+          <button
+            type="button"
+            onclick={removeShippingFee}
+            class="px-3 py-1.5 text-xs font-bold text-red-600 hover:text-red-800 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+          >
+            Hapus Ongkir
+          </button>
+        {:else}
+          <div></div>
+        {/if}
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            onclick={() => {
+              showShippingModal = false;
+              focusSearchInput();
+            }}
+            class="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            onclick={applyShippingFee}
+            class="px-4 py-1.5 text-xs font-bold text-white bg-orange-600 hover:bg-orange-700 rounded-lg shadow-sm transition-colors cursor-pointer"
+          >
+            Terapkan Ongkir
+          </button>
+        </div>
       </div>
     </div>
   </div>

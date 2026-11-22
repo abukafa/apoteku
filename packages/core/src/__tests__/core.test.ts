@@ -88,6 +88,24 @@ describe("calculateCartTotals", () => {
     expect(result.roundingDifference).toBe(-11);
     expect(result.changeAmount).toBe(3800);
   });
+
+  it("calculates shipping cost and service fee accurately", () => {
+    const result = calculateCartTotals(
+      [{ qty: 1, unitPrice: 50000 }],
+      {
+        taxRatePercent: 0,
+        shippingCost: 10000,
+        serviceFee: 15000,
+        paidAmount: 100000
+      }
+    );
+
+    expect(result.subtotal).toBe(50000);
+    expect(result.shippingCost).toBe(10000);
+    expect(result.serviceFee).toBe(15000);
+    expect(result.grandTotal).toBe(75000);
+    expect(result.changeAmount).toBe(25000);
+  });
 });
 
 describe("selectFefoBatches", () => {

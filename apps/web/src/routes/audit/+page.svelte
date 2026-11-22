@@ -15,6 +15,8 @@
     Store,
     Clock,
     ArrowUpRight,
+    ArrowDownLeft,
+    Wallet,
     Ban,
     Calculator,
     HelpCircle,
@@ -150,6 +152,26 @@
     voidReason: string;
   }
 
+  interface FinanceAuditRow {
+    id: string;
+    branchId: string;
+    branchCode: string;
+    branchName: string;
+    date: string;
+    timeFormatted: string;
+    type: "IN" | "OUT";
+    category: string;
+    account: string;
+    accountLabel: string;
+    refNumber: string;
+    amount: number;
+    operator: string;
+    description: string;
+    hasProofDoc: boolean;
+    auditStatus: "VERIFIED" | "NEED_REVIEW" | "ANOMALY";
+    auditReason: string;
+  }
+
   // Reactive State
   let isLoading = $state(false);
   let branches = $state<any[]>([]);
@@ -159,7 +181,7 @@
       : authStore.user.branchId
   );
 
-  let activeTab = $state<"CASH" | "STOCK" | "FRAUD" | "VOID">("FRAUD");
+  let activeTab = $state<"CASH" | "STOCK" | "FRAUD" | "VOID" | "FINANCE">("FRAUD");
   let searchQuery = $state("");
   let stockFilterStatus = $state<"ALL" | "DIFF" | "DEFICIT" | "SURPLUS" | "MATCHED">("ALL");
   let currentPage = $state(1);
@@ -170,12 +192,22 @@
   let stockAudits = $state<StockOpnameAuditRow[]>([]);
   let fraudCases = $state<FraudCorrelationRow[]>([]);
   let voidItems = $state<VoidAuditRow[]>([]);
+  let financeAudits = $state<FinanceAuditRow[]>([]);
 
   // Modal State
   let selectedFraudCase = $state<FraudCorrelationRow | null>(null);
   let isFraudModalOpen = $state(false);
   let selectedShiftAudit = $state<ShiftAuditRow | null>(null);
   let isShiftModalOpen = $state(false);
+  let selectedFinanceAudit = $state<FinanceAuditRow | null>(null);
+  let isFinanceModalOpen = $state(false);
+
+  // Filter & Verification State untuk Tab 5: Audit Keuangan
+  let financeAccountFilter = $state<"ALL" | "KAS_LACI" | "KAS_BRANKAS" | "BANK_TRANSFER">("ALL");
+  let financeTypeFilter = $state<"ALL" | "IN" | "OUT">("ALL");
+  let financeStatusFilter = $state<"ALL" | "ANOMALY" | "NEED_REVIEW" | "VERIFIED">("ALL");
+  let verifiedFinanceIds = $state<Set<string>>(new Set());
+  let financeAuditNotes = $state<Record<string, string>>({});
 
   // Helper pemeriksa item void yang valid
   function isItemTrulyVoided(it: any): boolean {
@@ -440,7 +472,69 @@
       stockAudits = compiledStockList;
 
       // ----------------------------------------------------
-      // D. OLAH DATA 4: Analisis & Alur Temuan Audit (Audit Trail)
+      // D. OLAH DATA 4: Audit Keuangan & Arus Kas
+      // ----------------------------------------------------
+      const compiledFinanceList: FinanceAuditRow[] = [];
+      const cfEntries = Array.isArray(cashflowRes?.data?.entries) ? cashflowRes.data.entries : [];
+      for (const cf of cfEntries) {
+        if (targetBranch !== "ALL" && cf.branchId && cf.branchId !== targetBranch) continue;
+
+        const hasDoc = Boolean(
+          cf.refNumber &&
+          cf.refNumber !== "-" &&
+          cf.refNumber.trim().length > 0 &&
+          cf.refNumber !== "MANUAL"
+        );
+        const amt = Number(cf.amount || 0);
+        const acc = (cf.account || "KAS_LACI").toUpperCase();
+        const isManuallyVerified = verifiedFinanceIds.has(cf.id);
+
+        let st: FinanceAuditRow["auditStatus"] = "VERIFIED";
+        let reason = "Transaksi memiliki nomor referensi resmi dan dokumen tercatat.";
+
+        if (isManuallyVerified) {
+          st = "VERIFIED";
+          reason = financeAuditNotes[cf.id] || "Telah diverifikasi dan disetujui auditor.";
+        } else if (!hasDoc) {
+          st = "ANOMALY";
+          reason = "Tidak ada nomor referensi / bukti nota fisik pengeluaran resmi.";
+        } else if (cf.type === "OUT" && acc.includes("LACI") && amt > 100000) {
+          st = "NEED_REVIEW";
+          reason = "Pengeluaran uang tunai laci kasir bernilai signifikan (> Rp 100.000).";
+        } else if (!cf.description || cf.description.trim().length < 5 || cf.category.toLowerCase().includes("lain")) {
+          st = "NEED_REVIEW";
+          reason = "Keterangan pengeluaran kurang spesifik, perlu klarifikasi nota fisik.";
+        }
+
+        const bCode = resolveBranchCode(cf.branchId, cf.branchName);
+        let accLabel = "Kas Laci";
+        if (acc.includes("BRANKAS")) accLabel = "Kas Brankas";
+        else if (acc.includes("BANK") || acc.includes("BCA") || acc.includes("TRANSFER") || acc.includes("MANDIRI") || acc.includes("BRI")) accLabel = "Bank Transfer";
+
+        compiledFinanceList.push({
+          id: cf.id,
+          branchId: cf.branchId,
+          branchCode: bCode,
+          branchName: cf.branchName || "Apotek Hafidz Farma",
+          date: cf.time || "-",
+          timeFormatted: cf.time || "-",
+          type: cf.type as "IN" | "OUT",
+          category: cf.category || "Operasional",
+          account: acc,
+          accountLabel: accLabel,
+          refNumber: cf.refNumber || "-",
+          amount: amt,
+          operator: cf.operator || "Staf Keuangan",
+          description: cf.description || "-",
+          hasProofDoc: hasDoc,
+          auditStatus: st,
+          auditReason: reason
+        });
+      }
+      financeAudits = compiledFinanceList;
+
+      // ----------------------------------------------------
+      // E. OLAH DATA 5: Analisis & Alur Temuan Audit (Audit Trail)
       // ----------------------------------------------------
       const compiledAuditFindings: FraudCorrelationRow[] = [];
 
@@ -590,6 +684,63 @@
             trailSteps: steps,
             actionSteps: actions,
             referenceDoc: sh.shiftName,
+            invoiceRef: undefined
+          });
+        }
+      }
+
+      // 3. Temuan Anomali Keuangan: Pengeluaran Kas Tanpa Bukti Nota Resmi
+      for (const fn of financeAudits) {
+        if (fn.auditStatus === "ANOMALY" && fn.type === "OUT") {
+          const steps: AuditTrailStep[] = [
+            {
+              stepNo: 1,
+              title: "Pencatatan Mutasi Kas Keluar",
+              description: `Tercatat pengeluaran uang kas sebesar ${formatRupiah(fn.amount)} pada akun ${fn.accountLabel} (${fn.category}) oleh ${fn.operator}.`,
+              status: "DEFICIT"
+            },
+            {
+              stepNo: 2,
+              title: "Verifikasi Kelengkapan Bukti",
+              description: "Sistem mendeteksi transaksi tidak memiliki nomor dokumen referensi bukti kuitansi atau nota fisik.",
+              status: "WARNING"
+            }
+          ];
+
+          const explanation = `Pengeluaran kas ${formatRupiah(fn.amount)} pada ${fn.branchName} (${fn.category}) tidak menyertakan bukti nomor nota/referensi resmi.`;
+          const actions = [
+            `Minta bukti fisik kuitansi / struk belanja asli kepada operator yang bertugas (${fn.operator}).`,
+            `Lakukan konfirmasi ke penanggung jawab kasir cabang mengenai keabsahan pengeluaran tersebut.`
+          ];
+
+          compiledAuditFindings.push({
+            id: `finding-finance-${fn.id}`,
+            date: fn.date,
+            branchId: fn.branchId,
+            branchCode: fn.branchCode,
+            branchName: fn.branchName,
+            personInCharge: fn.operator,
+            cashierName: fn.operator,
+            shiftName: fn.accountLabel,
+            productId: "-",
+            productName: `Beban ${fn.category}`,
+            docNumber: fn.refNumber !== "-" ? fn.refNumber : undefined,
+            stockDifferenceQty: 0,
+            stockLostValue: 0,
+            cashDifferenceAmount: -fn.amount,
+            voidCount: 0,
+            voidLostValue: 0,
+            findingCategory: "SELISIH_KAS",
+            categoryLabel: "Kas Keluar Tanpa Nota",
+            severityLevel: fn.amount >= 100000 ? "TINGGI" : "SEDANG",
+            suspectedModus: "Pengeluaran Kas Tanpa Bukti",
+            riskLevel: fn.amount >= 100000 ? "TINGGI" : "SEDANG",
+            recommendation: actions[0],
+            evidenceNotes: explanation,
+            auditExplanation: explanation,
+            trailSteps: steps,
+            actionSteps: actions,
+            referenceDoc: fn.refNumber !== "-" ? fn.refNumber : undefined,
             invoiceRef: undefined
           });
         }
@@ -770,6 +921,78 @@
       );
     })
   );
+
+  let filteredFinanceAudits = $derived(
+    financeAudits.filter((f) => {
+      // Filter Akun
+      if (financeAccountFilter !== "ALL") {
+        const acc = f.account.toUpperCase();
+        if (financeAccountFilter === "KAS_LACI" && !acc.includes("LACI")) return false;
+        if (financeAccountFilter === "KAS_BRANKAS" && !acc.includes("BRANKAS")) return false;
+        if (financeAccountFilter === "BANK_TRANSFER" && !acc.includes("BANK") && !acc.includes("TRANSFER") && !acc.includes("BCA")) return false;
+      }
+      // Filter Tipe
+      if (financeTypeFilter !== "ALL" && f.type !== financeTypeFilter) return false;
+      // Filter Status
+      if (financeStatusFilter !== "ALL" && f.auditStatus !== financeStatusFilter) return false;
+
+      // Filter Search
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
+      return (
+        f.description.toLowerCase().includes(q) ||
+        f.category.toLowerCase().includes(q) ||
+        f.refNumber.toLowerCase().includes(q) ||
+        f.operator.toLowerCase().includes(q) ||
+        f.accountLabel.toLowerCase().includes(q) ||
+        (f.branchCode && f.branchCode.toLowerCase().includes(q)) ||
+        (f.branchName && f.branchName.toLowerCase().includes(q))
+      );
+    })
+  );
+
+  let financeTotalIn = $derived(
+    filteredFinanceAudits.filter((f) => f.type === "IN").reduce((sum, f) => sum + f.amount, 0)
+  );
+  let financeTotalOut = $derived(
+    filteredFinanceAudits.filter((f) => f.type === "OUT").reduce((sum, f) => sum + f.amount, 0)
+  );
+  let financeNet = $derived(financeTotalIn - financeTotalOut);
+  let unverifiedFinanceCount = $derived(
+    financeAudits.filter((f) => f.auditStatus !== "VERIFIED").length
+  );
+  let anomalyFinanceCount = $derived(
+    financeAudits.filter((f) => f.auditStatus === "ANOMALY").length
+  );
+
+  function openFinanceDetail(row: FinanceAuditRow) {
+    selectedFinanceAudit = row;
+    isFinanceModalOpen = true;
+  }
+
+  function handleVerifyFinanceAudit(id: string, note?: string) {
+    verifiedFinanceIds.add(id);
+    if (note) financeAuditNotes[id] = note;
+    verifiedFinanceIds = new Set(verifiedFinanceIds);
+    financeAudits = financeAudits.map((f) => {
+      if (f.id === id) {
+        return {
+          ...f,
+          auditStatus: "VERIFIED",
+          auditReason: note || "Telah diverifikasi dan disetujui auditor."
+        };
+      }
+      return f;
+    });
+    if (selectedFinanceAudit && selectedFinanceAudit.id === id) {
+      selectedFinanceAudit = {
+        ...selectedFinanceAudit,
+        auditStatus: "VERIFIED",
+        auditReason: note || "Telah diverifikasi dan disetujui auditor."
+      };
+    }
+    alertStore.toast("Transaksi kas berhasil diverifikasi oleh auditor.", "success", "Verifikasi Keuangan");
+  }
 
   function openFraudDetail(c: FraudCorrelationRow) {
     selectedFraudCase = c;
@@ -1019,6 +1242,32 @@
       </div>
       {#if activeTab === "VOID"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-slate-900 rounded-full"></div>
+      {/if}
+    </button>
+
+    <button
+      type="button"
+      onclick={() => {
+        activeTab = "FINANCE";
+        searchQuery = "";
+      }}
+      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'FINANCE' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-800'}"
+    >
+      <div class="flex items-center gap-2">
+        <Receipt class="w-4 h-4" />
+        <span>5. Audit Keuangan</span>
+        {#if unverifiedFinanceCount > 0}
+          <span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-100 text-amber-700 font-bold">
+            {unverifiedFinanceCount} Perlu Review
+          </span>
+        {:else if financeAudits.length > 0}
+          <span class="px-2 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-700 font-bold">
+            Klop
+          </span>
+        {/if}
+      </div>
+      {#if activeTab === "FINANCE"}
+        <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-teal-600 rounded-full"></div>
       {/if}
     </button>
   </div>
@@ -1389,6 +1638,210 @@
       {/snippet}
     </DataTable>
   {/if}
+
+  <!-- 6. KONTEN TAB: 5. AUDIT KEUANGAN & BUKU KAS -->
+  {#if activeTab === "FINANCE"}
+    <div class="space-y-4">
+      <!-- Finance Mini Metrics Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <div class="p-3.5 rounded-xl bg-white border border-slate-200/80 shadow-xs flex items-center justify-between">
+          <div>
+            <span class="text-[11px] font-semibold text-slate-500 block">Total Kas Masuk (IN)</span>
+            <span class="text-base font-bold font-mono text-emerald-700">+{formatRupiah(financeTotalIn)}</span>
+          </div>
+          <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <ArrowDownLeft class="w-4 h-4" />
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-white border border-slate-200/80 shadow-xs flex items-center justify-between">
+          <div>
+            <span class="text-[11px] font-semibold text-slate-500 block">Total Kas Keluar (OUT)</span>
+            <span class="text-base font-bold font-mono text-rose-600">-{formatRupiah(financeTotalOut)}</span>
+          </div>
+          <div class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+            <ArrowUpRight class="w-4 h-4" />
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-white border border-slate-200/80 shadow-xs flex items-center justify-between">
+          <div>
+            <span class="text-[11px] font-semibold text-slate-500 block">Kas Bersih (Net)</span>
+            <span class="text-base font-bold font-mono {financeNet >= 0 ? 'text-teal-700' : 'text-rose-700'}">{formatRupiah(financeNet)}</span>
+          </div>
+          <div class="w-8 h-8 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
+            <Wallet class="w-4 h-4" />
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-white border border-slate-200/80 shadow-xs flex items-center justify-between">
+          <div>
+            <span class="text-[11px] font-semibold text-slate-500 block">Temuan & Perlu Review</span>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span class="text-base font-bold font-mono {unverifiedFinanceCount > 0 ? 'text-amber-700' : 'text-emerald-700'}">{unverifiedFinanceCount}</span>
+              <span class="text-[11px] text-slate-400">Transaksi</span>
+            </div>
+          </div>
+          <div class="w-8 h-8 rounded-lg {unverifiedFinanceCount > 0 ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'} flex items-center justify-center">
+            <AlertCircle class="w-4 h-4" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Filter Controls Bar -->
+      <div class="bg-white p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-bold text-slate-600 flex items-center gap-1 mr-1">
+            <Filter class="w-3.5 h-3.5 text-teal-600" />
+            <span>Filter:</span>
+          </span>
+
+          <!-- Akun Kas -->
+          <select
+            bind:value={financeAccountFilter}
+            class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-semibold text-slate-700 focus:ring-1 focus:ring-teal-500"
+          >
+            <option value="ALL">Semua Akun Kas</option>
+            <option value="KAS_LACI">Kas Laci Kasir</option>
+            <option value="KAS_BRANKAS">Kas Brankas</option>
+            <option value="BANK_TRANSFER">Bank / Transfer</option>
+          </select>
+
+          <!-- Tipe Mutasi -->
+          <select
+            bind:value={financeTypeFilter}
+            class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-semibold text-slate-700 focus:ring-1 focus:ring-teal-500"
+          >
+            <option value="ALL">Semua Tipe (IN & OUT)</option>
+            <option value="IN">Kas Masuk (IN)</option>
+            <option value="OUT">Kas Keluar (OUT)</option>
+          </select>
+
+          <!-- Status Audit -->
+          <select
+            bind:value={financeStatusFilter}
+            class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-semibold text-slate-700 focus:ring-1 focus:ring-teal-500"
+          >
+            <option value="ALL">Semua Status Audit</option>
+            <option value="ANOMALY">Anomali (Tanpa Bukti Dokumen)</option>
+            <option value="NEED_REVIEW">Perlu Review / Nominal Besar</option>
+            <option value="VERIFIED">Terverifikasi Bersih</option>
+          </select>
+        </div>
+
+        {#if financeAccountFilter !== "ALL" || financeTypeFilter !== "ALL" || financeStatusFilter !== "ALL"}
+          <button
+            type="button"
+            onclick={() => {
+              financeAccountFilter = "ALL";
+              financeTypeFilter = "ALL";
+              financeStatusFilter = "ALL";
+            }}
+            class="text-[11px] font-bold text-teal-700 hover:text-teal-900 underline cursor-pointer"
+          >
+            Reset Filter
+          </button>
+        {/if}
+      </div>
+
+      <!-- Data Table -->
+      <DataTable
+        title="Audit Arus Kas & Pengeluaran Beban"
+        subtitle="Verifikasi mutasi buku kas, pengeluaran operasional (BOP), pelunasan PBF, dan bukti nota fisik"
+        searchPlaceholder="Cari keterangan, kategori, nomor referensi nota, operator..."
+        bind:searchValue={searchQuery}
+        totalCount={filteredFinanceAudits.length}
+        currentPage={1}
+        totalPages={1}
+        pageSize={20}
+        onPageChange={() => {}}
+        onSearchChange={() => {}}
+        isLoading={isLoading}
+        emptyText={searchQuery ? `Tidak ada mutasi keuangan yang cocok dengan "${searchQuery}".` : "Belum ada catatan mutasi buku kas tercatat."}
+        emptyIcon={Receipt}
+      >
+        {#snippet header()}
+          <th class="py-3 px-4 text-left">Waktu & Cabang</th>
+          <th class="py-3 px-4 text-left">Akun & Dokumen</th>
+          <th class="py-3 px-4 text-left">Kategori & Keterangan</th>
+          <th class="py-3 px-4 text-right">Nominal</th>
+          <th class="py-3 px-4 text-left">User</th>
+          <th class="py-3 px-4 text-center">Status Audit</th>
+          <th class="py-3 px-4 text-center">Aksi</th>
+        {/snippet}
+
+        {#snippet rows()}
+          {#each filteredFinanceAudits as f}
+            <tr class="hover:bg-slate-50/60 transition-colors">
+              <td class="py-3 px-4">
+                <div class="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                  {#if f.branchCode && f.branchCode !== "-"}
+                    <span class="font-mono font-bold text-teal-800 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200 text-[10px]" title={f.branchName}>{f.branchCode}</span>
+                  {/if}
+                  <span>{f.branchName}</span>
+                </div>
+                <div class="text-[11px] text-slate-500 font-mono mt-0.5 flex items-center gap-1">
+                  <Clock class="w-3 h-3 text-slate-400 shrink-0" />
+                  <span>{f.timeFormatted}</span>
+                </div>
+              </td>
+
+              <td class="py-3 px-4">
+                <div class="flex items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded text-[10px] font-bold {f.account.includes('BRANKAS') ? 'bg-purple-100 text-purple-800' : f.account.includes('BANK') || f.account.includes('TRANSFER') ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-700'}">
+                    {f.accountLabel}
+                  </span>
+                </div>
+                <div class="font-mono text-[11px] font-bold text-slate-800 mt-1 flex items-center gap-1">
+                  <FileText class="w-3 h-3 text-slate-400 shrink-0" />
+                  <span>{f.refNumber}</span>
+                </div>
+              </td>
+
+              <td class="py-3 px-4 max-w-[260px]">
+                <div class="font-bold text-slate-900 text-xs">{f.category}</div>
+                <div class="text-[11px] text-slate-600 truncate mt-0.5" title={f.description}>
+                  {f.description}
+                </div>
+              </td>
+
+              <td class="py-3 px-4 text-right font-mono text-xs font-black {f.type === 'IN' ? 'text-emerald-700' : 'text-rose-600'}">
+                {f.type === 'IN' ? '+' : '-'}{formatRupiah(f.amount)}
+              </td>
+
+              <td class="py-3 px-4">
+                <div class="font-semibold text-slate-800 text-xs flex items-center gap-1">
+                  <User class="w-3 h-3 text-slate-400 shrink-0" />
+                  <span>{f.operator}</span>
+                </div>
+              </td>
+
+              <td class="py-3 px-4 text-center">
+                {#if f.auditStatus === "VERIFIED"}
+                  <Badge type="SUCCESS" label="TERVERIFIKASI" />
+                {:else if f.auditStatus === "NEED_REVIEW"}
+                  <Badge type="WARNING" label="PERLU REVIEW" />
+                {:else}
+                  <Badge type="DANGER" label="TANPA NOTA" />
+                {/if}
+              </td>
+
+              <td class="py-3 px-4 text-center">
+                <button
+                  type="button"
+                  onclick={() => openFinanceDetail(f)}
+                  class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
+                  title="Periksa bukti & verifikasi audit"
+                >
+                  <Eye class="w-3.5 h-3.5" />
+                </button>
+              </td>
+            </tr>
+          {/each}
+        {/snippet}
+      </DataTable>
+    </div>
+  {/if}
 </div>
 
 <!-- MODAL DETAIL ALUR TEMUAN AUDIT -->
@@ -1708,6 +2161,140 @@
         >
           Tutup
         </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- MODAL DETAIL AUDIT KEUANGAN -->
+{#if isFinanceModalOpen && selectedFinanceAudit}
+  <div
+    use:portal
+    class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
+    onclick={(e) => {
+      if (e.target === e.currentTarget) isFinanceModalOpen = false;
+    }}
+    onkeydown={(e) => {
+      if (e.key === "Escape") isFinanceModalOpen = false;
+    }}
+    role="dialog"
+    tabindex="-1"
+  >
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col">
+      <!-- Modal Header -->
+      <div class="p-4 bg-teal-50/80 border-b border-teal-100 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-lg bg-teal-100 text-teal-800 flex items-center justify-center">
+            <Receipt class="w-4 h-4" />
+          </div>
+          <div>
+            <h3 class="font-bold text-slate-900 text-sm">Pemeriksaan Audit Keuangan</h3>
+            <p class="text-[11px] text-teal-800 font-medium">Verifikasi keabsahan dokumen bukti kas apotek</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onclick={() => (isFinanceModalOpen = false)}
+          class="p-1 rounded-lg text-slate-400 hover:bg-slate-100 transition-colors cursor-pointer"
+        >
+          <X class="w-4 h-4" />
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-5 space-y-4 overflow-y-auto">
+        <!-- 1. Nominal & Tipe Banner -->
+        <div class="p-4 rounded-xl {selectedFinanceAudit.type === 'IN' ? 'bg-emerald-50 border border-emerald-200' : 'bg-rose-50 border border-rose-200'} flex items-center justify-between">
+          <div>
+            <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
+              {selectedFinanceAudit.type === 'IN' ? 'Kas Masuk (Penerimaan)' : 'Kas Keluar (Pengeluaran)'}
+            </span>
+            <div class="text-xl font-black font-mono mt-0.5 {selectedFinanceAudit.type === 'IN' ? 'text-emerald-700' : 'text-rose-600'}">
+              {selectedFinanceAudit.type === 'IN' ? '+' : '-'}{formatRupiah(selectedFinanceAudit.amount)}
+            </div>
+          </div>
+          <div class="text-right">
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold {selectedFinanceAudit.account.includes('BRANKAS') ? 'bg-purple-100 text-purple-800' : selectedFinanceAudit.account.includes('BANK') ? 'bg-blue-100 text-blue-800' : 'bg-slate-200 text-slate-800'}">
+              {selectedFinanceAudit.accountLabel}
+            </span>
+            <div class="text-[11px] text-slate-500 font-medium mt-1">{selectedFinanceAudit.branchName}</div>
+          </div>
+        </div>
+
+        <!-- 2. Rincian Dokumen & Transaksi -->
+        <div class="space-y-2 text-xs border border-slate-200/80 rounded-xl p-3.5 bg-slate-50/50">
+          <div class="flex items-center justify-between pb-2 border-b border-slate-200/60">
+            <span class="text-slate-500 font-medium">No. Referensi / Bukti:</span>
+            <span class="font-mono font-bold text-slate-900">{selectedFinanceAudit.refNumber}</span>
+          </div>
+          <div class="flex items-center justify-between pb-2 border-b border-slate-200/60">
+            <span class="text-slate-500 font-medium">Kategori Biaya:</span>
+            <span class="font-bold text-slate-900">{selectedFinanceAudit.category}</span>
+          </div>
+          <div class="flex items-center justify-between pb-2 border-b border-slate-200/60">
+            <span class="text-slate-500 font-medium">Waktu Transaksi:</span>
+            <span class="font-mono text-slate-800">{selectedFinanceAudit.timeFormatted}</span>
+          </div>
+          <div class="flex items-center justify-between pb-2 border-b border-slate-200/60">
+            <span class="text-slate-500 font-medium">Penanggung Jawab:</span>
+            <span class="font-semibold text-slate-900">{selectedFinanceAudit.operator}</span>
+          </div>
+          <div class="pt-1">
+            <span class="text-slate-500 font-medium block mb-0.5">Keterangan / Keperluan:</span>
+            <p class="text-slate-800 font-medium italic bg-white p-2.5 rounded-lg border border-slate-200/70">
+              "{selectedFinanceAudit.description}"
+            </p>
+          </div>
+        </div>
+
+        <!-- 3. Analisis Hasil Audit Sistem -->
+        <div class="p-3.5 rounded-xl {selectedFinanceAudit.auditStatus === 'VERIFIED' ? 'bg-emerald-50 border border-emerald-200 text-emerald-950' : selectedFinanceAudit.auditStatus === 'NEED_REVIEW' ? 'bg-amber-50 border border-amber-200 text-amber-950' : 'bg-rose-50 border border-rose-200 text-rose-950'}">
+          <div class="flex items-center gap-1.5 font-bold text-xs mb-1">
+            {#if selectedFinanceAudit.auditStatus === "VERIFIED"}
+              <CheckCircle2 class="w-4 h-4 text-emerald-600" />
+              <span>Status Audit: Terverifikasi & Sesuai</span>
+            {:else if selectedFinanceAudit.auditStatus === "NEED_REVIEW"}
+              <AlertTriangle class="w-4 h-4 text-amber-600" />
+              <span>Status Audit: Perlu Review Dokumen</span>
+            {:else}
+              <AlertTriangle class="w-4 h-4 text-rose-600" />
+              <span>Status Audit: Anomali (Bukti Tidak Lengkap)</span>
+            {/if}
+          </div>
+          <p class="text-[11px] opacity-90 leading-relaxed">
+            {selectedFinanceAudit.auditReason}
+          </p>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between shrink-0">
+        <div class="font-mono text-[10px] text-slate-400">
+          ID: {selectedFinanceAudit.id.slice(0, 16)}...
+        </div>
+        <div class="flex items-center gap-2">
+          {#if selectedFinanceAudit.auditStatus !== "VERIFIED"}
+            <button
+              type="button"
+              onclick={() => {
+                if (selectedFinanceAudit) {
+                  handleVerifyFinanceAudit(selectedFinanceAudit.id, "Disetujui secara manual oleh auditor.");
+                }
+              }}
+              class="px-3.5 py-2 rounded-xl bg-teal-700 text-white font-bold text-xs hover:bg-teal-800 transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <CheckCircle2 class="w-3.5 h-3.5" />
+              <span>Verifikasi & Setujui</span>
+            </button>
+          {/if}
+          <button
+            type="button"
+            onclick={() => (isFinanceModalOpen = false)}
+            class="px-4 py-2 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            Tutup
+          </button>
+        </div>
       </div>
     </div>
   </div>

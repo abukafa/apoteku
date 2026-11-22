@@ -876,7 +876,6 @@ export class PosService {
                   doseVerified: true,
                   noInteraction: true,
                   notes: trx.notes || `Pelayanan Resep Kasir (Nota ${trx.invoiceNo})`,
-                  createdAt: new Date(trx.createdAt),
                   updatedAt: new Date()
                 });
               } else {

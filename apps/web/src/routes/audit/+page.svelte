@@ -1399,14 +1399,14 @@
           <tr class="hover:bg-slate-50/60 transition-colors">
             <td class="py-3 px-4">
               <div class="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                <span>{s.shiftName}</span>
                 {#if s.branchCode && s.branchCode !== "-"}
                   <span class="font-mono font-bold text-slate-700 bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200/70 text-[10px]" title={s.branchName}>{s.branchCode}</span>
                 {/if}
+                <span class="text-slate-500">Shift #{s.shiftNumber}</span>
               </div>
               <div class="text-[11px] text-slate-800 flex items-center gap-1.5 mt-0.5 font-medium">
                 <User class="w-3.5 h-3.5 text-brand-blue shrink-0" />
-                <span class="font-semibold text-slate-900">{s.cashierName}</span>
+                <span class="font-semibold text-brand-blue">{s.cashierName}</span>
               </div>
               <div class="text-[10px] text-slate-400 font-mono mt-0.5 flex items-center gap-1">
                 <Clock class="w-3 h-3 text-slate-400 shrink-0" />
@@ -2012,7 +2012,7 @@
           </div>
           <div>
             <h3 class="font-bold text-slate-900 text-sm">Rincian Rekonsiliasi Kas Laci</h3>
-            <p class="text-[11px] text-slate-500 mt-0.5">{selectedShiftAudit.shiftName} &bull; {selectedShiftAudit.branchName}</p>
+            <p class="text-[11px] text-slate-500 mt-0.5">Shift #{selectedShiftAudit.shiftNumber} &bull; {selectedShiftAudit.branchName}</p>
           </div>
         </div>
         <button

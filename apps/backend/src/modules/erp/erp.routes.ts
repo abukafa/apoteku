@@ -339,7 +339,12 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           paidAmount: schema.salesTransactions.paidAmount
         })
         .from(schema.salesTransactions)
-        .where(sql`CAST(${schema.salesTransactions.grandTotal} AS numeric) > CAST(${schema.salesTransactions.paidAmount} AS numeric)`)
+        .where(
+          and(
+            eq(schema.salesTransactions.status, "COMPLETED"),
+            sql`CAST(${schema.salesTransactions.grandTotal} AS numeric) > CAST(${schema.salesTransactions.paidAmount} AS numeric)`
+          )
+        )
         .orderBy(desc(schema.salesTransactions.createdAt))
         .limit(1);
 
@@ -1122,7 +1127,12 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         })
         .from(schema.salesTransactions)
         .leftJoin(schema.customers, eq(schema.salesTransactions.customerId, schema.customers.id))
-        .where(sql`${schema.salesTransactions.grandTotal} > ${schema.salesTransactions.paidAmount}`)
+        .where(
+          and(
+            eq(schema.salesTransactions.status, "COMPLETED"),
+            sql`${schema.salesTransactions.grandTotal} > ${schema.salesTransactions.paidAmount}`
+          )
+        )
         .orderBy(desc(schema.salesTransactions.createdAt));
 
       const mapped = unpaidSales.map((s) => {

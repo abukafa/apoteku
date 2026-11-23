@@ -14,7 +14,9 @@
     Eye,
     Store,
     X,
-    Trash2
+    Trash2,
+    Banknote,
+    DollarSign
   } from "lucide-svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import MetricCard from "$lib/components/ui/MetricCard.svelte";
@@ -23,12 +25,18 @@
   import { compareTableValues, type SortDirection, type SortState } from "$lib/components/ui/DataTable.types";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Select from "$lib/components/ui/Select.svelte";
+  import CashDenominationCounter from "$lib/components/pos/CashDenominationCounter.svelte";
   import { portal } from "$lib/actions/portal";
   import { api } from "$lib/services/api";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
-  import { formatRupiah, calculateCashierShiftReconciliation } from "@apoteku/core";
+  import {
+    formatRupiah,
+    calculateCashierShiftReconciliation,
+    formatDenominationNotes,
+    type DenominationCounts
+  } from "@apoteku/core";
 
   interface CashLedgerEntry {
     id: string;
@@ -85,6 +93,8 @@
   let isCloseShiftModalOpen = $state(false);
   let selectedShiftForClose = $state<CashierShiftRecord | null>(null);
   let actualCountedCashInput = $state(0);
+  let closeShiftMode = $state<"DENOMINATION" | "DIRECT">("DIRECT");
+  let closeShiftDenomCounts = $state<DenominationCounts>({});
   let closeShiftNotes = $state("");
   let closeShiftRecon = $derived.by(() => {
     if (!selectedShiftForClose) return null;
@@ -461,6 +471,8 @@
     selectedShiftForClose = shift;
     actualCountedCashInput = shift.expectedCash;
     closeShiftNotes = "Setoran fisik laci kasir sesuai";
+    closeShiftMode = "DIRECT";
+    closeShiftDenomCounts = {};
     isCloseShiftModalOpen = true;
   }
 
@@ -468,10 +480,15 @@
     if (!selectedShiftForClose) return;
     isClosingShift = true;
     try {
+      let finalNotes = closeShiftNotes;
+      if (closeShiftMode === "DENOMINATION" && Object.keys(closeShiftDenomCounts).length > 0) {
+        finalNotes = formatDenominationNotes(closeShiftDenomCounts, closeShiftNotes);
+      }
+
       const res = await api.shift.close({
         shiftId: selectedShiftForClose.id,
         actualCash: Number(actualCountedCashInput),
-        notes: closeShiftNotes
+        notes: finalNotes
       });
 
       if (res?.success) {
@@ -1083,8 +1100,8 @@
     }}
     role="presentation"
   >
-    <div class="bg-white/95 backdrop-blur-xl rounded-2xl max-w-md w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto text-xs">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+    <div class="bg-white/95 backdrop-blur-xl rounded-2xl {closeShiftMode === 'DENOMINATION' ? 'max-w-xl' : 'max-w-md'} w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto text-xs max-h-[92vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3 flex-shrink-0">
         <div class="flex items-center gap-2 text-slate-900 font-bold text-sm">
           <Lock class="w-5 h-5 text-brand-red-600" />
           <span>Tutup & Rekonsiliasi Shift Kasir</span>
@@ -1098,67 +1115,97 @@
         </button>
       </div>
 
-      <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1.5">
-        <div class="flex justify-between">
-          <span class="text-slate-500">Kode Shift:</span>
-          <strong class="font-mono text-brand-blue">{selectedShiftForClose.shiftCode}</strong>
-        </div>
-        <div class="flex justify-between">
-          <span class="text-slate-500">Kasir:</span>
-          <strong>{selectedShiftForClose.cashierName} ({selectedShiftForClose.shiftLabel})</strong>
-        </div>
-        <div class="flex justify-between">
-          <span class="text-slate-500">Modal Awal Laci:</span>
-          <strong class="font-mono">{formatRupiah(selectedShiftForClose.initialCash)}</strong>
-        </div>
-        <div class="flex justify-between">
-          <span class="text-slate-500">Non-Tunai (QRIS/EDC):</span>
-          <strong class="font-mono text-emerald-700">{formatRupiah(selectedShiftForClose.totalNonCash)}</strong>
-        </div>
-        {#if (selectedShiftForClose.pettyCashOut ?? 0) > 0}
-          <div class="flex justify-between text-amber-800 bg-amber-50 px-2 py-1 rounded-lg border border-amber-200">
-            <span>Pengeluaran Kas Kecil Laci:</span>
-            <strong class="font-mono text-brand-red-600">- {formatRupiah(selectedShiftForClose.pettyCashOut || 0)}</strong>
+      <div class="space-y-3 overflow-y-auto pr-1">
+        <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1.5">
+          <div class="flex justify-between">
+            <span class="text-slate-500">Kode Shift:</span>
+            <strong class="font-mono text-brand-blue">{selectedShiftForClose.shiftCode}</strong>
           </div>
-        {/if}
-        {#if (selectedShiftForClose.pettyCashIn ?? 0) > 0}
-          <div class="flex justify-between text-emerald-800 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200">
-            <span>Pemasukan / Modal Kas Laci:</span>
-            <strong class="font-mono text-emerald-600">+ {formatRupiah(selectedShiftForClose.pettyCashIn || 0)}</strong>
+          <div class="flex justify-between">
+            <span class="text-slate-500">Kasir:</span>
+            <strong>{selectedShiftForClose.cashierName} ({selectedShiftForClose.shiftLabel})</strong>
           </div>
-        {/if}
-        {#if (selectedShiftForClose.cashRefunds ?? 0) > 0}
-          <div class="flex justify-between text-rose-800 bg-rose-50 px-2 py-1 rounded-lg border border-rose-200">
-            <span>Refund Retur Penjualan:</span>
-            <strong class="font-mono text-rose-600">- {formatRupiah(selectedShiftForClose.cashRefunds || 0)}</strong>
+          <div class="flex justify-between">
+            <span class="text-slate-500">Modal Awal Laci:</span>
+            <strong class="font-mono">{formatRupiah(selectedShiftForClose.initialCash)}</strong>
           </div>
-        {/if}
-        <div class="pt-2 border-t border-slate-200 flex justify-between font-bold text-sm">
-          <span>Tunai Sistem (Expected):</span>
-          <span class="font-mono text-slate-900">{formatRupiah(selectedShiftForClose.expectedCash)}</span>
+          <div class="flex justify-between">
+            <span class="text-slate-500">Non-Tunai (QRIS/EDC):</span>
+            <strong class="font-mono text-emerald-700">{formatRupiah(selectedShiftForClose.totalNonCash)}</strong>
+          </div>
+          {#if (selectedShiftForClose.pettyCashOut ?? 0) > 0}
+            <div class="flex justify-between text-amber-800 bg-amber-50 px-2 py-1 rounded-lg border border-amber-200">
+              <span>Pengeluaran Kas Kecil Laci:</span>
+              <strong class="font-mono text-brand-red-600">- {formatRupiah(selectedShiftForClose.pettyCashOut || 0)}</strong>
+            </div>
+          {/if}
+          {#if (selectedShiftForClose.pettyCashIn ?? 0) > 0}
+            <div class="flex justify-between text-emerald-800 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200">
+              <span>Pemasukan / Modal Kas Laci:</span>
+              <strong class="font-mono text-emerald-600">+ {formatRupiah(selectedShiftForClose.pettyCashIn || 0)}</strong>
+            </div>
+          {/if}
+          {#if (selectedShiftForClose.cashRefunds ?? 0) > 0}
+            <div class="flex justify-between text-rose-800 bg-rose-50 px-2 py-1 rounded-lg border border-rose-200">
+              <span>Refund Retur Penjualan:</span>
+              <strong class="font-mono text-rose-600">- {formatRupiah(selectedShiftForClose.cashRefunds || 0)}</strong>
+            </div>
+          {/if}
+          <div class="pt-2 border-t border-slate-200 flex justify-between font-bold text-sm">
+            <span>Tunai Sistem (Expected):</span>
+            <span class="font-mono text-slate-900">{formatRupiah(selectedShiftForClose.expectedCash)}</span>
+          </div>
         </div>
-      </div>
 
-      <div class="space-y-3">
-        <div>
-          <label for="cls-actual" class="font-bold text-slate-700 block mb-1">Uang Tunai Fisik Dihitung di Laci (Rp)</label>
-          <input
-            id="cls-actual"
-            type="number"
-            bind:value={actualCountedCashInput}
-            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-brand-blue text-sm"
-          />
-          <div class="mt-1 font-mono text-[11px] {closeShiftRecon?.status === 'BALANCED' ? 'text-emerald-600' : 'text-brand-red-600'} font-bold">
-            Selisih: {formatRupiah(closeShiftRecon?.cashDifference ?? 0)}
-            {#if closeShiftRecon?.status === "SURPLUS"}
-              (Surplus / Kas Lebih)
-            {:else if closeShiftRecon?.status === "DEFICIT"}
-              (Defisit / Kas Kurang)
-            {:else}
-              (Seimbang / Sesuai)
-            {/if}
-          </div>
+        <!-- TAB SWITCH: HITUNG PECAHAN VS MANUAL -->
+        <div class="flex items-center p-1 bg-slate-100 rounded-xl gap-1">
+          <button
+            type="button"
+            onclick={() => (closeShiftMode = "DENOMINATION")}
+            class="flex-1 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 {closeShiftMode === 'DENOMINATION' ? 'bg-white text-blue-800 shadow-sm' : 'text-slate-600 hover:text-slate-900'}"
+          >
+            <Banknote class="w-3.5 h-3.5" />
+            Hitung Pecahan
+          </button>
+          <button
+            type="button"
+            onclick={() => (closeShiftMode = "DIRECT")}
+            class="flex-1 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 {closeShiftMode === 'DIRECT' ? 'bg-white text-blue-800 shadow-sm' : 'text-slate-600 hover:text-slate-900'}"
+          >
+            <DollarSign class="w-3.5 h-3.5" />
+            Input Manual
+          </button>
         </div>
+
+        {#if closeShiftMode === "DENOMINATION"}
+          <CashDenominationCounter
+            bind:counts={closeShiftDenomCounts}
+            expectedCash={selectedShiftForClose.expectedCash}
+            onTotalChange={(tot) => {
+              actualCountedCashInput = tot;
+            }}
+          />
+        {:else}
+          <div>
+            <label for="cls-actual" class="font-bold text-slate-700 block mb-1">Uang Tunai Fisik Dihitung di Laci (Rp)</label>
+            <input
+              id="cls-actual"
+              type="number"
+              bind:value={actualCountedCashInput}
+              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-brand-blue text-sm"
+            />
+            <div class="mt-1 font-mono text-[11px] {closeShiftRecon?.status === 'BALANCED' ? 'text-emerald-600' : 'text-brand-red-600'} font-bold">
+              Selisih: {formatRupiah(closeShiftRecon?.cashDifference ?? 0)}
+              {#if closeShiftRecon?.status === "SURPLUS"}
+                (Surplus / Kas Lebih)
+              {:else if closeShiftRecon?.status === "DEFICIT"}
+                (Defisit / Kas Kurang)
+              {:else}
+                (Seimbang / Sesuai)
+              {/if}
+            </div>
+          </div>
+        {/if}
 
         <div>
           <label for="cls-notes" class="font-bold text-slate-700 block mb-1">Catatan Rekonsiliasi</label>
@@ -1171,7 +1218,7 @@
         </div>
       </div>
 
-      <div class="border-t border-slate-100 pt-3 flex justify-end gap-2">
+      <div class="border-t border-slate-100 pt-3 flex justify-end gap-2 flex-shrink-0">
         <button
           type="button"
           onclick={() => (isCloseShiftModalOpen = false)}

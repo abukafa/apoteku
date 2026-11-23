@@ -16,7 +16,9 @@
   import {
     calculateCartTotals,
     selectFefoBatches,
-    calculateCashierShiftReconciliation
+    calculateCashierShiftReconciliation,
+    formatDenominationNotes,
+    type DenominationCounts
   } from "@apoteku/core";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { alertStore } from "$lib/stores/alertStore.svelte";
@@ -32,6 +34,7 @@
     type ThermalReceiptData
   } from "$lib/components/ui/ThermalReceiptSheet.svelte";
   import ThermalReceiptPaper from "$lib/components/ui/ThermalReceiptPaper.svelte";
+  import CashDenominationCounter from "$lib/components/pos/CashDenominationCounter.svelte";
   import {
     Search,
     ShoppingCart,
@@ -73,7 +76,10 @@
     MapPin,
     Check,
     Maximize2,
-    Minimize2
+    Minimize2,
+    Banknote,
+    Coins,
+    History
   } from "lucide-svelte";
 
   // 1. Cabang & Tenant State
@@ -971,10 +977,14 @@
             subtotal: totals.subtotal,
             discountPercent: invoiceDiscountPercent,
             discountAmount: totals.totalDiscount,
-            taxPercent: 0,
-            taxAmount: 0,
+            taxPercent: isTaxApplied ? 11 : 0,
+            taxAmount: totals.taxAmount,
             tuslahAmount: totalTuslah,
             embalaseAmount: totalEmbalase,
+            shippingCost: Number(shippingCost || 0),
+            shippingCourier: courierName || null,
+            serviceFee: Number(serviceFee || 0),
+            serviceFeeNote: serviceFeeNote || (cart.some(i => i.sku === "SYS-JASA") ? "Layanan Jasa Kasir" : null),
             grandTotal: totals.grandTotal,
             paidAmount: 0,
             changeAmount: 0,
@@ -1103,6 +1113,9 @@
   let shiftPettyCashOut = $state(0);
   let shiftPettyCashIn = $state(0);
   let shiftActualCash = $state(0);
+  let shiftCloseMode = $state<"DENOMINATION" | "DIRECT">("DENOMINATION");
+  let shiftDenomCounts = $state<DenominationCounts>({});
+  let lastClosedShift = $state<any | null>(null);
   let shiftReconciliation = $derived(
     calculateCashierShiftReconciliation({
       initialCash: shiftInitialCash,
@@ -2005,10 +2018,16 @@
 
     if (networkStore.effectiveOnline) {
       api.pos.getActiveShift(selectedBranchId).then((res) => {
-        if (res?.success && res.shift) {
-          activeShift = res.shift;
-          shiftInitialCash = res.shift.initialCash || 0;
-          shiftActualCash = res.shift.expectedCash || res.shift.initialCash || 0;
+        if (res?.success) {
+          if (res.shift) {
+            activeShift = res.shift;
+            shiftInitialCash = res.shift.initialCash || 0;
+            shiftActualCash = res.shift.expectedCash || res.shift.initialCash || 0;
+            lastClosedShift = null;
+          } else {
+            activeShift = null;
+            lastClosedShift = res.lastClosedShift || null;
+          }
         }
       }).catch(() => {});
     }
@@ -2791,15 +2810,21 @@
     if (!networkStore.effectiveOnline) return;
     try {
       const res = await api.pos.getActiveShift(selectedBranchId);
-      if (res?.success && res.shift) {
-        activeShift = res.shift;
-        shiftInitialCash = Number(res.shift.initialCash || 0);
-        shiftCashSales = Number(res.shift.cashSales || res.shift.currentCashSales || 0);
-        shiftQrisSales = Number(res.shift.qrisSales || res.shift.currentNonCashSales || 0);
-        shiftCashRefunds = Number(res.shift.currentCashRefunds ?? res.shift.cashRefunds ?? 0);
-        shiftPettyCashOut = Number(res.shift.pettyCashOut || 0);
-        shiftPettyCashIn = Number(res.shift.pettyCashIn || 0);
-        shiftActualCash = Number(res.shift.expectedCash || res.shift.initialCash || 0);
+      if (res?.success) {
+        if (res.shift) {
+          activeShift = res.shift;
+          shiftInitialCash = Number(res.shift.initialCash || 0);
+          shiftCashSales = Number(res.shift.cashSales || res.shift.currentCashSales || 0);
+          shiftQrisSales = Number(res.shift.qrisSales || res.shift.currentNonCashSales || 0);
+          shiftCashRefunds = Number(res.shift.currentCashRefunds ?? res.shift.cashRefunds ?? 0);
+          shiftPettyCashOut = Number(res.shift.pettyCashOut || 0);
+          shiftPettyCashIn = Number(res.shift.pettyCashIn || 0);
+          shiftActualCash = Number(res.shift.expectedCash || res.shift.initialCash || 0);
+          lastClosedShift = null;
+        } else {
+          activeShift = null;
+          lastClosedShift = res.lastClosedShift || null;
+        }
       }
     } catch (e) {
       console.warn("[POS] Gagal memuat data shift kasir terbaru:", e);
@@ -3684,6 +3709,8 @@
       return;
     }
     isShiftModalOpen = true;
+    shiftCloseMode = "DENOMINATION";
+    shiftDenomCounts = {};
 
     if (!activeShift) {
       const currentHour = new Date().getHours();
@@ -3695,15 +3722,21 @@
     if (networkStore.effectiveOnline) {
       try {
         const res = await api.pos.getActiveShift(selectedBranchId);
-        if (res?.success && res.shift) {
-          activeShift = res.shift;
-          shiftInitialCash = Number(res.shift.initialCash || 0);
-          shiftCashSales = Number(res.shift.cashSales || res.shift.currentCashSales || 0);
-          shiftQrisSales = Number(res.shift.qrisSales || res.shift.currentNonCashSales || 0);
-          shiftCashRefunds = Number(res.shift.currentCashRefunds ?? res.shift.cashRefunds ?? 0);
-          shiftPettyCashOut = Number(res.shift.pettyCashOut || 0);
-          shiftPettyCashIn = Number(res.shift.pettyCashIn || 0);
-          shiftActualCash = Number(res.shift.expectedCash ?? (shiftInitialCash + shiftCashSales - shiftCashRefunds + shiftPettyCashIn - shiftPettyCashOut));
+        if (res?.success) {
+          if (res.shift) {
+            activeShift = res.shift;
+            shiftInitialCash = Number(res.shift.initialCash || 0);
+            shiftCashSales = Number(res.shift.cashSales || res.shift.currentCashSales || 0);
+            shiftQrisSales = Number(res.shift.qrisSales || res.shift.currentNonCashSales || 0);
+            shiftCashRefunds = Number(res.shift.currentCashRefunds ?? res.shift.cashRefunds ?? 0);
+            shiftPettyCashOut = Number(res.shift.pettyCashOut || 0);
+            shiftPettyCashIn = Number(res.shift.pettyCashIn || 0);
+            shiftActualCash = Number(res.shift.expectedCash ?? (shiftInitialCash + shiftCashSales - shiftCashRefunds + shiftPettyCashIn - shiftPettyCashOut));
+            lastClosedShift = null;
+          } else {
+            activeShift = null;
+            lastClosedShift = res.lastClosedShift || null;
+          }
         }
       } catch (err) {
         console.warn("[POS] Gagal memuat rekap shift kasir dari API:", err);
@@ -3750,10 +3783,24 @@
 
   async function handleCloseShift() {
     if (heldCarts.length > 0) {
-      const confirmClose = confirm(
-        `Perhatian: Terdapat ${heldCarts.length} draft transaksi yang belum diselesaikan/dibatalkan.\n\nApakah Anda yakin ingin tetap menutup shift? (Draft yang tersisa dapat dilanjutkan pada shift berikutnya).`
-      );
+      const confirmClose = await alertStore.confirm({
+        type: "warning",
+        title: "Draft Transaksi Belum Selesai",
+        message: `Terdapat ${heldCarts.length} draft transaksi yang belum diselesaikan atau dibatalkan.`,
+        details: [
+          "Draft yang tersisa tidak akan hilang dan dapat dilanjutkan pada shift berikutnya.",
+          "Apakah Anda yakin ingin tetap menutup shift kasir sekarang?"
+        ],
+        confirmText: "Ya, Tetap Tutup Shift",
+        cancelText: "Batal",
+        confirmClass: "bg-amber-600 hover:bg-amber-700 text-white"
+      });
       if (!confirmClose) return;
+    }
+
+    let finalNotes = shiftNotes;
+    if (shiftCloseMode === "DENOMINATION" && Object.keys(shiftDenomCounts).length > 0) {
+      finalNotes = formatDenominationNotes(shiftDenomCounts, shiftNotes);
     }
 
     if (activeShift?.id) {
@@ -3761,10 +3808,10 @@
         if (networkStore.effectiveOnline) {
           await api.pos.closeShift(activeShift.id, {
             actualCash: shiftActualCash,
-            notes: shiftNotes
+            notes: finalNotes
           });
         }
-        await mockApi.closeShift(activeShift.id, shiftActualCash, shiftNotes);
+        await mockApi.closeShift(activeShift.id, shiftActualCash, finalNotes);
         activeShift = null;
       } catch (e) {
         console.warn("Failed to close shift:", e);
@@ -5783,13 +5830,13 @@
     class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/50 backdrop-blur-md z-[100] flex items-center justify-center p-4 overflow-y-auto"
     role="presentation"
   >
-    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-auto">
-      <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+    <div class="bg-white rounded-2xl {activeShift && shiftCloseMode === 'DENOMINATION' ? 'max-w-xl' : 'max-w-md'} w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] flex flex-col">
+      <div class="flex items-center justify-between pb-2 border-b border-slate-100 flex-shrink-0">
         <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
           <Clock class="w-4 h-4 text-blue-600" />
           <span>Rekonsiliasi & Shift Kasir (F10)</span>
         </h3>
-        <button onclick={() => (isShiftModalOpen = false)} class="text-slate-400 hover:text-slate-600 p-1">
+        <button onclick={() => (isShiftModalOpen = false)} class="text-slate-400 hover:text-slate-600 p-1" aria-label="Tutup Modal Shift">
           <X class="w-4 h-4" />
         </button>
       </div>
@@ -5800,7 +5847,8 @@
           <span>{shiftClosureSuccess}</span>
         </div>
       {:else if !activeShift}
-        <div class="space-y-3 text-xs">
+        <!-- BUKA SHIFT -->
+        <div class="space-y-3 text-xs overflow-y-auto pr-1">
           <div class="bg-amber-50 p-3 rounded-xl border border-amber-200 text-amber-900 space-y-1">
             <span class="font-bold flex items-center gap-1.5">
               <AlertCircle class="w-4 h-4 text-amber-600" />
@@ -5847,7 +5895,7 @@
           </div>
         </div>
 
-        <div class="border-t border-slate-100 pt-3 flex items-center justify-end gap-2">
+        <div class="border-t border-slate-100 pt-3 flex items-center justify-end gap-2 flex-shrink-0">
           <button
             type="button"
             onclick={() => (isShiftModalOpen = false)}
@@ -5864,8 +5912,10 @@
           </button>
         </div>
       {:else}
-        <div class="space-y-3 text-xs">
-          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+        <!-- TUTUP SHIFT -->
+        <div class="space-y-3 text-xs overflow-y-auto scrollbar-minimalist pr-1">
+          <!-- RINGKASAN DATA SISTEM -->
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5">
             <div class="flex justify-between text-slate-600">
               <span>Modal Awal Kas:</span>
               <span class="font-mono font-bold text-slate-800">Rp {shiftInitialCash.toLocaleString("id-ID")}</span>
@@ -5880,30 +5930,86 @@
                 <span class="font-mono font-bold text-red-600">- Rp {shiftPettyCashOut.toLocaleString("id-ID")}</span>
               </div>
             {/if}
+            {#if shiftPettyCashIn > 0}
+              <div class="flex justify-between text-emerald-800">
+                <span>Pemasukan Kas Kecil:</span>
+                <span class="font-mono font-bold text-emerald-600">+ Rp {shiftPettyCashIn.toLocaleString("id-ID")}</span>
+              </div>
+            {/if}
+            {#if shiftCashRefunds > 0}
+              <div class="flex justify-between text-rose-800">
+                <span>Retur Tunai:</span>
+                <span class="font-mono font-bold text-rose-600">- Rp {shiftCashRefunds.toLocaleString("id-ID")}</span>
+              </div>
+            {/if}
             <div class="pt-2 border-t border-slate-200 flex justify-between font-bold text-blue-900">
-              <span>Uang Seharusnya di Laci:</span>
+              <span>Uang Seharusnya di Laci (Expected):</span>
               <span class="font-mono text-sm">Rp {shiftExpectedCash.toLocaleString("id-ID")}</span>
             </div>
           </div>
 
-          <div>
-            <label for="pos-shift-actual-cash" class="font-bold text-slate-700 block mb-1">Fisik Kas Aktual di Laci (Rp):</label>
-            <input
-              bind:this={shiftActualCashInputEl}
-              id="pos-shift-actual-cash"
-              type="number"
-              bind:value={shiftActualCash}
-              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-slate-900 text-sm"
-            />
+          <!-- TAB SWITCH: HITUNG PECAHAN VS MANUAL -->
+          <div class="flex items-center p-1 bg-slate-100 rounded-xl gap-1">
+            <button
+              type="button"
+              onclick={() => (shiftCloseMode = "DENOMINATION")}
+              class="flex-1 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 {shiftCloseMode === 'DENOMINATION' ? 'bg-white text-blue-800 shadow-sm' : 'text-slate-600 hover:text-slate-900'}"
+            >
+              <Banknote class="w-3.5 h-3.5" />
+              Hitung Pecahan
+            </button>
+            <button
+              type="button"
+              onclick={() => (shiftCloseMode = "DIRECT")}
+              class="flex-1 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 {shiftCloseMode === 'DIRECT' ? 'bg-white text-blue-800 shadow-sm' : 'text-slate-600 hover:text-slate-900'}"
+            >
+              <DollarSign class="w-3.5 h-3.5" />
+              Input Manual
+            </button>
           </div>
 
-          <div class="p-2.5 rounded-xl border text-xs font-bold flex justify-between items-center {shiftDiscrepancy === 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-600 border-red-200'}">
-            <span>Selisih Kas Fisik:</span>
-            <span class="font-mono">{shiftDiscrepancy === 0 ? 'Seimbang (Rp 0)' : `Selisih Rp ${shiftDiscrepancy.toLocaleString('id-ID')}`}</span>
+          <!-- MODE HITUNG PECAHAN -->
+          {#if shiftCloseMode === "DENOMINATION"}
+            <CashDenominationCounter
+              bind:counts={shiftDenomCounts}
+              expectedCash={shiftExpectedCash}
+              onTotalChange={(tot) => {
+                shiftActualCash = tot;
+              }}
+            />
+          {:else}
+            <!-- MODE INPUT LANGSUNG -->
+            <div>
+              <label for="pos-shift-actual-cash" class="font-bold text-slate-700 block mb-1">Fisik Kas Aktual di Laci (Rp):</label>
+              <input
+                bind:this={shiftActualCashInputEl}
+                id="pos-shift-actual-cash"
+                type="number"
+                bind:value={shiftActualCash}
+                class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-slate-900 text-sm"
+              />
+            </div>
+
+            <div class="p-2.5 rounded-xl border text-xs font-bold flex justify-between items-center {shiftDiscrepancy === 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-600 border-red-200'}">
+              <span>Selisih Kas Fisik:</span>
+              <span class="font-mono">{shiftDiscrepancy === 0 ? 'Seimbang (Rp 0)' : `Selisih Rp ${shiftDiscrepancy.toLocaleString('id-ID')}`}</span>
+            </div>
+          {/if}
+
+          <!-- CATATAN TAMBAHAN -->
+          <div>
+            <label for="pos-shift-close-notes" class="font-bold text-slate-700 block mb-1">Catatan Tambahan (Opsional):</label>
+            <input
+              id="pos-shift-close-notes"
+              type="text"
+              bind:value={shiftNotes}
+              placeholder="Keterangan kondisi kasir / selisih jika ada..."
+              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs"
+            />
           </div>
         </div>
 
-        <div class="border-t border-slate-100 pt-3 flex items-center justify-end gap-2">
+        <div class="border-t border-slate-100 pt-3 flex items-center justify-end gap-2 flex-shrink-0">
           <button
             type="button"
             onclick={() => (isShiftModalOpen = false)}

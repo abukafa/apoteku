@@ -1300,9 +1300,36 @@ export class PosService {
         .limit(1);
 
       if (shiftRows.length === 0) {
+        // Ambil 1 shift terakhir yang baru ditutup untuk referensi modal estafet kasir
+        let lastClosedShift = null;
+        try {
+          const [lastClosed] = await db
+            .select({
+              id: schema.cashierShifts.id,
+              shiftNumber: schema.cashierShifts.shiftNumber,
+              endTime: schema.cashierShifts.endTime,
+              actualCash: schema.cashierShifts.actualCash,
+              expectedCash: schema.cashierShifts.expectedCash,
+              notes: schema.cashierShifts.notes,
+              userName: schema.users.fullName
+            })
+            .from(schema.cashierShifts)
+            .leftJoin(schema.users, eq(schema.cashierShifts.userId, schema.users.id))
+            .where(
+              and(
+                eq(schema.cashierShifts.branchId, targetBranch),
+                eq(schema.cashierShifts.isOpen, false)
+              )
+            )
+            .orderBy(desc(schema.cashierShifts.endTime))
+            .limit(1);
+          if (lastClosed) lastClosedShift = lastClosed;
+        } catch (_) {}
+
         return {
           success: true,
-          shift: null
+          shift: null,
+          lastClosedShift
         };
       }
 

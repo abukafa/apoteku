@@ -1,0 +1,499 @@
+import { calculateCartTotals } from "@apoteku/core";
+import { authStore } from "$lib/stores/authStore.svelte";
+import { alertStore } from "$lib/stores/alertStore.svelte";
+import { tenantStore } from "$lib/stores/tenantStore.svelte";
+import { mapCheckoutToThermalReceipt, triggerThermalPrint, type ThermalReceiptData } from "$lib/components/ui/ThermalReceiptSheet.svelte";
+import type {
+  Product,
+  Branch,
+  Customer,
+  Doctor,
+  CashierShift,
+  CartItem,
+  PriceTier,
+  CheckoutResult,
+  HeldCart,
+  ClinicService,
+  Courier,
+  PaymentMethod,
+  DenominationCounts
+} from "./types";
+import {
+  generateInvoiceNo,
+  toValidPriceTier,
+  MODE_CONFIG,
+  getAvailableStock,
+  playBeep,
+  defaultClinicServices
+} from "./utils";
+import {
+  loadLocalProducts,
+  syncBootstrapData
+} from "./catalogSync";
+import {
+  buildNewCartItem,
+  saveStoredHeldCarts,
+  POS_ACTIVE_WORKSPACE_KEY
+} from "./cartOperations";
+
+export class PosState {
+  // Master Data
+  branches = $state<Branch[]>([]);
+  selectedBranchId = $state(authStore.user?.branchId || "1");
+  customers = $state<Customer[]>([]);
+  selectedCustomerId = $state<string | null>("cust-general");
+  doctors = $state<Doctor[]>([]);
+  isLoadingDoctors = $state(false);
+  activeShift = $state<CashierShift | null>(null);
+  branchLocations = $state<{ id: string; name: string }[]>([
+    { id: "01931818-8000-7000-8000-000000000004", name: "1 - UTAMA" }
+  ]);
+  selectedLocationId = $state("01931818-8000-7000-8000-000000000004");
+
+  // Transaksi
+  currentInvoiceNo = $state(generateInvoiceNo());
+  currentTransactionId = $state(
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : "01931818-" + Date.now().toString(16).padStart(12, "0")
+  );
+  liveClock = $state(new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+  liveDate = $state(new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" }));
+  customerTypeDropdown = $state<PriceTier>("general");
+  currentPriceTier = $derived(toValidPriceTier(this.customerTypeDropdown));
+
+  // Form Fields
+  prescriptionNo = $state("");
+  prescriptionNoInputEl = $state<HTMLInputElement | null>(null);
+  doctorName = $state("");
+  doctorSelectBtnEl = $state<HTMLButtonElement | null>(null);
+  patientName = $state("Pelanggan Umum");
+  patientInputEl = $state<HTMLInputElement | null>(null);
+  customerSelectBtnEl = $state<HTMLButtonElement | null>(null);
+
+  deliveryRecipientPhone = $state("");
+  deliveryAddress = $state("");
+  deliveryPhoneInputEl = $state<HTMLInputElement | null>(null);
+  deliveryAddressInputEl = $state<HTMLInputElement | null>(null);
+  courierName = $state("Kurir Apotek");
+  couriers = $state<Courier[]>([]);
+  clinicServices = $state<ClinicService[]>(defaultClinicServices);
+
+  // Cart & Catalog
+  allCatalogProducts = $state<Product[]>([]);
+  productMap = $state<Map<string, Product>>(new Map());
+  cart = $state<CartItem[]>([]);
+  serviceFee = $state(0);
+  serviceFeeNote = $state("");
+  shippingCost = $state(0);
+  isTaxApplied = $state(false);
+  invoiceDiscountPercent = $state(0);
+
+  // Payments
+  selectedPaymentMethod = $state<PaymentMethod>("CASH");
+  cashPaid = $state(0);
+  tempoDueDate = $state("");
+  tempoDownPayment = $state(0);
+  qrisRef = $state("");
+  qrisCountdown = $state(180);
+  qrisStatus = $state("WAITING");
+  isDisplayKembali = $state(false);
+
+  // Held & Autosave
+  heldCarts = $state<HeldCart[]>([]);
+  isAutosaving = $state(false);
+  lastAutosavedAt = $state("");
+
+  // Modals Flags
+  showReceiptModal = $state(false);
+  showEtiketModal = $state(false);
+  showDeliverySlipModal = $state(false);
+  showB2bInvoiceModal = $state(false);
+  showHeldModal = $state(false);
+  showPettyCashModal = $state(false);
+  showCustomerModal = $state(false);
+  showDoctorModal = $state(false);
+  isShiftModalOpen = $state(false);
+  showPriceCheckModal = $state(false);
+  showShortcutModal = $state(false);
+  showBranchModal = $state(false);
+  showServiceFeeModal = $state(false);
+  showShippingModal = $state(false);
+  isTerminalLocked = $state(false);
+  showModeBar = $state(false);
+  showPaymentPanelInWindowed = $state(false);
+
+  // Search & Active indexes
+  fastSearchQuery = $state("");
+  fastSearchInputEl = $state<HTMLInputElement | null>(null);
+  showAutocomplete = $state(false);
+  selectedAutocompleteIndex = $state(0);
+  paymentMethodSelectEl = $state<HTMLSelectElement | null>(null);
+  cashPaidInputEl = $state<HTMLInputElement | null>(null);
+
+  isSyncingCatalog = $state(false);
+  isFullscreen = $state(false);
+  isAltDown = $state(false);
+  altPressStartTime = $state(0);
+  isCompletingCheckout = $state(false);
+  lastCheckoutResult = $state<CheckoutResult | null>(null);
+  activeThermalReceipt = $state<ThermalReceiptData | null>(null);
+
+  // Shift & Petty Cash
+  selectedShiftValue = $state("SHIFT_PAGI");
+  shiftInitialCash = $state(0);
+  shiftNotes = $state("");
+  shiftCloseMode = $state<"DIRECT" | "DENOMINATION">("DENOMINATION");
+  shiftDenomCounts = $state<DenominationCounts>({});
+  shiftActualCash = $state(0);
+  shiftCashSales = $state(0);
+  shiftPettyCashOut = $state(0);
+  shiftPettyCashIn = $state(0);
+  shiftCashRefunds = $state(0);
+  shiftClosureSuccess = $state("");
+
+  pettyCashCategory = $state("KONSUMSI");
+  pettyCashAmount = $state(0);
+  pettyCashReason = $state("");
+  isSubmittingPettyCash = $state(false);
+
+  lockPasswordInput = $state("");
+  lockPasswordError = $state("");
+  isUnlockingTerminal = $state(false);
+
+  modalSelectedServiceId = $state<string | null>(null);
+  modalServiceFee = $state(0);
+  modalServiceFeeNote = $state("");
+  modalCourierName = $state("");
+  modalShippingCost = $state(0);
+  modalDeliveryAddress = $state("");
+  modalDeliveryPhone = $state("");
+
+  // Derived Calculations
+  selectedBranch = $derived(this.branches.find((b) => b.id === this.selectedBranchId) || null);
+  selectedCustomer = $derived(this.customers.find((c) => c.id === this.selectedCustomerId) || null);
+  isSupervisorOrAbove = $derived(
+    authStore.user?.role === "SUPERADMIN" ||
+    authStore.user?.role === "OWNER" ||
+    authStore.user?.role === "PHARMACIST"
+  );
+  totalTuslah = $derived(this.cart.filter((i) => !i.isVoided).reduce((s, i) => s + (i.tuslahAmount || 0), 0));
+  totalEmbalase = $derived(this.cart.filter((i) => !i.isVoided).reduce((s, i) => s + (i.embalaseAmount || 0), 0));
+
+  totals = $derived.by(() => {
+    const hasJasaInCart = this.cart.some((i) => !i.isVoided && i.sku === "SYS-JASA");
+    const hasOngkirInCart = this.cart.some((i) => !i.isVoided && i.sku === "SYS-ONGKIR");
+
+    return calculateCartTotals(
+      this.cart.filter((item) => !item.isVoided).map((item) => ({
+        unitPrice: item.unitPrice,
+        qty: item.quantity,
+        discountPercent: item.discountPercent || 0,
+        discountAmount: item.discountAmount || 0
+      })),
+      {
+        taxRatePercent: this.isTaxApplied ? 11 : 0,
+        tuslahAmount: this.totalTuslah,
+        embalaseAmount: this.totalEmbalase,
+        shippingCost: hasOngkirInCart ? 0 : (this.customerTypeDropdown === "delivery" ? (this.shippingCost || 0) : 0),
+        serviceFee: hasJasaInCart ? 0 : (this.serviceFee || 0),
+        paidAmount: this.cashPaid,
+        roundingStep: 100
+      }
+    );
+  });
+
+  changeAmount = $derived(
+    this.selectedPaymentMethod === "CASH" ? Math.max(0, this.cashPaid - this.totals.grandTotal) : 0
+  );
+  shiftExpectedCash = $derived(
+    Math.max(0, this.shiftInitialCash + this.shiftCashSales + this.shiftPettyCashIn - this.shiftPettyCashOut - this.shiftCashRefunds)
+  );
+  shiftDiscrepancy = $derived(this.shiftActualCash - this.shiftExpectedCash);
+
+  isPaymentPanelVisible = $derived(
+    this.isFullscreen ? true : this.showPaymentPanelInWindowed || this.cart.length > 0
+  );
+
+  isPrescriptionMissing = $derived(this.customerTypeDropdown === "prescription" && !this.prescriptionNo.trim());
+  isDoctorMissing = $derived(this.customerTypeDropdown === "prescription" && !this.doctorName.trim());
+  isPatientMissing = $derived(
+    (this.customerTypeDropdown === "prescription" || this.customerTypeDropdown === "member" || this.customerTypeDropdown === "wholesale" || this.customerTypeDropdown === "delivery") &&
+    (!this.patientName.trim() || this.patientName === "Pelanggan Umum")
+  );
+  isDeliveryPhoneMissing = $derived(this.customerTypeDropdown === "delivery" && !this.deliveryRecipientPhone.trim());
+  isDeliveryAddressMissing = $derived(this.customerTypeDropdown === "delivery" && !this.deliveryAddress.trim());
+
+  autocompleteMatches = $derived.by(() => {
+    const q = this.fastSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return this.allCatalogProducts
+      .filter((p) => {
+        if (getAvailableStock(p) <= 0) return false;
+        return (
+          p.name.toLowerCase().includes(q) ||
+          p.sku.toLowerCase().includes(q) ||
+          p.barcode.includes(q)
+        );
+      })
+      .slice(0, 10);
+  });
+
+  focusSearchInput() {
+    this.fastSearchInputEl?.focus();
+  }
+
+  saveWorkspace() {
+    if (typeof window === "undefined") return;
+    try {
+      localStorage.setItem(
+        POS_ACTIVE_WORKSPACE_KEY,
+        JSON.stringify({
+          currentTransactionId: this.currentTransactionId,
+          currentInvoiceNo: this.currentInvoiceNo,
+          customerTypeDropdown: this.customerTypeDropdown,
+          prescriptionNo: this.prescriptionNo,
+          patientName: this.patientName,
+          doctorName: this.doctorName,
+          selectedCustomerId: this.selectedCustomerId,
+          cart: this.cart,
+          serviceFee: this.serviceFee,
+          serviceFeeNote: this.serviceFeeNote,
+          shippingCost: this.shippingCost,
+          courierName: this.courierName,
+          deliveryRecipientPhone: this.deliveryRecipientPhone,
+          deliveryAddress: this.deliveryAddress,
+          selectedLocationId: this.selectedLocationId
+        })
+      );
+      this.lastAutosavedAt = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    } catch (_) {}
+  }
+
+  restoreWorkspace() {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = localStorage.getItem(POS_ACTIVE_WORKSPACE_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (data.cart && data.cart.length > 0) {
+        this.currentTransactionId = data.currentTransactionId || this.currentTransactionId;
+        this.currentInvoiceNo = data.currentInvoiceNo || this.currentInvoiceNo;
+        this.customerTypeDropdown = data.customerTypeDropdown || "general";
+        this.prescriptionNo = data.prescriptionNo || "";
+        this.patientName = data.patientName || "Pelanggan Umum";
+        this.doctorName = data.doctorName || "";
+        this.selectedCustomerId = data.selectedCustomerId || "cust-general";
+        this.cart = data.cart;
+        this.serviceFee = data.serviceFee || 0;
+        this.serviceFeeNote = data.serviceFeeNote || "";
+        this.shippingCost = data.shippingCost || 0;
+        this.courierName = data.courierName || "Kurir Apotek";
+        this.deliveryRecipientPhone = data.deliveryRecipientPhone || "";
+        this.deliveryAddress = data.deliveryAddress || "";
+        this.selectedLocationId = data.selectedLocationId || this.selectedLocationId;
+      }
+    } catch (_) {}
+  }
+
+  clearCart() {
+    this.cart = [];
+    this.invoiceDiscountPercent = 0;
+    this.cashPaid = 0;
+    this.tempoDownPayment = 0;
+    this.prescriptionNo = "";
+    this.patientName = "Pelanggan Umum";
+    this.doctorName = "";
+    this.selectedCustomerId = "cust-general";
+    this.deliveryAddress = "";
+    this.deliveryRecipientPhone = "";
+    this.tempoDueDate = "";
+    this.selectedPaymentMethod = "CASH";
+    this.shippingCost = 0;
+    this.serviceFee = 0;
+    this.serviceFeeNote = "";
+    if (typeof window !== "undefined") {
+      try { localStorage.removeItem(POS_ACTIVE_WORKSPACE_KEY); } catch (_) {}
+    }
+  }
+
+  handleSelectProduct(product: Product) {
+    if (!this.activeShift) {
+      alertStore.danger(
+        "Shift Kasir Belum Dibuka",
+        "Buka shift kasir terlebih dahulu untuk mencatat saldo kas awal dan melayani transaksi.",
+        { actionButton: { label: "Buka Shift Sekarang", onClick: () => { this.isShiftModalOpen = true; } } }
+      );
+      return;
+    }
+    const item = buildNewCartItem(
+      product,
+      0,
+      this.currentPriceTier,
+      this.customerTypeDropdown,
+      Number(tenantStore.current?.defaultTuslah ?? 1000),
+      Number(tenantStore.current?.defaultEmbalase ?? 500)
+    );
+    const existing = this.cart.find((i) => i.productId === product.id && i.selectedUnit === item.selectedUnit);
+    if (existing) {
+      existing.quantity += 1;
+      existing.subtotal = existing.quantity * existing.unitPrice;
+    } else {
+      this.cart.push(item);
+    }
+    this.saveWorkspace();
+    this.focusSearchInput();
+  }
+
+  updateItemUnit(index: number, newUnitName: string) {
+    const item = this.cart[index];
+    if (!item) return;
+    const product = this.productMap.get(item.productId) || this.allCatalogProducts.find((p) => p.id === item.productId);
+    if (!product) return;
+    const unitObj = product.units.find((u) => u.unit === newUnitName) || product.units[0];
+    item.selectedUnit = unitObj.unit;
+    item.multiplier = unitObj.multiplier;
+    item.unitPrice = Math.round(unitObj.prices[this.currentPriceTier] || unitObj.prices.general || 0);
+    item.subtotal = item.quantity * item.unitPrice;
+    this.saveWorkspace();
+  }
+
+  updateItemQty(index: number, val: number) {
+    const item = this.cart[index];
+    if (!item) return;
+    if (val <= 0) {
+      item.isVoided = true;
+      item.quantity = 0;
+      item.subtotal = 0;
+    } else {
+      item.isVoided = false;
+      item.quantity = val;
+      item.subtotal = val * item.unitPrice;
+    }
+    this.saveWorkspace();
+  }
+
+  voidCartItem(index: number) {
+    const item = this.cart[index];
+    if (!item) return;
+    item.isVoided = true;
+    item.originalQty = item.quantity;
+    item.quantity = 0;
+    item.subtotal = 0;
+    this.saveWorkspace();
+    alertStore.toast(`Item "${item.name}" dinolkan.`, "warning", "Audit Nolkan Item");
+  }
+
+  restoreCartItem(index: number) {
+    const item = this.cart[index];
+    if (!item) return;
+    item.isVoided = false;
+    item.quantity = item.originalQty || 1;
+    item.subtotal = item.quantity * item.unitPrice;
+    this.saveWorkspace();
+    alertStore.toast(`Item "${item.name}" dipulihkan.`, "success", "Item Dipulihkan");
+  }
+
+  async handleCheckoutSubmit() {
+    if (this.cart.length === 0 || this.cart.every((i) => i.isVoided)) {
+      alertStore.danger("Keranjang Masih Kosong", "Tambahkan minimal 1 obat untuk menyelesaikan transaksi.");
+      return;
+    }
+    if (this.isPrescriptionMissing) {
+      alertStore.danger("Data Resep Tidak Lengkap", "Nomor resep wajib diisi pada mode Resep Dokter.");
+      this.prescriptionNoInputEl?.focus();
+      return;
+    }
+    if (this.isDoctorMissing) {
+      alertStore.danger("Dokter Belum Dipilih", "Pilih dokter penulis resep terlebih dahulu.");
+      this.doctorSelectBtnEl?.focus();
+      return;
+    }
+    if (this.selectedPaymentMethod === "CASH" && this.cashPaid < this.totals.grandTotal) {
+      alertStore.danger("Nominal Pembayaran Kurang", `Nominal bayar Rp ${this.cashPaid.toLocaleString("id-ID")} kurang dari total Rp ${this.totals.grandTotal.toLocaleString("id-ID")}.`);
+      this.cashPaidInputEl?.focus();
+      return;
+    }
+
+    this.isCompletingCheckout = true;
+    try {
+      const result: CheckoutResult = {
+        success: true,
+        invoiceNumber: this.currentInvoiceNo,
+        transactionTime: new Date().toISOString(),
+        message: "Transaksi berhasil diproses",
+        payload: {
+          branchId: this.selectedBranchId,
+          cashierId: authStore.user?.id || "user-1",
+          cashierName: authStore.user?.fullName || "Kasir Bertugas",
+          customerId: this.selectedCustomerId || undefined,
+          customerName: this.selectedCustomer?.name || this.patientName,
+          customerType: MODE_CONFIG[this.customerTypeDropdown].name,
+          patientName: this.patientName,
+          doctorId: this.doctors.find((d) => d.name === this.doctorName)?.id,
+          doctorName: this.doctorName,
+          deliveryAddress: this.deliveryAddress,
+          deliveryRecipientPhone: this.deliveryRecipientPhone,
+          deliveryCourier: this.courierName,
+          shippingCost: this.customerTypeDropdown === "delivery" ? this.shippingCost : 0,
+          shippingCourier: this.courierName,
+          serviceFee: this.serviceFee,
+          serviceFeeNote: this.serviceFeeNote,
+          paymentMethod: this.selectedPaymentMethod,
+          items: this.cart.filter((i) => !i.isVoided),
+          subtotal: this.totals.subtotal,
+          invoiceDiscount: this.totals.totalDiscount,
+          taxAmount: this.totals.taxAmount,
+          tuslahAmount: this.totalTuslah,
+          embalaseAmount: this.totalEmbalase,
+          roundingAmount: this.totals.roundingDifference,
+          grandTotal: this.totals.grandTotal,
+          cashPaid: this.selectedPaymentMethod === "CASH" ? this.cashPaid : this.totals.grandTotal,
+          changeAmount: this.changeAmount
+        }
+      };
+
+      this.lastCheckoutResult = result;
+      this.activeThermalReceipt = mapCheckoutToThermalReceipt(result);
+      if (this.selectedPaymentMethod === "CASH") {
+        this.shiftCashSales += this.totals.grandTotal;
+      }
+      playBeep(true);
+      this.showReceiptModal = true;
+      this.clearCart();
+      this.currentInvoiceNo = generateInvoiceNo(this.customerTypeDropdown);
+      this.currentTransactionId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "01931818-" + Date.now().toString(16).padStart(12, "0");
+    } finally {
+      this.isCompletingCheckout = false;
+    }
+  }
+
+  async syncBootstrap(targetBranchId: string) {
+    this.isSyncingCatalog = true;
+    try {
+      const d = await syncBootstrapData(targetBranchId);
+      if (d) {
+        if (d.branches && d.branches.length > 0) this.branches = d.branches;
+        if (d.branch?.id) this.selectedBranchId = d.branch.id;
+        if (d.customers && d.customers.length > 0) this.customers = d.customers;
+        if (d.cashierShifts) {
+          this.activeShift = d.cashierShifts;
+          this.shiftInitialCash = d.cashierShifts.startingCash || 0;
+          this.shiftActualCash = d.cashierShifts.startingCash || 0;
+        }
+        if (d.locations && d.locations.length > 0) {
+          this.branchLocations = d.locations.map((l) => ({ id: l.id, name: l.name }));
+          this.selectedLocationId = d.locations[0].id;
+        }
+        const refreshed = await loadLocalProducts(this.selectedBranchId);
+        if (refreshed) {
+          this.allCatalogProducts = refreshed.allCatalogProducts;
+          this.productMap = refreshed.productMap;
+        }
+      }
+    } finally {
+      this.isSyncingCatalog = false;
+    }
+  }
+}
+

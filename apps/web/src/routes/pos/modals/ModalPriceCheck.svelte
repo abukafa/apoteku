@@ -1,0 +1,338 @@
+<script lang="ts">
+  import { Search, X, PackageSearch, ShoppingCart } from "lucide-svelte";
+  import { portal } from "$lib/actions/portal";
+  import type { Product, PriceTier } from "../types";
+  import { getAvailableStock } from "../utils";
+
+  let {
+    open = $bindable(false),
+    allCatalogProducts = [],
+    currentPriceTier = "general",
+    onSelectProduct,
+    onClose
+  }: {
+    open?: boolean;
+    allCatalogProducts: Product[];
+    currentPriceTier?: PriceTier;
+    onSelectProduct: (product: Product) => void;
+    onClose: () => void;
+  } = $props();
+
+  let priceCheckSearch = $state("");
+  let priceCheckInputEl: HTMLInputElement | null = $state(null);
+  let priceCheckStockFilter: "ALL" | "IN_STOCK" | "OUT_OF_STOCK" = $state("ALL");
+  let priceCheckClassFilter: "ALL" | "OTC" | "LIMITED_OTC" | "ETHICAL" = $state("ALL");
+  let selectedPriceCheckIndex = $state(0);
+  let priceCheckPage = $state(1);
+  const PRICE_CHECK_PAGE_SIZE = 12;
+
+  let priceCheckStockCounts = $derived.by(() => {
+    let inStock = 0;
+    let outOfStock = 0;
+    for (const p of allCatalogProducts) {
+      if (getAvailableStock(p) > 0) inStock++;
+      else outOfStock++;
+    }
+    return { inStock, outOfStock };
+  });
+
+  let priceCheckFilteredProducts = $derived.by(() => {
+    const q = priceCheckSearch.trim().toLowerCase();
+    return allCatalogProducts.filter((p) => {
+      if (q && !p.name.toLowerCase().includes(q) && !p.sku.toLowerCase().includes(q) && !p.barcode.includes(q)) {
+        return false;
+      }
+      const st = getAvailableStock(p);
+      if (priceCheckStockFilter === "IN_STOCK" && st <= 0) return false;
+      if (priceCheckStockFilter === "OUT_OF_STOCK" && st > 0) return false;
+      if (priceCheckClassFilter !== "ALL" && p.drugClass !== priceCheckClassFilter) return false;
+      return true;
+    });
+  });
+
+  let priceCheckTotalPages = $derived(
+    Math.max(1, Math.ceil(priceCheckFilteredProducts.length / PRICE_CHECK_PAGE_SIZE))
+  );
+
+  let priceCheckPagedProducts = $derived(
+    priceCheckFilteredProducts.slice(
+      (priceCheckPage - 1) * PRICE_CHECK_PAGE_SIZE,
+      priceCheckPage * PRICE_CHECK_PAGE_SIZE
+    )
+  );
+
+  function prevPriceCheckPage() {
+    if (priceCheckPage > 1) {
+      priceCheckPage--;
+      selectedPriceCheckIndex = 0;
+    }
+  }
+
+  function nextPriceCheckPage() {
+    if (priceCheckPage < priceCheckTotalPages) {
+      priceCheckPage++;
+      selectedPriceCheckIndex = 0;
+    }
+  }
+
+  $effect(() => {
+    if (open) {
+      setTimeout(() => priceCheckInputEl?.focus(), 50);
+    }
+  });
+</script>
+
+{#if open}
+  <div
+    use:portal
+    data-modal-overlay
+    class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/60 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+    role="presentation"
+  >
+    <div class="bg-white rounded-2xl max-w-4xl w-full p-4 sm:p-5 shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] my-auto">
+      <!-- Header Modal -->
+      <div class="flex items-center justify-between pb-2.5 border-b border-slate-100 flex-shrink-0">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs">
+            F3
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <span>Cek Katalog & Harga Obat</span>
+            </h3>
+          </div>
+        </div>
+        <button
+          onclick={onClose}
+          class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
+          title="Tutup (Esc)"
+        >
+          <X class="w-5 h-5" />
+        </button>
+      </div>
+
+      <!-- Search Bar & Filters Controls -->
+      <div class="py-2.5 flex-shrink-0 space-y-2">
+        <div class="relative flex items-center">
+          <Search class="w-4 h-4 text-blue-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            bind:this={priceCheckInputEl}
+            type="text"
+            bind:value={priceCheckSearch}
+            placeholder="Cari nama obat, barcode, atau SKU..."
+            class="w-full pl-9 pr-8 py-2 text-xs font-semibold rounded-xl border border-blue-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1d63d8]"
+          />
+          {#if priceCheckSearch}
+            <button
+              type="button"
+              onclick={() => {
+                priceCheckSearch = "";
+                priceCheckInputEl?.focus();
+              }}
+              class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X class="w-4 h-4" />
+            </button>
+          {/if}
+        </div>
+
+        <!-- Filter Chips -->
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs pt-0.5">
+          <!-- Ketersediaan Stok -->
+          <div class="flex items-center gap-1">
+            <span class="text-[10px] font-bold text-slate-400 uppercase mr-1">Stok:</span>
+            <button
+              type="button"
+              onclick={() => (priceCheckStockFilter = "ALL")}
+              class="px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer {priceCheckStockFilter === 'ALL' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}"
+            >
+              Semua ({allCatalogProducts.length.toLocaleString("id-ID")})
+            </button>
+            <button
+              type="button"
+              onclick={() => (priceCheckStockFilter = "IN_STOCK")}
+              class="px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer {priceCheckStockFilter === 'IN_STOCK' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-emerald-800 hover:bg-emerald-50'}"
+            >
+              Ada Stok ({priceCheckStockCounts.inStock.toLocaleString("id-ID")})
+            </button>
+            <button
+              type="button"
+              onclick={() => (priceCheckStockFilter = "OUT_OF_STOCK")}
+              class="px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer {priceCheckStockFilter === 'OUT_OF_STOCK' ? 'bg-rose-600 text-white' : 'bg-slate-100 text-rose-800 hover:bg-rose-50'}"
+            >
+              Stok Kosong ({priceCheckStockCounts.outOfStock.toLocaleString("id-ID")})
+            </button>
+          </div>
+
+          <!-- Golongan Obat -->
+          <div class="flex items-center gap-1">
+            <span class="text-[10px] font-bold text-slate-400 uppercase mr-1">Golongan:</span>
+            <button
+              type="button"
+              onclick={() => (priceCheckClassFilter = "ALL")}
+              class="px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer {priceCheckClassFilter === 'ALL' ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}"
+            >
+              Semua
+            </button>
+            <button
+              type="button"
+              onclick={() => (priceCheckClassFilter = "OTC")}
+              class="px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer {priceCheckClassFilter === 'OTC' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-emerald-800 hover:bg-emerald-50'}"
+            >
+              Bebas (G)
+            </button>
+            <button
+              type="button"
+              onclick={() => (priceCheckClassFilter = "LIMITED_OTC")}
+              class="px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer {priceCheckClassFilter === 'LIMITED_OTC' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-blue-800 hover:bg-blue-50'}"
+            >
+              Terbatas (W)
+            </button>
+            <button
+              type="button"
+              onclick={() => (priceCheckClassFilter = "ETHICAL")}
+              class="px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer {priceCheckClassFilter === 'ETHICAL' ? 'bg-rose-600 text-white' : 'bg-slate-100 text-rose-800 hover:bg-rose-50'}"
+            >
+              Keras (K)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Body: Responsive Cards Grid -->
+      <div class="flex-1 min-h-0 overflow-y-auto py-3 pr-1 scrollbar-minimalist p-4 border rounded-xl">
+        {#if priceCheckFilteredProducts.length === 0}
+          <div class="py-16 text-center text-slate-400 space-y-2">
+            <PackageSearch class="w-10 h-10 text-slate-300 mx-auto" />
+            <div class="text-xs font-bold text-slate-600">Tidak ada obat yang cocok dengan filter pencarian.</div>
+            <div class="text-[11px] text-slate-400">Coba ubah kata kunci atau ganti filter stok/golongan obat.</div>
+          </div>
+        {:else}
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {#each priceCheckPagedProducts as product, pIdx}
+              {@const stock = getAvailableStock(product)}
+              {@const primaryUnit = product.units[0]}
+              {@const isSelected = selectedPriceCheckIndex === pIdx}
+              {@const earliestBatch = product.batches.find((b) => b.stock > 0) || product.batches[0]}
+              <div class="bg-white rounded-xl border transition-all p-3 flex flex-col justify-between {isSelected ? 'border-blue-500 ring-2 ring-blue-500/40 shadow-md scale-[1.01]' : 'border-slate-200/90 shadow-2xs hover:shadow-md hover:border-blue-300'}">
+                <div class="space-y-2">
+                  <!-- Header: Badge & Nama Produk -->
+                  <div class="flex items-start justify-between gap-1.5">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <span class="w-5 h-5 rounded shrink-0 {product.drugClass === 'ETHICAL' ? 'bg-rose-100 text-rose-800' : product.drugClass === 'LIMITED_OTC' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'} text-[10px] font-bold flex items-center justify-center">
+                        {product.drugClass === 'ETHICAL' ? 'K' : product.drugClass === 'LIMITED_OTC' ? 'W' : 'G'}
+                      </span>
+                      <h4 class="font-bold text-xs text-slate-900 leading-snug truncate" title={product.name}>
+                        {product.name}
+                      </h4>
+                    </div>
+                    <span class="text-[10px] font-mono text-slate-400 shrink-0">
+                      {product.sku}
+                    </span>
+                  </div>
+
+                  <!-- Status Stok & ED -->
+                  <div class="flex items-center justify-between text-xs px-2 py-1 rounded-lg {stock > 0 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/70' : 'bg-rose-50 text-rose-700 border border-rose-200/70'}">
+                    <div class="flex items-center gap-1.5">
+                      <span class="w-2 h-2 rounded-full {stock > 0 ? 'bg-emerald-500' : 'bg-rose-500'}"></span>
+                      <span class="font-bold text-[11px]">
+                        {stock > 0 ? `${stock} ${product.baseUnit}` : 'Stok Habis (0)'}
+                      </span>
+                    </div>
+                    {#if stock > 0 && earliestBatch}
+                      <span class="text-[10px] font-mono text-slate-500">
+                        ED: {earliestBatch.expiryDate}
+                      </span>
+                    {/if}
+                  </div>
+
+                  <!-- Rincian Harga 4 Tier -->
+                  <div class="bg-slate-50 border border-slate-200/80 rounded-lg p-2 text-[11px] font-mono space-y-1">
+                    <div class="flex justify-between items-center text-[10px] text-slate-400 border-b border-slate-200/60 pb-0.5">
+                      <span>Harga ({primaryUnit?.unit || product.baseUnit}):</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-x-2 gap-y-0.5">
+                      <div class="flex justify-between">
+                        <span class="text-slate-500">Umum:</span>
+                        <span class="font-bold text-slate-900">Rp {Math.round(primaryUnit?.prices.general || 0).toLocaleString("id-ID")}</span>
+                      </div>
+                      <div class="flex justify-between">
+                        <span class="text-blue-600">Resep:</span>
+                        <span class="font-bold text-blue-800">Rp {Math.round(primaryUnit?.prices.prescription || primaryUnit?.prices.general || 0).toLocaleString("id-ID")}</span>
+                      </div>
+                      <div class="flex justify-between">
+                        <span class="text-amber-600">Member:</span>
+                        <span class="font-bold text-amber-800">Rp {Math.round(primaryUnit?.prices.member || primaryUnit?.prices.general || 0).toLocaleString("id-ID")}</span>
+                      </div>
+                      <div class="flex justify-between">
+                        <span class="text-purple-600">Grosir:</span>
+                        <span class="font-bold text-purple-800">Rp {Math.round(primaryUnit?.prices.wholesale || primaryUnit?.prices.general || 0).toLocaleString("id-ID")}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Action Button -->
+                <div class="pt-2">
+                  {#if stock > 0}
+                    <button
+                      type="button"
+                      onclick={() => onSelectProduct(product)}
+                      class="w-full py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                    >
+                      <ShoppingCart class="w-3.5 h-3.5" />
+                      <span>Pilih ke Keranjang</span>
+                    </button>
+                  {:else}
+                    <button
+                      type="button"
+                      disabled
+                      class="w-full py-1.5 px-3 rounded-lg bg-slate-100 text-slate-400 font-bold text-xs flex items-center justify-center cursor-not-allowed border border-slate-200"
+                    >
+                      Stok Kosong di Cabang
+                    </button>
+                  {/if}
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+
+      <!-- Pagination Controls Bar -->
+      {#if priceCheckFilteredProducts.length > 0}
+        <div class="flex items-center justify-between pt-2.5 px-1 flex-shrink-0 text-xs">
+          <div class="text-[11px] text-slate-500 font-medium">
+            Menampilkan <span class="font-bold text-slate-700">{((priceCheckPage - 1) * PRICE_CHECK_PAGE_SIZE) + 1} - {Math.min(priceCheckPage * PRICE_CHECK_PAGE_SIZE, priceCheckFilteredProducts.length)}</span> dari <span class="font-bold text-slate-700">{priceCheckFilteredProducts.length.toLocaleString("id-ID")}</span> obat
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={priceCheckPage <= 1}
+              onclick={prevPriceCheckPage}
+              class="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-bold transition-all disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 cursor-pointer"
+              title="Halaman Sebelumnya (PageUp)"
+            >
+              &larr; Prev
+            </button>
+            <div class="flex items-center gap-1 px-1">
+              <span class="text-xs font-bold text-slate-800">{priceCheckPage}</span>
+              <span class="text-xs text-slate-400">/</span>
+              <span class="text-xs font-semibold text-slate-500">{priceCheckTotalPages}</span>
+            </div>
+            <button
+              type="button"
+              disabled={priceCheckPage >= priceCheckTotalPages}
+              onclick={nextPriceCheckPage}
+              class="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-bold transition-all disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 cursor-pointer"
+              title="Halaman Selanjutnya (PageDown)"
+            >
+              Next &rarr;
+            </button>
+          </div>
+        </div>
+      {/if}
+    </div>
+  </div>
+{/if}

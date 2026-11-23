@@ -167,4 +167,17 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
         description: "Mengambil daftar draft transaksi kasir yang belum diselesaikan untuk cabang ini"
       }
     }
+  )
+  .delete(
+    "/drafts/:id",
+    async ({ tenant, params }) => {
+      return await posService.deleteDraft(tenant.tenantId, params.id);
+    },
+    {
+      detail: {
+        tags: ["POS"],
+        summary: "Hapus Draft Transaksi",
+        description: "Menghapus draft transaksi kasir yang dibatalkan / tidak dilanjutkan"
+      }
+    }
   );

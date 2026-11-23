@@ -638,17 +638,38 @@ export class PosService {
           }
         }
 
+        // Jika status transaksi adalah CANCELLED (draft dibatalkan/dibersihkan di kasir)
+        if (newStatus === "CANCELLED") {
+          if (existingTrx.length > 0) {
+            // Hapus baris item dan header draft dari database agar tidak mengotori buku penjualan dengan faktur VOID palsu
+            await db
+              .delete(schema.salesTransactionItems)
+              .where(eq(schema.salesTransactionItems.transactionId, trx.id));
+            await db
+              .delete(schema.salesTransactions)
+              .where(eq(schema.salesTransactions.id, trx.id));
+          }
+          processedCount++;
+          results.push({
+            id: trx.id,
+            invoiceNo: trx.invoiceNo,
+            status: "CANCELLED",
+            message: "Draft transaksi kasir dibatalkan dan dibersihkan dari server."
+          });
+          continue;
+        }
+
         // Jangan simpan draft kosong tanpa item obat
         if ((newStatus === "DRAFT" || newStatus === "PARKED" || newStatus === "HOLD") && (!trx.items || trx.items.length === 0)) {
           continue;
         }
 
         // 2. Commit transaction record to PostgreSQL (Insert atau Update Draft/Parked)
-        const isVoidOrCancelled = newStatus === "VOID" || newStatus === "CANCELLED";
-        const finalStatus = isVoidOrCancelled ? "VOID" : newStatus;
-        const voidReasonVal = isVoidOrCancelled ? (trx.notes || "Dibatalkan kasir saat draft") : null;
-        const voidedAtVal = isVoidOrCancelled ? new Date() : null;
-        const voidedByVal = isVoidOrCancelled ? validCashierUserId : null;
+        // Catatan: Transaksi resmi VOID hanya boleh dilakukan melalui endpoint resmi /sales/:id/void oleh supervisor
+        const finalStatus = newStatus === "VOID" ? "DRAFT" : newStatus;
+        const voidReasonVal = null;
+        const voidedAtVal = null;
+        const voidedByVal = null;
 
         try {
           if (existingTrx.length > 0) {
@@ -1744,6 +1765,30 @@ export class PosService {
     } catch (err: any) {
       console.error("[PosService] Failed to get parked transactions:", err);
       return { success: false, data: [] };
+    }
+  }
+
+  /**
+   * Hapus Draft Transaksi Kasir (Clean Discard)
+   */
+  async deleteDraft(tenantId: string, draftId: string) {
+    try {
+      await db
+        .delete(schema.salesTransactionItems)
+        .where(eq(schema.salesTransactionItems.transactionId, draftId));
+      await db
+        .delete(schema.salesTransactions)
+        .where(
+          and(
+            eq(schema.salesTransactions.id, draftId),
+            eq(schema.salesTransactions.tenantId, tenantId),
+            inArray(schema.salesTransactions.status, ["DRAFT", "PARKED", "HOLD"])
+          )
+        );
+      return { success: true, message: "Draft berhasil dihapus" };
+    } catch (err: any) {
+      console.error("[PosService] Failed to delete draft:", err);
+      return { success: false, error: err.message };
     }
   }
 }

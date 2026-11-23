@@ -139,6 +139,12 @@ export const api = {
       const query = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
       return await apiFetch<any>(`/api/pos/drafts${query}`, { branchId });
     },
+    async deleteDraft(id: string, branchId?: string) {
+      return await apiFetch<any>(`/api/pos/drafts/${id}`, {
+        method: "DELETE",
+        branchId
+      });
+    },
     async openShift(payload: { branchId: string; initialCash: number; shiftNumber?: number; notes?: string }) {
       return await apiFetch<any>("/api/pos/shifts/open", {
         method: "POST",

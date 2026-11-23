@@ -263,8 +263,16 @@
       sku: "SYS-JASA",
       name: "Biaya Jasa / Tindakan Medis",
       baseUnit: "LAYANAN",
+      productType: "SERVICE" as any,
       units: [{ unit: "LAYANAN", multiplier: 1, prices: { general: fee } }],
-      batches: []
+      batches: [
+        {
+          id: "batch-service-jasa",
+          batchNumber: "LAYANAN",
+          expiryDate: "2099-12-31",
+          stock: 999999
+        }
+      ]
     };
     productMap.set(serviceProd.id, serviceProd as any);
 
@@ -1009,13 +1017,6 @@
     autosaveTimeout = setTimeout(() => {
       syncDraftToServer("DRAFT");
     }, 800);
-  }
-
-  async function markDraftCancelled(reason: string) {
-    if (cart.length === 0) return;
-    try {
-      await syncDraftToServer("CANCELLED");
-    } catch (_) {}
   }
 
   let isNavigatingWithConfirmation = false;
@@ -2047,10 +2048,33 @@
 
   // Stock & Unit Helpers
   function getAvailableStock(product: Product): number {
+    if (
+      (product as any)?.productType === "SERVICE" ||
+      product?.sku === "SYS-JASA" ||
+      product?.sku === "SYS-ONGKIR" ||
+      product?.sku?.startsWith("SYS-")
+    ) {
+      return 999999;
+    }
     return product.batches.reduce((sum, b) => sum + b.stock, 0);
   }
 
   function allocateBatches(product: Product, requiredUnits: number) {
+    if (
+      (product as any)?.productType === "SERVICE" ||
+      product?.sku === "SYS-JASA" ||
+      product?.sku === "SYS-ONGKIR" ||
+      product?.sku?.startsWith("SYS-")
+    ) {
+      return [
+        {
+          batchId: `service-${product.sku || "jasa"}`,
+          batchNumber: "LAYANAN",
+          expiryDate: "-",
+          quantity: requiredUnits
+        }
+      ];
+    }
     const candidates = [...product.batches]
       .sort((a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime())
       .map((b) => ({
@@ -2100,8 +2124,14 @@
     const selectedUnitObj = product.units[unitIndex] || product.units[0];
     const unitPrice = Math.round(selectedUnitObj.prices[currentPriceTier] || selectedUnitObj.prices.general || 0);
 
+    const isService =
+      (product as any)?.productType === "SERVICE" ||
+      product.sku === "SYS-JASA" ||
+      product.sku === "SYS-ONGKIR" ||
+      product.sku?.startsWith("SYS-");
+
     const availableStock = getAvailableStock(product);
-    if (availableStock <= 0) {
+    if (!isService && availableStock <= 0) {
       alertStore.danger("Stok Produk Kosong", `Produk "${product.name}" saat ini memiliki stok 0 ${product.baseUnit}.`);
       return;
     }
@@ -2113,7 +2143,7 @@
     const requestedQty = existingIndex >= 0 ? cart[existingIndex].quantity + 1 : 1;
     const requestedQtyBase = requestedQty * selectedUnitObj.multiplier;
 
-    if (requestedQtyBase > availableStock) {
+    if (!isService && requestedQtyBase > availableStock) {
       alertStore.danger(
         "Stok Tidak Mencukupi",
         `Permintaan untuk "${product.name}" (${requestedQty} ${selectedUnitObj.unit}) melebihi stok yang tersedia (${availableStock} ${product.baseUnit}).`
@@ -2165,9 +2195,15 @@
     const unitObj = product.units.find((u) => u.unit === newUnitName) || product.units[0];
     const newUnitPrice = Math.round(unitObj.prices[currentPriceTier] || unitObj.prices.general || 0);
 
+    const isService =
+      (product as any)?.productType === "SERVICE" ||
+      product.sku === "SYS-JASA" ||
+      product.sku === "SYS-ONGKIR" ||
+      product.sku?.startsWith("SYS-");
+
     const neededQtyBase = item.quantity * unitObj.multiplier;
     const availableStock = getAvailableStock(product);
-    if (neededQtyBase > availableStock) {
+    if (!isService && neededQtyBase > availableStock) {
       alertStore.danger(
         "Stok Tidak Mencukupi",
         `Satuan ${unitObj.unit} butuh ${neededQtyBase} ${product.baseUnit}, sisa stok ${availableStock} ${product.baseUnit}.`
@@ -2197,7 +2233,7 @@
   }
 
   // Audit Void / Nolkan Item di Keranjang (Fraud Prevention)
-  function voidCartItem(index: number, reason: string = "Ditolkan di kasir") {
+  function voidCartItem(index: number, reason: string = "Dinolkan di kasir") {
     const item = cart[index];
     if (!item) return;
     item.isVoided = true;
@@ -2208,6 +2244,9 @@
     item.tuslahAmount = 0;
     item.embalaseAmount = 0;
     item.voidReason = reason;
+    if (item.sku === "SYS-JASA") {
+      serviceFee = 0;
+    }
     alertStore.toast(`Item "${item.name}" dinolkan. Tercatat di riwayat audit.`, "warning", "Audit Nolkan Item");
   }
 
@@ -2216,18 +2255,35 @@
     if (!item) return;
     const qty = item.originalQty && item.originalQty > 0 ? item.originalQty : 1;
     const product = productMap.get(item.productId) || allCatalogProducts.find((p) => p.id === item.productId);
-    if (product) {
+    const isService =
+      (product as any)?.productType === "SERVICE" ||
+      item.sku === "SYS-JASA" ||
+      item.sku === "SYS-ONGKIR" ||
+      item.sku?.startsWith("SYS-");
+    if (product && !isService) {
       const avail = getAvailableStock(product);
       if (qty * item.multiplier > avail) {
         alertStore.danger("Stok Tidak Cukup", `Stok tersisa: ${avail} ${product.baseUnit}`);
         return;
       }
       item.batches = allocateBatches(product, qty * item.multiplier);
+    } else if (isService) {
+      item.batches = [
+        {
+          batchId: `service-${item.sku}`,
+          batchNumber: "LAYANAN",
+          expiryDate: "-",
+          quantity: qty
+        }
+      ];
     }
     item.isVoided = false;
     item.quantity = qty;
     item.subtotal = qty * item.unitPrice;
     item.voidReason = undefined;
+    if (item.sku === "SYS-JASA") {
+      serviceFee = item.subtotal;
+    }
     alertStore.toast(`Item "${item.name}" dipulihkan kembali.`, "success", "Item Dipulihkan");
   }
 
@@ -2241,19 +2297,36 @@
     }
     const qty = num;
     const product = productMap.get(item.productId) || allCatalogProducts.find((p) => p.id === item.productId);
-    if (product) {
+    const isService =
+      (product as any)?.productType === "SERVICE" ||
+      item.sku === "SYS-JASA" ||
+      item.sku === "SYS-ONGKIR" ||
+      item.sku?.startsWith("SYS-");
+    if (product && !isService) {
       const avail = getAvailableStock(product);
       if (qty * item.multiplier > avail) {
         alertStore.danger("Stok Tidak Cukup", `Stok tersisa: ${avail} ${product.baseUnit}`);
         return;
       }
       item.batches = allocateBatches(product, qty * item.multiplier);
+    } else if (isService) {
+      item.batches = [
+        {
+          batchId: `service-${item.sku}`,
+          batchNumber: "LAYANAN",
+          expiryDate: "-",
+          quantity: qty
+        }
+      ];
     }
     item.isVoided = false;
     item.quantity = qty;
     item.subtotal = qty * item.unitPrice;
     if (item.discountPercent > 0) {
       item.discountAmount = Math.round((item.subtotal * item.discountPercent) / 100);
+    }
+    if (item.sku === "SYS-JASA") {
+      serviceFee = item.subtotal;
     }
   }
 
@@ -2321,28 +2394,22 @@
     handleCheckoutSubmit();
   }
 
-  function handleCancelCart() {
-    if (cart.length === 0) return;
-    alertStore.confirm({
-      type: "warning",
-      title: "Batalkan Transaksi?",
-      message: "Semua item pada keranjang kasir akan dibatalkan dan dicatat dalam riwayat audit.",
-      confirmText: "Ya, Batalkan",
-      cancelText: "Kembali"
-    }).then(async (proceed) => {
-      if (proceed) {
-        await markDraftCancelled("Dibatalkan kasir");
-        clearCart();
-        currentInvoiceNo = generateInvoiceNo(customerTypeDropdown);
-        currentTransactionId =
-          typeof crypto !== "undefined" && crypto.randomUUID
-            ? crypto.randomUUID()
-            : "01931818-" + Date.now().toString(16).padStart(12, "0");
-        clearActiveWorkspace();
-        alertStore.toast("Transaksi dibatalkan dan tercatat di riwayat audit.", "info", "Batal Transaksi");
-        focusSearchInput();
-      }
-    });
+  async function handleResetCart() {
+    const draftId = currentTransactionId;
+    clearCart();
+    currentInvoiceNo = generateInvoiceNo(customerTypeDropdown);
+    currentTransactionId =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : "01931818-" + Date.now().toString(16).padStart(12, "0");
+    clearActiveWorkspace();
+    if (networkStore.effectiveOnline && draftId) {
+      try {
+        await api.pos.deleteDraft(draftId, selectedBranchId);
+      } catch (_) {}
+    }
+    alertStore.toast("Layar kasir dibersihkan untuk transaksi baru.", "info", "Transaksi Baru");
+    focusSearchInput();
   }
 
   // Fast Medicine Search Dropdown & Keyboard Entry
@@ -4143,25 +4210,6 @@
 
   <!-- PRIMARY TRANSACTION TABLE CONTAINER (REAL-LOOK EDITABLE GRID) -->
   <div class="flex-1 min-h-0 flex flex-col bg-white rounded-xl border border-slate-300 shadow-2xs overflow-hidden">
-    <!-- CART SUB-TOOLBAR: STATUS TRANSAKSI -->
-    <div class="px-3 py-1.5 bg-slate-50/90 border-b border-slate-200 flex items-center justify-between gap-2 text-xs flex-shrink-0">
-      <div class="flex items-center gap-1.5">
-        <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Tabel Transaksi:</span>
-        <span class="font-bold text-slate-800 text-xs font-mono">{activeCartItems.length} Baris Item</span>
-      </div>
-      {#if cart.length > 0}
-        <button
-          type="button"
-          onclick={handleCancelCart}
-          class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors shadow-2xs cursor-pointer"
-          title="Batalkan seluruh isi keranjang transaksi saat ini"
-        >
-          <Trash2 class="w-3.5 h-3.5 text-red-600" />
-          <span>Batal Transaksi</span>
-        </button>
-      {/if}
-    </div>
-
     <!-- TRANSACTION TABLE BODY (SCROLLABLE SPREADSHEET GRID) -->
     <div class="flex-1 min-h-0 overflow-auto scrollbar-minimalist">
       <table class="w-full border-collapse text-left text-xs">
@@ -4249,12 +4297,12 @@
 
               <!-- 5. No. Batch Cell -->
               <td class="p-0 h-9 w-24 px-2 border-r border-slate-200 align-middle font-mono text-[11px] text-slate-700 truncate">
-                {item.selectedBatchNo || "REGULER"}
+                {item.sku === 'SYS-JASA' || item.sku === 'SYS-ONGKIR' ? '-' : (item.selectedBatchNo || "REGULER")}
               </td>
 
               <!-- 6. Exp. Date Cell -->
               <td class="p-0 h-9 w-24 px-2 border-r border-slate-200 align-middle font-mono text-[11px] text-slate-600">
-                {item.selectedBatchExp || "-"}
+                {item.sku === 'SYS-JASA' || item.sku === 'SYS-ONGKIR' ? '-' : (item.selectedBatchExp || "-")}
               </td>
 
               <!-- 7. Qty Input Cell -->
@@ -4678,40 +4726,8 @@
       </div>
       {#if serviceFee > 0}
         <div class="flex justify-between text-slate-600 items-center">
-          <span class="flex items-center gap-1">
-            <span>Biaya Jasa:</span>
-            {#if serviceFeeNote}
-              <span class="text-[10px] text-gray-500 font-medium">({serviceFeeNote})</span>
-            {/if}
-            <button
-              type="button"
-              onclick={removeServiceFee}
-              class="text-red-500 hover:text-red-700 ml-0.5"
-              title="Hapus Biaya Jasa"
-            >
-              <X class="w-3 h-3" />
-            </button>
-          </span>
-          <button
-            type="button"
-            onclick={openServiceFeeModal}
-            class="font-mono font-semibold text-emerald-700 hover:underline cursor-pointer"
-            title="Klik untuk ubah jasa"
-          >
-            Rp {serviceFee.toLocaleString("id-ID")}
-          </button>
-        </div>
-      {:else}
-        <div class="flex justify-between items-center text-slate-600">
-          <span>Biaya Jasa:</span>
-          <button
-            type="button"
-            onclick={openServiceFeeModal}
-            class="text-[11px] text-emerald-700 hover:text-emerald-800 font-bold hover:underline flex items-center gap-0.5 cursor-pointer"
-          >
-            <Plus class="w-3 h-3" />
-            <span>+ Jasa/Tindakan</span>
-          </button>
+          <span>Biaya Jasa{serviceFeeNote ? ` (${serviceFeeNote})` : ""}:</span>
+          <span class="font-mono font-semibold text-emerald-700">Rp {serviceFee.toLocaleString("id-ID")}</span>
         </div>
       {/if}
       {#if customerTypeDropdown === "delivery" && shippingCost > 0}

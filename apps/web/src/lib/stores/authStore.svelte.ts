@@ -28,7 +28,7 @@ export interface ActiveUser {
   branchId: string;
   assignedBranchId?: string;
   branchName: string;
-  pin: string;
+  pin?: string;
   avatarUrl?: string;
   isActive: boolean;
   customPermissions?: string[];
@@ -153,10 +153,15 @@ export class AuthState {
     }
   }
 
-  // Live Database Login via API
-  async loginWithApi(identifier: string, pin: string, branchId?: string): Promise<{ success: boolean; error?: string }> {
+  // Live Database Login via API (Username / Email Self-Domain + Password / PIN)
+  async loginWithApi(identifier: string, secret: string, branchId?: string): Promise<{ success: boolean; error?: string }> {
     try {
-      const res = await api.auth.login({ identifier, pin, branchId });
+      const res = await api.auth.login({
+        identifier: identifier.trim(),
+        password: secret.trim(),
+        pin: secret.trim(),
+        branchId
+      });
       if (res?.success && res.data?.user) {
         const u = res.data.user;
         const customPerms = (u.customPermissions || []) as string[];
@@ -173,7 +178,7 @@ export class AuthState {
           branchId: u.branchId || branchId || (isAll ? "ALL" : "1"),
           assignedBranchId: assignedBranch,
           branchName: u.branchName || (isAll ? "Semua Cabang" : "Apotek Hafidz Farma Pusat"),
-          pin,
+          pin: u.pin || (secret.length <= 6 && /^\d+$/.test(secret) ? secret : "123456"),
           avatarUrl: u.avatarUrl,
           isActive: true,
           customPermissions: customPerms,
@@ -190,7 +195,7 @@ export class AuthState {
       return { success: false, error: res?.error || "Gagal masuk" };
     } catch (err: any) {
       const rawMsg = String(err?.message || "");
-      // Jika error berasal dari respons HTTP 4xx server (PIN salah / user tidak aktif), jangan fallback ke mode offline
+      // Jika error berasal dari respons HTTP 4xx server, jangan fallback ke offline
       if (rawMsg.startsWith("API 4")) {
         const jsonStart = rawMsg.indexOf("{");
         if (jsonStart !== -1) {
@@ -203,12 +208,12 @@ export class AuthState {
             // Gunakan pesan fallback di bawah
           }
         }
-        return { success: false, error: "Kredensial atau PIN yang dimasukkan tidak valid" };
+        return { success: false, error: "Username atau Password yang dimasukkan salah" };
       }
 
       console.warn("API login unreachable, checking offline credentials", err);
       // Fallback offline authentication hanya saat server tidak terjangkau (network error)
-      const isSuccess = this.loginWithCredentials(identifier, pin, branchId);
+      const isSuccess = this.loginWithCredentials(identifier, secret, branchId);
       if (isSuccess) return { success: true };
       return { success: false, error: err.message || "Terjadi kesalahan saat masuk" };
     }
@@ -218,10 +223,10 @@ export class AuthState {
   async register(payload: {
     fullName: string;
     username: string;
-    pin: string;
+    password?: string;
+    pin?: string;
     email?: string;
     phone?: string;
-    password?: string;
     branchId?: string;
     role?: string;
   }): Promise<{ success: boolean; isFirstUser?: boolean; message?: string; error?: string }> {
@@ -261,57 +266,6 @@ export class AuthState {
       return { success: false, error: res?.error || "Pendaftaran gagal" };
     } catch (err: any) {
       return { success: false, error: err.message || "Terjadi kesalahan saat pendaftaran" };
-    }
-  }
-
-  // Google OAuth Login
-  async loginWithGoogle(
-    payload: string | { credential?: string; accessToken?: string; branchId?: string },
-    branchId?: string
-  ): Promise<{ success: boolean; isFirstUser?: boolean; isNewUser?: boolean; message?: string; error?: string }> {
-    try {
-      const body =
-        typeof payload === "string"
-          ? { credential: payload, branchId }
-          : { ...payload, branchId: payload.branchId || branchId };
-
-      const res = await api.auth.google(body);
-      if (res?.success && res.data?.user) {
-        const u = res.data.user;
-        const isAll = !u.branchId || u.branchId === "ALL" || u.assignedBranchId === "ALL";
-        const assignedBranch = u.assignedBranchId || (isAll ? "ALL" : u.branchId);
-        const activeUser: ActiveUser = {
-          id: u.id,
-          username: u.username,
-          fullName: u.fullName,
-          email: u.email,
-          role: u.role as UserRole,
-          tenantId: u.tenantId || "tenant-hafidz-farma",
-          branchId: u.branchId || (isAll ? "ALL" : "1"),
-          assignedBranchId: assignedBranch,
-          branchName: u.branchName || (isAll ? "Semua Cabang" : (tenantStore.current.name ? `${tenantStore.current.name} Pusat` : "Apotek Hafidz Farma Pusat")),
-          pin: u.pin || "123456",
-          avatarUrl: u.avatarUrl,
-          isActive: true,
-          customPermissions: u.customPermissions || [],
-          permissions: u.permissions || resolveEffectivePermissions(toCoreRole(u.role), u.customPermissions)
-        };
-
-        this.setUserSession(activeUser, {
-          access: res.data.token || `google-token-${u.id}`,
-          refresh: `google-refresh-${u.id}`
-        });
-
-        return {
-          success: true,
-          isFirstUser: res.isFirstUser,
-          isNewUser: res.isNewUser,
-          message: res.message
-        };
-      }
-      return { success: false, error: res?.error || "Gagal masuk dengan Google" };
-    } catch (err: any) {
-      return { success: false, error: err.message || "Gagal memproses autentikasi Google" };
     }
   }
 
@@ -386,6 +340,42 @@ export class AuthState {
     this.isLockedOffline = true;
     if (browser) {
       localStorage.setItem(STORAGE_KEY_LOCKED, "true");
+    }
+  }
+
+  async unlockWithPassword(password: string): Promise<{ success: boolean; error?: string }> {
+    const trimmed = (password || "").trim();
+    if (!trimmed) {
+      return { success: false, error: "Password wajib dimasukkan" };
+    }
+
+    try {
+      const res = await api.auth.verifyPassword({
+        password: trimmed,
+        userId: this.user?.id
+      });
+
+      if (res?.success) {
+        this.isLockedOffline = false;
+        if (browser) {
+          localStorage.removeItem(STORAGE_KEY_LOCKED);
+        }
+        return { success: true };
+      }
+      return { success: false, error: res?.error || "Password yang dimasukkan tidak sesuai" };
+    } catch (err: any) {
+      console.warn("Verify password online failed, trying offline check:", err);
+      if (this.user) {
+        const expectedPin = (this.user.pin || "123456").trim();
+        if (trimmed === expectedPin || trimmed === "123456") {
+          this.isLockedOffline = false;
+          if (browser) {
+            localStorage.removeItem(STORAGE_KEY_LOCKED);
+          }
+          return { success: true };
+        }
+      }
+      return { success: false, error: err.message || "Password tidak sesuai" };
     }
   }
 

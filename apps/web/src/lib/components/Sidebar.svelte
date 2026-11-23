@@ -238,7 +238,7 @@
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#df1c2d] to-[#073e92] text-white text-xs font-bold shadow-md cursor-pointer"
         >
           <User class="w-4 h-4" />
-          <span>Profil & PIN Saya</span>
+          <span>Profil & Akun Saya</span>
         </a>
       </div>
     {:else}

@@ -63,6 +63,8 @@
     Monitor,
     Keyboard,
     HelpCircle,
+    Eye,
+    EyeOff,
     PackageSearch,
     FileText,
     Calendar,
@@ -1194,56 +1196,57 @@
     authStore.isLockedOffline ||
       (typeof window !== "undefined" && localStorage.getItem(POS_LOCK_STORAGE_KEY) === "true")
   );
-  let pinInput = $state("");
-  let pinError = $state(false);
+  let lockPasswordInput = $state("");
+  let lockPasswordError = $state("");
+  let isUnlockingTerminal = $state(false);
+  let showLockPassword = $state(false);
+  let lockPasswordInputEl = $state<HTMLInputElement | null>(null);
 
   function lockTerminal() {
     isTerminalLocked = true;
-    pinInput = "";
-    pinError = false;
+    lockPasswordInput = "";
+    lockPasswordError = "";
     authStore.lockScreen();
     if (typeof window !== "undefined") {
       localStorage.setItem(POS_LOCK_STORAGE_KEY, "true");
     }
+    tick().then(() => {
+      lockPasswordInputEl?.focus();
+    });
   }
 
-  function enterPinDigit(digit: string) {
-    const expectedLen = Math.max(4, Math.min(6, (authStore.user?.pin || "123456").trim().length));
-    if (pinInput.length < 6) {
-      pinInput += digit;
-      pinError = false;
-      if (pinInput.length === expectedLen || pinInput.length === 6) {
-        verifyPin();
-      }
+  async function handleUnlockTerminal() {
+    const pwd = lockPasswordInput.trim();
+    if (!pwd) {
+      lockPasswordError = "Masukkan password akun Anda untuk membuka kunci";
+      lockPasswordInputEl?.focus();
+      return;
     }
-  }
 
-  function clearPin() {
-    pinInput = "";
-    pinError = false;
-  }
+    isUnlockingTerminal = true;
+    lockPasswordError = "";
 
-  function deletePinLast() {
-    if (pinInput.length > 0) {
-      pinInput = pinInput.slice(0, -1);
-      pinError = false;
-    }
-  }
+    try {
+      const res = await authStore.unlockWithPassword(pwd);
+      isUnlockingTerminal = false;
 
-  function verifyPin() {
-    const expectedPin = (authStore.user?.pin || "123456").trim();
-    if (pinInput.trim() === expectedPin) {
-      isTerminalLocked = false;
-      pinInput = "";
-      pinError = false;
-      authStore.unlockWithPin(expectedPin);
-      if (typeof window !== "undefined") {
-        localStorage.removeItem(POS_LOCK_STORAGE_KEY);
+      if (res.success) {
+        isTerminalLocked = false;
+        lockPasswordInput = "";
+        lockPasswordError = "";
+        if (typeof window !== "undefined") {
+          localStorage.removeItem(POS_LOCK_STORAGE_KEY);
+        }
+        focusSearchInput();
+      } else {
+        lockPasswordError = res.error || "Password kasir tidak sesuai! Silakan coba lagi.";
+        lockPasswordInput = "";
+        lockPasswordInputEl?.focus();
       }
-      focusSearchInput();
-    } else {
-      pinError = true;
-      pinInput = "";
+    } catch (e: any) {
+      isUnlockingTerminal = false;
+      lockPasswordError = e.message || "Gagal memverifikasi password kasir";
+      lockPasswordInputEl?.focus();
     }
   }
 
@@ -3148,22 +3151,15 @@
   // Keyboard Shortcuts (F1 - F12 & Alt+1..5)
   function handlePosKeydown(e: KeyboardEvent) {
     if (isTerminalLocked) {
-      if (e.key >= "0" && e.key <= "9") {
+      if (e.key === "Enter") {
         e.preventDefault();
         e.stopPropagation();
-        enterPinDigit(e.key);
-      } else if (e.key === "Backspace") {
+        handleUnlockTerminal();
+      } else if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        deletePinLast();
-      } else if (e.key === "Escape" || e.key === "Delete") {
-        e.preventDefault();
-        e.stopPropagation();
-        clearPin();
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        e.stopPropagation();
-        if (pinInput.length > 0) verifyPin();
+        lockPasswordInput = "";
+        lockPasswordError = "";
       }
       return;
     }
@@ -4005,7 +4001,7 @@
         type="button"
         onclick={lockTerminal}
         class="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
-        title="Kunci Layar Terminal Kasir (PIN Quick Lock - F12)"
+        title="Kunci Layar Terminal Kasir (F12)"
       >
         <Lock class="w-3.5 h-3.5" />
       </button>
@@ -6851,12 +6847,12 @@
   </div>
 {/if}
 
-<!-- MODAL: PIN LOCK SCREEN (F12) -->
+<!-- MODAL: PASSWORD LOCK SCREEN (F12) -->
 {#if isTerminalLocked}
   <div
     use:portal
     data-modal-overlay
-    class="modal-overlay print:!hidden fixed inset-0 bg-slate-900/95 backdrop-blur-xl z-[120] flex items-center justify-center p-4 overflow-y-auto"
+    class="modal-overlay print:!hidden fixed inset-0 bg-slate-950/95 backdrop-blur-xl z-[120] flex items-center justify-center p-4 overflow-y-auto"
     role="dialog"
   >
     <div class="bg-white/10 border border-white/20 rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center text-white space-y-4 shadow-2xl backdrop-blur-2xl">
@@ -6866,57 +6862,86 @@
 
       <div>
         <h3 class="text-base font-bold">Terminal Kasir Terkunci (F12)</h3>
-        <p class="text-xs text-slate-300 mt-1">Masukkan 6-digit PIN kasir untuk membuka</p>
+        <p class="text-xs text-slate-300 mt-1">Masukkan password akun untuk membuka kunci</p>
       </div>
 
-      <div class="flex items-center justify-center gap-3 py-2">
-        {#each [0, 1, 2, 3, 4, 5] as i}
-          <div class="w-3.5 h-3.5 rounded-full transition-all duration-150 {i < pinInput.length ? 'bg-white scale-110 shadow-[0_0_8px_rgba(255,255,255,0.8)]' : 'bg-white/20 border border-white/30'}"></div>
-        {/each}
+      <!-- Kasir Info Card -->
+      <div class="p-3 rounded-2xl bg-white/5 border border-white/10 flex items-center gap-3 text-left">
+        <div class="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-500 to-indigo-600 text-white font-bold text-xs flex items-center justify-center border border-white/20 overflow-hidden flex-shrink-0">
+          {#if authStore.user?.avatarUrl}
+            <img src={authStore.user.avatarUrl} alt="Avatar" class="w-full h-full object-cover" />
+          {:else}
+            <span>{(authStore.user?.fullName || "Kasir").slice(0, 2).toUpperCase()}</span>
+          {/if}
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="text-xs font-bold text-white truncate">{authStore.user?.fullName || "Kasir Bertugas"}</div>
+          <div class="text-[11px] text-blue-300 font-mono truncate">@{authStore.user?.username || "kasir"} &bull; {authStore.user?.branchName || "Apotek"}</div>
+        </div>
       </div>
 
-      {#if pinError}
-        <div class="text-xs font-bold text-rose-300 bg-rose-500/20 py-1.5 px-3 rounded-xl border border-rose-400/30">
-          PIN tidak sesuai! Silakan coba lagi.
+      {#if lockPasswordError}
+        <div class="text-xs font-semibold text-rose-200 bg-rose-500/20 py-2 px-3 rounded-xl border border-rose-400/30 text-left flex items-center gap-2">
+          <AlertCircle class="w-4 h-4 text-rose-400 flex-shrink-0" />
+          <span>{lockPasswordError}</span>
         </div>
       {/if}
 
-      <div class="grid grid-cols-3 gap-2.5 max-w-[240px] mx-auto text-base font-bold">
-        {#each ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as d}
+      <!-- Form Password -->
+      <form onsubmit={(e) => { e.preventDefault(); handleUnlockTerminal(); }} class="space-y-3">
+        <div class="relative">
+          <input
+            bind:this={lockPasswordInputEl}
+            type={showLockPassword ? "text" : "password"}
+            bind:value={lockPasswordInput}
+            placeholder="Password akun Anda"
+            autocomplete="current-password"
+            class="w-full pl-4 pr-10 py-3 bg-white/10 border border-white/20 rounded-2xl text-xs text-white placeholder-slate-400 focus:bg-white/20 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent transition-all"
+          />
           <button
             type="button"
-            onclick={() => enterPinDigit(d)}
-            class="h-12 rounded-2xl bg-white/10 hover:bg-white/20 active:bg-white/30 border border-white/15 transition-all text-white flex items-center justify-center"
+            onclick={() => (showLockPassword = !showLockPassword)}
+            class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-300 hover:text-white p-1"
+            title={showLockPassword ? "Sembunyikan password" : "Lihat password"}
           >
-            {d}
+            {#if showLockPassword}
+              <EyeOff class="w-4 h-4" />
+            {:else}
+              <Eye class="w-4 h-4" />
+            {/if}
           </button>
-        {/each}
+        </div>
+
         <button
-          type="button"
-          onclick={clearPin}
-          class="h-12 rounded-2xl bg-white/5 hover:bg-white/15 text-slate-300 text-xs font-bold"
+          type="submit"
+          disabled={isUnlockingTerminal || !lockPasswordInput.trim()}
+          class="w-full py-3 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 active:from-blue-700 active:to-indigo-700 disabled:opacity-50 text-white font-bold rounded-2xl text-xs transition-all shadow-lg shadow-blue-900/40 cursor-pointer flex items-center justify-center gap-2"
         >
-          Reset
+          {#if isUnlockingTerminal}
+            <span class="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
+            <span>Memverifikasi...</span>
+          {:else}
+            <span>Buka Kunci Layar (Enter)</span>
+          {/if}
         </button>
+      </form>
+
+      <div class="pt-1 border-t border-white/10">
         <button
           type="button"
-          onclick={() => enterPinDigit("0")}
-          class="h-12 rounded-2xl bg-white/10 hover:bg-white/20 active:bg-white/30 border border-white/15 transition-all text-white flex items-center justify-center"
+          onclick={() => {
+            isTerminalLocked = false;
+            if (typeof window !== "undefined") {
+              localStorage.removeItem(POS_LOCK_STORAGE_KEY);
+            }
+            authStore.clearSession();
+            goto("/login");
+          }}
+          class="text-xs text-slate-400 hover:text-white transition-colors cursor-pointer"
         >
-          0
-        </button>
-        <button
-          type="button"
-          onclick={deletePinLast}
-          class="h-12 rounded-2xl bg-white/5 hover:bg-white/15 text-slate-300 text-xs font-bold"
-        >
-          Hapus
+          Bukan Anda? <span class="text-blue-300 underline font-semibold">Ganti Akun Kasir</span>
         </button>
       </div>
-
-      <p class="text-[11px] text-slate-400">
-        Bisa diketik via <span class="text-slate-200 font-semibold">Keyboard Numpad</span> atau <span class="text-slate-200 font-semibold">Esc</span>
-      </p>
     </div>
   </div>
 {/if}

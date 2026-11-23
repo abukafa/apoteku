@@ -70,10 +70,9 @@
   $effect(() => {
     if (typeof window !== "undefined") {
       const pathname = $page.url.pathname;
-      const isGoogleCallback = $page.url.searchParams.get("google_success") === "true";
 
       if (pathname.startsWith("/login") || pathname.startsWith("/register")) {
-        if (authStore.user && !isGoogleCallback) {
+        if (authStore.user) {
           goto(authStore.getDefaultRoute(), { replaceState: true });
         }
         return;

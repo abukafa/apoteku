@@ -449,7 +449,7 @@ export const api = {
     }
   },
   auth: {
-    async login(payload: { identifier: string; pin: string; branchId?: string }) {
+    async login(payload: { identifier: string; password?: string; pin?: string; branchId?: string }) {
       return await apiFetch<any>("/api/auth/login", {
         method: "POST",
         body: JSON.stringify(payload)
@@ -458,14 +458,32 @@ export const api = {
     async register(payload: {
       fullName: string;
       username: string;
-      pin: string;
+      password?: string;
+      pin?: string;
       email?: string;
       phone?: string;
-      password?: string;
       branchId?: string;
       role?: string;
     }) {
       return await apiFetch<any>("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    },
+    async getDomainInfo() {
+      return await apiFetch<{
+        success: boolean;
+        data: { domain: string; website: string; pharmacyName: string; logoUrl?: string };
+      }>("/api/auth/domain");
+    },
+    async changePassword(payload: { oldPassword: string; newPassword: string }) {
+      return await apiFetch<any>("/api/auth/change-password", {
+        method: "PUT",
+        body: JSON.stringify(payload)
+      });
+    },
+    async verifyPassword(payload: { password: string; userId?: string }) {
+      return await apiFetch<any>("/api/auth/verify-password", {
         method: "POST",
         body: JSON.stringify(payload)
       });
@@ -475,17 +493,6 @@ export const api = {
     },
     async me() {
       return await apiFetch<{ success: boolean; data?: { user: any }; error?: string }>("/api/auth/me");
-    },
-    async getGoogleConfig() {
-      return await apiFetch<{ success: boolean; data: { clientId: string; isConfigured: boolean } }>(
-        "/api/auth/google/config"
-      );
-    },
-    async google(payload: { credential?: string; idToken?: string; accessToken?: string; branchId?: string }) {
-      return await apiFetch<any>("/api/auth/google", {
-        method: "POST",
-        body: JSON.stringify(payload)
-      });
     }
   },
   users: {

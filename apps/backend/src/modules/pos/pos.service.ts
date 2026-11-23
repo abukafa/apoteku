@@ -471,7 +471,7 @@ export class PosService {
       clientTransactionId: string;
       serverTransactionId: string;
       invoiceNo: string;
-      status: "SYNCED" | "ALREADY_EXISTS" | "FAILED";
+      status: "SYNCED" | "ALREADY_EXISTS" | "FAILED" | "CANCELLED";
       errorMessage?: string;
     }> = [];
 
@@ -651,10 +651,11 @@ export class PosService {
           }
           processedCount++;
           results.push({
-            id: trx.id,
+            clientTransactionId: trx.id,
+            serverTransactionId: trx.id,
             invoiceNo: trx.invoiceNo,
             status: "CANCELLED",
-            message: "Draft transaksi kasir dibatalkan dan dibersihkan dari server."
+            errorMessage: "Draft transaksi kasir dibatalkan dan dibersihkan dari server."
           });
           continue;
         }

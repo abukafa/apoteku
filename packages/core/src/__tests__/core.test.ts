@@ -54,6 +54,11 @@ import {
   formatPackHint,
   breakDownToPacks
 } from "../formatters/packs.js";
+import {
+  extractDomainFromUrl,
+  validateUsername,
+  synthesizeUserEmail
+} from "../formatters/domain.js";
 
 describe("calculateCartTotals", () => {
   it("calculates subtotal, discount, tax, and change accurately", () => {
@@ -531,6 +536,34 @@ describe("financial metrics & margin calculations", () => {
     expect(calculateGrowthPercentage(120, 100)).toBe(20);
     expect(calculateGrowthPercentage(80, 100)).toBe(-20);
     expect(calculateGrowthPercentage(100, 0)).toBeNull();
+  });
+});
+
+describe("domain formatting & user email synthesis", () => {
+  it("extracts clean domain from various website URLs", () => {
+    expect(extractDomainFromUrl("https://hafidzfarma.com")).toBe("hafidzfarma.com");
+    expect(extractDomainFromUrl("http://www.hafidzfarma.com/dashboard")).toBe("hafidzfarma.com");
+    expect(extractDomainFromUrl("hafidzfarma.com")).toBe("hafidzfarma.com");
+    expect(extractDomainFromUrl("https://subdomain.apotek.co.id:8080/path")).toBe("subdomain.apotek.co.id");
+    // Fallback when URL is empty, localhost, or invalid
+    expect(extractDomainFromUrl(null)).toBe("hafidzfarma.com");
+    expect(extractDomainFromUrl("http://localhost:5173")).toBe("hafidzfarma.com");
+    expect(extractDomainFromUrl("127.0.0.1")).toBe("hafidzfarma.com");
+  });
+
+  it("validates username format properly", () => {
+    expect(validateUsername("abukafa").valid).toBe(true);
+    expect(validateUsername("kasir_1").valid).toBe(true);
+    expect(validateUsername("apoteker.utama").valid).toBe(true);
+    expect(validateUsername("ab").valid).toBe(false); // too short
+    expect(validateUsername("user@domain").valid).toBe(false); // invalid symbol
+    expect(validateUsername("").valid).toBe(false); // empty
+  });
+
+  it("synthesizes self-domain user email reliably", () => {
+    expect(synthesizeUserEmail("abukafa", "https://hafidzfarma.com")).toBe("abukafa@hafidzfarma.com");
+    expect(synthesizeUserEmail("KASIR_1", "http://www.hafidzfarma.com/")).toBe("kasir_1@hafidzfarma.com");
+    expect(synthesizeUserEmail("admin", null)).toBe("admin@hafidzfarma.com");
   });
 });
 

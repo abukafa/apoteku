@@ -334,7 +334,7 @@
             class="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 text-slate-700 transition-colors"
           >
             <User class="w-4 h-4 text-slate-400" />
-            <span>Profil & PIN Saya</span>
+            <span>Profil & Akun Saya</span>
           </a>
           {#if authStore.can("settings:tenant:edit") || authStore.can("settings:users:manage") || authStore.user?.role === "SUPERADMIN" || authStore.user?.role === "OWNER"}
             <a

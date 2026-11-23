@@ -424,12 +424,13 @@
   let saveSuccessMessage = $state("");
   let isLoading = $state(true);
 
-  // Profil & PIN Saya State
+  // Profil & Keamanan Akun State
   let myProfileForm = $state({
     fullName: "",
     phone: "",
-    pin: "",
-    confirmPin: ""
+    oldPassword: "",
+    newPassword: "",
+    confirmPassword: ""
   });
   let myProfileError = $state("");
   let isSavingMyProfile = $state(false);
@@ -448,39 +449,55 @@
       myProfileError = "Nama lengkap wajib diisi.";
       return;
     }
-    if (myProfileForm.pin) {
-      if (myProfileForm.pin.length < 4 || myProfileForm.pin.length > 6 || !/^\d+$/.test(myProfileForm.pin)) {
-        myProfileError = "PIN Kasir harus berupa 4 hingga 6 digit angka.";
+
+    if (myProfileForm.newPassword) {
+      if (myProfileForm.newPassword.length < 6) {
+        myProfileError = "Password baru minimal 6 karakter.";
         return;
       }
-      if (myProfileForm.pin !== myProfileForm.confirmPin) {
-        myProfileError = "Konfirmasi PIN tidak cocok dengan PIN baru.";
+      if (myProfileForm.newPassword !== myProfileForm.confirmPassword) {
+        myProfileError = "Konfirmasi password baru tidak cocok.";
+        return;
+      }
+      if (!myProfileForm.oldPassword) {
+        myProfileError = "Masukkan password saat ini untuk mengonfirmasi perubahan.";
         return;
       }
     }
 
     isSavingMyProfile = true;
     try {
+      // 1. Jika ada password baru, ubah password terlebih dahulu
+      if (myProfileForm.newPassword) {
+        const pwdRes = await api.auth.changePassword({
+          oldPassword: myProfileForm.oldPassword.trim(),
+          newPassword: myProfileForm.newPassword.trim()
+        });
+        if (!pwdRes.success) {
+          myProfileError = pwdRes.error || "Gagal mengubah password. Periksa password lama Anda.";
+          isSavingMyProfile = false;
+          return;
+        }
+      }
+
+      // 2. Simpan data profil pengguna
       const payload: Record<string, any> = {
         fullName: myProfileForm.fullName.trim(),
         phone: myProfileForm.phone.trim() || undefined
       };
-      if (myProfileForm.pin) {
-        payload.pin = myProfileForm.pin;
-      }
 
       const res = await api.users.update(authStore.user.id, payload);
       if (res.success) {
         authStore.setUserSession({
           ...authStore.user,
           fullName: payload.fullName,
-          phone: payload.phone,
-          ...(payload.pin ? { pin: payload.pin } : {})
+          phone: payload.phone
         } as any);
 
-        saveSuccessMessage = "Data akun dan PIN Kasir Anda berhasil disimpan!";
-        myProfileForm.pin = "";
-        myProfileForm.confirmPin = "";
+        saveSuccessMessage = "Data profil dan keamanan akun Anda berhasil disimpan!";
+        myProfileForm.oldPassword = "";
+        myProfileForm.newPassword = "";
+        myProfileForm.confirmPassword = "";
         setTimeout(() => (saveSuccessMessage = ""), 3000);
       } else {
         myProfileError = res.error || "Gagal menyimpan perubahan profil.";
@@ -494,9 +511,9 @@
 
   // User Management Modals
   let isAddUserModalOpen = $state(false);
-  let isPinModalOpen = $state(false);
-  let selectedUserForPin = $state<any>(null);
-  let newPinValue = $state("");
+  let isPasswordModalOpen = $state(false);
+  let selectedUserForPassword = $state<any>(null);
+  let newPasswordValue = $state("");
   let userModalError = $state("");
 
   // RBAC Custom Permissions Modal State
@@ -621,7 +638,7 @@
     email: "",
     phone: "",
     role: "CASHIER",
-    pin: "123456",
+    password: "",
     branchId: "ALL"
   });
 
@@ -694,37 +711,38 @@
     }
   }
 
-  function openPinModal(u: any) {
+  function openPasswordModal(u: any) {
     if (!canManageUsers) {
-      alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang mengubah PIN kasir staf (settings:users:manage).");
+      alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang mengubah password staf (settings:users:manage).");
       return;
     }
-    selectedUserForPin = u;
-    newPinValue = "";
+    selectedUserForPassword = u;
+    newPasswordValue = "";
     userModalError = "";
-    isPinModalOpen = true;
+    isPasswordModalOpen = true;
   }
 
-  async function handleSaveNewPin() {
-    if (!selectedUserForPin) return;
+  async function handleSaveNewPassword() {
+    if (!selectedUserForPassword) return;
     if (!canManageUsers) {
-      userModalError = "Akses Ditolak: Anda tidak memiliki wewenang mengubah PIN staf lain (settings:users:manage).";
+      userModalError = "Akses Ditolak: Anda tidak memiliki wewenang mengubah password staf lain (settings:users:manage).";
       return;
     }
-    if (newPinValue.trim().length < 4) {
-      userModalError = "PIN minimal 4 digit angka.";
+    if (newPasswordValue.trim().length < 6) {
+      userModalError = "Password minimal 6 karakter.";
       return;
     }
     try {
-      const res = await api.users.update(selectedUserForPin.id, { pin: newPinValue.trim() });
+      const res = await api.users.update(selectedUserForPassword.id, { password: newPasswordValue.trim() });
       if (res.success) {
-        users = users.map((u) => (u.id === selectedUserForPin.id ? { ...u, pin: newPinValue.trim() } : u));
-        isPinModalOpen = false;
-        saveSuccessMessage = `PIN untuk ${selectedUserForPin.fullName} berhasil diperbarui`;
+        isPasswordModalOpen = false;
+        saveSuccessMessage = `Password untuk ${selectedUserForPassword.fullName} berhasil diperbarui`;
         setTimeout(() => (saveSuccessMessage = ""), 3000);
+      } else {
+        userModalError = res.error || "Gagal mengubah password staf";
       }
     } catch (e: any) {
-      userModalError = e.message || "Gagal mengubah PIN";
+      userModalError = e.message || "Gagal mengubah password staf";
     }
   }
 
@@ -734,8 +752,12 @@
       userModalError = "Akses Ditolak: Anda tidak memiliki wewenang menambah staf baru (settings:users:manage).";
       return;
     }
-    if (!newUserForm.fullName.trim() || !newUserForm.username.trim() || !newUserForm.pin.trim()) {
-      userModalError = "Nama lengkap, username, dan PIN wajib diisi.";
+    if (!newUserForm.fullName.trim() || !newUserForm.username.trim() || !newUserForm.password.trim()) {
+      userModalError = "Nama lengkap, username, dan password wajib diisi.";
+      return;
+    }
+    if (newUserForm.password.trim().length < 6) {
+      userModalError = "Password minimal harus 6 karakter.";
       return;
     }
     try {
@@ -746,7 +768,7 @@
         email: newUserForm.email.trim() || undefined,
         phone: newUserForm.phone.trim() || undefined,
         role: newUserForm.role,
-        pin: newUserForm.pin.trim(),
+        password: newUserForm.password.trim(),
         branchId: targetBranch
       });
       if (res.success) {
@@ -767,7 +789,7 @@
           email: "",
           phone: "",
           role: "CASHIER",
-          pin: "123456",
+          password: "",
           branchId: "ALL"
         };
         saveSuccessMessage = "Pengguna baru berhasil ditambahkan";
@@ -1490,7 +1512,7 @@
     >
       <div class="flex items-center gap-2">
         <User class="w-4 h-4 text-brand-blue-600 shrink-0" />
-        <span>Profil & PIN Saya</span>
+        <span>Profil & Keamanan Akun</span>
       </div>
       {#if activeTab === "profil"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -1521,7 +1543,7 @@
       >
         <div class="flex items-center gap-2">
           <Users class="w-4 h-4 shrink-0" />
-          <span>Staf, Akun & PIN Kasir</span>
+          <span>Staf & Hak Akses Pengguna</span>
         </div>
         {#if activeTab === "pengguna"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -1578,7 +1600,7 @@
     {/if}
   </div>
 
-  <!-- TAB 0: PROFIL & PIN SAYA -->
+  <!-- TAB 0: PROFIL & KEAMANAN AKUN SAYA -->
   {#if activeTab === "profil"}
     <div class="space-y-6">
       <!-- GUEST ALERT BANNER -->
@@ -1590,14 +1612,14 @@
           <div class="space-y-1">
             <h4 class="text-xs font-black uppercase tracking-wide text-amber-900">Perhatian: Akun Anda Berstatus Tamu (GUEST)</h4>
             <p class="text-xs text-amber-800 leading-relaxed">
-              Pendaftaran akun Google Anda telah berhasil. Namun demi keamanan data apotek, Anda <strong>belum memiliki hak akses ke kasir POS, penjualan, maupun data perusahaan</strong>.
-              Silakan lengkapi nama dan daftarkan 6-digit PIN Kasir Anda di formulir bawah ini, lalu hubungi <strong>Superadmin</strong> atau <strong>Owner</strong> untuk mengaktifkan hak akses penugasan kerja.
+              Pendaftaran akun apotek Anda telah berhasil. Namun demi keamanan data apotek, Anda <strong>belum memiliki hak akses ke kasir POS dan data apotek</strong>.
+              Silahkan lengkapi nama dan password akun Anda di formulir bawah ini, lalu hubungi <strong>Superadmin</strong> atau <strong>Owner</strong> untuk mengaktifkan hak akses penugasan kerja.
             </p>
           </div>
         </div>
       {/if}
 
-      <!-- HERO IDENTITAS AKUN GOOGLE & ROLE -->
+      <!-- HERO IDENTITAS AKUN & ROLE -->
       <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 sm:p-6">
         <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div class="flex items-start sm:items-center gap-3.5 sm:gap-4 w-full sm:w-auto">
@@ -1642,19 +1664,19 @@
               <span>Autentikasi Terverifikasi</span>
             </div>
             <p class="text-[11px] leading-relaxed">
-              Akun Anda terhubung dengan Google Workspace. Wewenang & penugasan ditentukan oleh Owner.
+              Akun Anda terdaftar pada sistem Apoteku. Wewenang & penugasan ditentukan oleh Owner / Superadmin.
             </p>
           </div>
         </div>
       </div>
 
-      <!-- FORM UBAH PROFIL & DAFTARKAN PIN KASIR -->
+      <!-- FORM UBAH PROFIL & PASSWORD -->
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <!-- KOLOM 1 & 2: DATA PROFIL & PIN -->
+        <!-- KOLOM 1 & 2: DATA PROFIL & PASSWORD -->
         <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-sm p-4 sm:p-6 space-y-6">
           <div>
-            <h4 class="text-sm font-bold text-slate-800">Ubah Data Diri & PIN Cepat</h4>
-            <p class="text-xs text-slate-500 mt-0.5">Perbarui nama pengguna, nomor kontak, serta 4-6 digit PIN untuk login kasir POS cepat.</p>
+            <h4 class="text-sm font-bold text-slate-800">Ubah Data Diri & Password Akun</h4>
+            <p class="text-xs text-slate-500 mt-0.5">Perbarui nama pengguna, nomor kontak, serta password akun apotek Anda.</p>
           </div>
 
           {#if myProfileError}
@@ -1689,15 +1711,15 @@
               </div>
 
               <div>
-                <label for="prof-email" class="block text-xs font-bold text-slate-700 mb-1">Email Google Workspace</label>
+                <label for="prof-email" class="block text-xs font-bold text-slate-700 mb-1">Email Resmi (Self-Domain)</label>
                 <input
                   id="prof-email"
                   type="text"
                   value={authStore.user?.email || ""}
                   disabled
-                  class="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-medium text-slate-500 cursor-not-allowed"
+                  class="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-mono font-medium text-slate-500 cursor-not-allowed"
                 />
-                <span class="text-[10px] text-slate-400 mt-0.5 block">Terkunci ke akun Google login Anda</span>
+                <span class="text-[10px] text-slate-400 mt-0.5 block">Terkunci sesuai domain resmi website apotek</span>
               </div>
 
               <div>
@@ -1713,41 +1735,49 @@
               </div>
             </div>
 
-            <!-- PIN SECTION -->
+            <!-- PASSWORD SECTION -->
             <div class="pt-4 border-t border-slate-100 space-y-3">
               <div class="flex items-center gap-2">
-                <div class="w-7 h-7 rounded-lg bg-red-50 text-[#df1c2d] flex items-center justify-center shrink-0">
-                  <KeyRound class="w-4 h-4" />
+                <div class="w-7 h-7 rounded-lg bg-blue-50 text-brand-blue flex items-center justify-center shrink-0">
+                  <Lock class="w-4 h-4" />
                 </div>
                 <div>
-                  <div class="text-xs font-bold text-slate-800">PIN Kasir POS (4 - 6 Digit Angka)</div>
-                  <div class="text-[10px] text-slate-500">Gunakan PIN ini untuk login cepat di meja kasir & buka kunci layar POS</div>
+                  <div class="text-xs font-bold text-slate-800">Ubah Password Akun</div>
+                  <div class="text-[10px] text-slate-500">Biarkan kosong jika tidak ingin mengubah password akun Anda</div>
                 </div>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label for="prof-pin" class="block text-xs font-bold text-slate-700 mb-1">Daftarkan PIN Baru</label>
+                  <label for="prof-oldpwd" class="block text-xs font-bold text-slate-700 mb-1">Password Saat Ini</label>
                   <input
-                    id="prof-pin"
+                    id="prof-oldpwd"
                     type="password"
-                    maxlength="6"
-                    bind:value={myProfileForm.pin}
-                    class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold tracking-widest text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
-                    placeholder="Contoh: 123456"
+                    bind:value={myProfileForm.oldPassword}
+                    class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
+                    placeholder="Password lama"
                   />
-                  <span class="text-[10px] text-slate-400 mt-0.5 block">Biarkan kosong jika tidak ingin mengubah PIN</span>
                 </div>
 
                 <div>
-                  <label for="prof-cpin" class="block text-xs font-bold text-slate-700 mb-1">Konfirmasi PIN Baru</label>
+                  <label for="prof-newpwd" class="block text-xs font-bold text-slate-700 mb-1">Password Baru</label>
                   <input
-                    id="prof-cpin"
+                    id="prof-newpwd"
                     type="password"
-                    maxlength="6"
-                    bind:value={myProfileForm.confirmPin}
-                    class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold tracking-widest text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
-                    placeholder="Ulangi PIN di atas"
+                    bind:value={myProfileForm.newPassword}
+                    class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
+                    placeholder="Minimal 6 karakter"
+                  />
+                </div>
+
+                <div>
+                  <label for="prof-confirmpwd" class="block text-xs font-bold text-slate-700 mb-1">Ulangi Password Baru</label>
+                  <input
+                    id="prof-confirmpwd"
+                    type="password"
+                    bind:value={myProfileForm.confirmPassword}
+                    class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
+                    placeholder="Konfirmasi password"
                   />
                 </div>
               </div>
@@ -1764,7 +1794,7 @@
                   <span>Menyimpan...</span>
                 {:else}
                   <Save class="w-3.5 h-3.5" />
-                  <span>Simpan Profil & PIN</span>
+                  <span>Simpan Profil & Password</span>
                 {/if}
               </button>
             </div>
@@ -1789,10 +1819,17 @@
               </div>
               <div class="flex items-center justify-between">
                 <span class="text-slate-500">Status Akun:</span>
-                <span class="font-bold text-emerald-600 flex items-center gap-1">
-                  <CheckCircle2 class="w-3.5 h-3.5" />
-                  Aktif
-                </span>
+                {#if authStore.user?.role === "GUEST"}
+                  <span class="font-bold text-amber-600 flex items-center gap-1">
+                    <Clock class="w-3.5 h-3.5 text-amber-600" />
+                    PENDING
+                  </span>
+                {:else}
+                  <span class="font-bold text-emerald-600 flex items-center gap-1">
+                    <CheckCircle2 class="w-3.5 h-3.5" />
+                    Aktif
+                  </span>
+                {/if}
               </div>
             </div>
             <p class="text-[11px] text-slate-500 leading-relaxed">
@@ -1802,13 +1839,13 @@
 
           <div class="bg-blue-50 border border-blue-200/60 rounded-2xl p-4 sm:p-5 space-y-2">
             <h5 class="text-xs font-bold text-blue-900 flex items-center gap-1.5">
-              <Sparkles class="w-4 h-4 text-blue-600" />
-              <span>Urgensi PIN Kasir POS</span>
+              <ShieldCheck class="w-4 h-4 text-blue-600" />
+              <span>Keamanan Password Apotek</span>
             </h5>
             <ul class="text-[11px] text-blue-800 space-y-1.5 list-disc list-inside leading-relaxed">
-              <li><strong>Offline Ready:</strong> Kasir tetap bisa transaksi saat internet terputus.</li>
-              <li><strong>PIN Switch:</strong> User bisa login via 6 digit PIN tanpa perlu Google Auth.</li>
-              <li><strong>Auto-Lock:</strong> Layar kasir otomatis terkunci saat kasir istirahat.</li>
+              <li><strong>Enkripsi Argon2id:</strong> Password Anda terlindungi dengan standar enkripsi kriptografi tinggi.</li>
+              <li><strong>Buka Kunci Kasir (F12):</strong> Kunci terminal kasir dibuka menggunakan password akun Anda.</li>
+              <li><strong>Mandiri & Aman:</strong> Sistem autentikasi mandiri self-domain tanpa ketergantungan pihak ketiga.</li>
             </ul>
           </div>
         </div>
@@ -2766,8 +2803,8 @@
   <!-- TAB 2: PENGGUNA & PIN KASIR -->
   {:else if activeTab === "pengguna" && isSuperOrOwner}
     <DataTable
-      title="Manajemen Staf, Hak Akses & PIN"
-      subtitle="Super Admin dapat mengubah peran (role) staf dan memindahkan cabang penugasan"
+      title="Manajemen Staf & Hak Akses"
+      subtitle="Owner dapat mengubah peran (role) staf, mereset password, dan memindahkan cabang"
       totalCount={sortedUsers.length}
       currentPage={userPage}
       totalPages={userTotalPages}
@@ -2779,7 +2816,7 @@
     >
       {#snippet badgeContent()}
         <span class="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-blue-50 text-brand-blue border border-blue-100">
-          {sortedUsers.length} Pengguna
+          {sortedUsers.length} Users
         </span>
       {/snippet}
 
@@ -2787,7 +2824,7 @@
         <button
           type="button"
           onclick={() => { userModalError = ""; isAddUserModalOpen = true; }}
-          class="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl bg-brand-blue hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer shrink-0"
+          class="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-3.5 py-3 sm:py-1.5 rounded-xl bg-brand-blue hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer shrink-0"
         >
           <Plus class="w-3.5 h-3.5" />
           <span>Tambah Pengguna</span>
@@ -2871,11 +2908,11 @@
                 <div class="flex items-center justify-start gap-1.5">
                   <button
                     type="button"
-                    onclick={() => openPinModal(u)}
+                    onclick={() => openPasswordModal(u)}
                     class="px-2 py-1 rounded-lg border border-slate-200 hover:border-brand-blue hover:bg-blue-50 text-slate-600 hover:text-brand-blue text-[11px] font-bold transition-all cursor-pointer"
-                    title="Ubah PIN Kasir"
+                    title="Ubah / Reset Password Staf"
                   >
-                    Ubah PIN
+                    Reset Password
                   </button>
                   <button
                     type="button"
@@ -3015,7 +3052,7 @@
           </div>
         </div>
 
-        <div class="overflow-y-auto max-h-[520px] flex justify-center items-start py-2">
+        <div class="overflow-y-auto max-h-[520px] flex justify-center items-start py-2 no-scrollbar">
           <ThermalReceiptPaper receipt={testReceiptData} paperWidth={printerPaperWidth} />
         </div>
       </div>
@@ -3371,24 +3408,24 @@
   {/if}
 </div>
 
-<!-- MODAL UBAH PIN KASIR -->
-{#if isPinModalOpen && selectedUserForPin}
+<!-- MODAL UBAH / RESET PASSWORD STAF -->
+{#if isPasswordModalOpen && selectedUserForPassword}
   <div
     use:portal
     data-modal-overlay
     class="modal-overlay fixed inset-0 top-0 left-0 right-0 bottom-0 !m-0 !mt-0 !p-4 bg-[#0a192f]/50 backdrop-blur-md z-[100] flex items-center justify-center overflow-y-auto w-screen h-screen"
     onclick={(e) => {
-      if (e.target === e.currentTarget) isPinModalOpen = false;
+      if (e.target === e.currentTarget) isPasswordModalOpen = false;
     }}
     role="presentation"
   >
     <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <div class="flex items-center gap-2 text-slate-900 font-bold text-sm">
-          <KeyRound class="w-4 h-4 text-brand-blue" />
-          <span>Ubah PIN: {selectedUserForPin.fullName}</span>
+          <Lock class="w-4 h-4 text-brand-blue" />
+          <span>Reset Password: {selectedUserForPassword.fullName}</span>
         </div>
-        <button onclick={() => isPinModalOpen = false} class="text-slate-400 hover:text-slate-600">
+        <button onclick={() => isPasswordModalOpen = false} class="text-slate-400 hover:text-slate-600">
           <X class="w-4 h-4" />
         </button>
       </div>
@@ -3401,31 +3438,31 @@
 
       <div class="space-y-3 text-xs">
         <div>
-          <label for="new-pin-input" class="block font-bold text-slate-700 mb-1">PIN Baru (4-8 Digit)</label>
+          <label for="new-password-input" class="block font-bold text-slate-700 mb-1">Password Baru (Min. 6 Karakter)</label>
           <input
-            id="new-pin-input"
+            id="new-password-input"
             type="password"
-            maxlength="8"
-            bind:value={newPinValue}
-            placeholder="••••••"
-            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-center tracking-widest text-lg"
+            bind:value={newPasswordValue}
+            placeholder="Masukkan password baru staf"
+            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue transition-all"
           />
+          <span class="text-[10px] text-slate-400 mt-1 block">Password staf akan otomatis di-hash dengan standar Argon2id</span>
         </div>
 
         <div class="flex justify-end gap-2 pt-2">
           <button
             type="button"
-            onclick={() => isPinModalOpen = false}
+            onclick={() => isPasswordModalOpen = false}
             class="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
           >
             Batal
           </button>
           <button
             type="button"
-            onclick={handleSaveNewPin}
+            onclick={handleSaveNewPassword}
             class="px-4 py-1.5 rounded-xl bg-brand-blue hover:bg-blue-700 text-white font-bold cursor-pointer"
           >
-            Simpan PIN
+            Simpan Password
           </button>
         </div>
       </div>
@@ -3686,14 +3723,13 @@
             />
           </div>
           <div>
-            <label for="nu-pin" class="block font-bold text-slate-700 mb-1">6-Digit PIN Kasir</label>
+            <label for="nu-password" class="block font-bold text-slate-700 mb-1">Password (6 Karakter)</label>
             <input
-              id="nu-pin"
+              id="nu-password"
               type="password"
-              maxlength="8"
-              bind:value={newUserForm.pin}
-              placeholder="123456"
-              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-center tracking-widest"
+              bind:value={newUserForm.password}
+              placeholder="Minimal 6 karakter"
+              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium"
             />
           </div>
         </div>
@@ -3730,14 +3766,11 @@
         </div>
 
         <div>
-          <label for="nu-email" class="block font-bold text-slate-700 mb-1">Email (Opsional)</label>
-          <input
-            id="nu-email"
-            type="email"
-            bind:value={newUserForm.email}
-            placeholder="staf@hafidzfarma.com"
-            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
-          />
+          <label for="nu-email" class="block font-bold text-slate-700 mb-1">Email Resmi (Self-Domain Apotek)</label>
+          <div class="px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl font-mono text-xs text-slate-700 font-semibold flex items-center justify-between">
+            <span>{newUserForm.username.trim() ? `${newUserForm.username.trim().toLowerCase()}@${tenantForm.website ? tenantForm.website.replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0] : 'hafidzfarma.com'}` : 'username@hafidzfarma.com'}</span>
+            <span class="text-[10px] text-blue-600 font-sans font-bold bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">Otomatis</span>
+          </div>
         </div>
 
         <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">

@@ -86,7 +86,7 @@ export function canAccessRoute(
     return {
       allowed: false,
       redirectTo: ROLE_DEFAULT_ROUTES.GUEST,
-      reason: "Pengguna berstatus Tamu hanya dapat mengakses pengaturan profil."
+      reason: "Pengguna berstatus Tamu hanya dapat mengakses pengaturan profil dan ganti PIN."
     };
   }
 

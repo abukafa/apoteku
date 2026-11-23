@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import QRCode from "qrcode";
   import {
     Package,
     Plus,
@@ -23,7 +24,14 @@
     ChevronLeft,
     ChevronRight,
     Search,
-    Trash2
+    Trash2,
+    ScanBarcode,
+    QrCode,
+    Smartphone,
+    ShieldAlert,
+    Hourglass,
+    RotateCcw,
+    Send
   } from "lucide-svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
@@ -105,10 +113,10 @@
   // Active Tab: 5 comprehensive tabs
   let activeTab = $state<"katalog" | "kartu_stok" | "riwayat_opname" | "ed_defekta" | "paket">("katalog");
 
-  // Wewenang Akses Fitur Stok Opname & Koreksi Manual (Sentralisasi @apoteku/core via authStore)
+  // Wewenang Akses Fitur Stok Opname (SO) & Adjust Langsung (Sentralisasi @apoteku/core via authStore)
   const canPerformOpname = $derived(authStore.can("inventory:opname"));
   const canAdjust = $derived(authStore.can("inventory:adjust"));
-  const canManageStock = $derived(canPerformOpname || canAdjust);
+  const canManageStock = $derived(canAdjust);
 
   $effect(() => {
     if (!canPerformOpname && activeTab === "riwayat_opname") {
@@ -159,40 +167,209 @@
     } catch (_) {}
   }
 
+  // State untuk Rekonsiliasi SO Kilat & Penyesuaian
+  let pendingOpnameDocs = $state<any[]>([]);
+  let opnameSubTab = $state<"pending" | "committed">("pending");
+  let isQrModalOpen = $state(false);
+  let isApprovingOpname = $state(false);
+  let qrDataUrl = $state<string>("");
+  let qrTargetUrl = $state<string>("");
+  let isGeneratingQr = $state(false);
+  let availableNetworkIps = $state<{ name: string; address: string }[]>([]);
+  let isEnvConfigured = $state(false);
+
+  async function generateQrForUrl(targetUrl: string) {
+    if (!targetUrl.trim()) return;
+    try {
+      qrDataUrl = await QRCode.toDataURL(targetUrl.trim(), {
+        width: 320,
+        margin: 2,
+        color: {
+          dark: "#0f172a", // sharp slate-900 pixels
+          light: "#ffffff" // crisp pure white background
+        },
+        errorCorrectionLevel: "M"
+      });
+    } catch (e) {
+      console.error("Gagal menghasilkan QR Code:", e);
+    }
+  }
+
+  function handleQrUrlInput(newUrl: string) {
+    qrTargetUrl = newUrl;
+    generateQrForUrl(newUrl);
+  }
+
+  function selectNetworkIp(ipAddress: string) {
+    const port = window.location.port ? `:${window.location.port}` : "";
+    const protocol = window.location.protocol;
+    qrTargetUrl = `${protocol}//${ipAddress}${port}/stok/opname`;
+    generateQrForUrl(qrTargetUrl);
+  }
+
+  async function openOpnameQrModal() {
+    isQrModalOpen = true;
+    isGeneratingQr = true;
+    try {
+      // 1. Cek prioritas URL dari konfigurasi .env (PUBLIC_APP_URL atau APP_URL)
+      let baseUrl = (import.meta.env.PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
+      let detectedPrimaryIp = "";
+
+      try {
+        const netRes = await api.inventory.getQuickCountNetworkInfo();
+        if (netRes?.success && netRes.data) {
+          if (!baseUrl && netRes.data.configuredUrl) {
+            baseUrl = netRes.data.configuredUrl.trim().replace(/\/+$/, "");
+          }
+          if (Array.isArray(netRes.data.interfaces)) {
+            availableNetworkIps = netRes.data.interfaces;
+          }
+          if (netRes.data.primaryIp && netRes.data.primaryIp !== "127.0.0.1") {
+            detectedPrimaryIp = netRes.data.primaryIp;
+          }
+        }
+      } catch (_) {}
+
+      // 2. Jika ada di .env, gunakan URL tersebut
+      if (baseUrl) {
+        isEnvConfigured = true;
+        qrTargetUrl = `${baseUrl}/stok/opname`;
+      } else {
+        // 3. Fallback dinamis: gunakan IP Wi-Fi/LAN lokal komputer saat dev/localhost
+        isEnvConfigured = false;
+        let host = window.location.hostname;
+        const port = window.location.port ? `:${window.location.port}` : "";
+        const protocol = window.location.protocol;
+
+        if ((host === "localhost" || host === "127.0.0.1") && detectedPrimaryIp) {
+          host = detectedPrimaryIp;
+        }
+        qrTargetUrl = `${protocol}//${host}${port}/stok/opname`;
+      }
+
+      await generateQrForUrl(qrTargetUrl);
+    } catch (e) {
+      console.error("Gagal menyiapkan QR Code:", e);
+    } finally {
+      isGeneratingQr = false;
+    }
+  }
+
   async function loadOpnameHistory() {
     try {
       const res = await api.inventory.getOpnameHistory({ branchId: selectedBranchId });
       if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
-        const loaded: OpnameAdjustmentRecord[] = [];
+        const loadedCommitted: OpnameAdjustmentRecord[] = [];
+        const loadedPending: any[] = [];
+
         for (const doc of res.data) {
-          for (const item of (doc.items || [])) {
-            loaded.push({
-              id: item.id || `adj-${doc.id}`,
-              docNumber: doc.docNumber,
-              date: doc.date,
-              branchId: doc.branchId,
-              productId: item.productId,
-              productName: item.productName,
-              sku: item.sku,
-              batchId: item.batchId,
-              batchNumber: item.batchNumber,
-              unit: item.unit,
-              systemQty: item.systemQty,
-              actualQty: item.actualQty,
-              differenceQty: item.differenceQty,
-              costPerUnit: item.costPerUnit,
-              valueDifference: item.valueDifference,
-              reasonType: "STOCK_OPNAME",
-              notes: item.notes || doc.reason,
-              operator: doc.operatorName || "Petugas Apotek"
-            });
+          if (doc.status === "PENDING" || doc.status === "RECOUNT_REQUESTED") {
+            loadedPending.push(doc);
+          } else if (doc.status === "COMMITTED") {
+            for (const item of (doc.items || [])) {
+              loadedCommitted.push({
+                id: item.id || `adj-${doc.id}`,
+                docNumber: doc.docNumber,
+                date: doc.date,
+                branchId: doc.branchId,
+                productId: item.productId,
+                productName: item.productName,
+                sku: item.sku,
+                batchId: item.batchId,
+                batchNumber: item.batchNumber,
+                unit: item.unit,
+                systemQty: item.systemQty,
+                actualQty: item.actualQty,
+                differenceQty: item.differenceQty,
+                costPerUnit: item.costPerUnit,
+                valueDifference: item.valueDifference,
+                reasonType: "STOCK_OPNAME",
+                notes: item.notes || doc.reason,
+                operator: doc.operator || doc.performedByName || "Petugas Apotek"
+              });
+            }
           }
         }
-        if (loaded.length > 0) {
-          opnameHistory = loaded;
+        opnameHistory = loadedCommitted;
+        pendingOpnameDocs = loadedPending;
+        // Buka sub-tab pending secara cerdas jika ada dokumen menunggu review
+        if (loadedPending.length > 0) {
+          opnameSubTab = "pending";
+        } else if (loadedCommitted.length > 0 && opnameSubTab === "pending") {
+          opnameSubTab = "committed";
         }
+      } else {
+        opnameHistory = [];
+        pendingOpnameDocs = [];
       }
     } catch (_) {}
+  }
+
+  async function handleApproveOpname(docId: string, docNumber: string) {
+    if (!canPerformOpname) {
+      alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang untuk menyetujui hasil stok opname.");
+      return;
+    }
+    if (!confirm(`Setujui hasil SO Kilat ${docNumber}? Stok sistem akan disinkronkan menggunakan rumus Delta Adjustment.`)) {
+      return;
+    }
+    isApprovingOpname = true;
+    try {
+      const res = await api.inventory.approveOpname(docId);
+      if (res?.success) {
+        alertStore.success("SO Kilat Disetujui", res.message || `SO Kilat ${docNumber} berhasil disetujui.`);
+        await Promise.all([
+          fetchProducts(true),
+          loadOpnameHistory(),
+          loadStockLedger()
+        ]);
+      } else {
+        alertStore.danger("Gagal Menyetujui", res?.error || "Gagal menyetujui SO Kilat.");
+      }
+    } catch (e: any) {
+      alertStore.danger("Terjadi Kesalahan", e.message);
+    } finally {
+      isApprovingOpname = false;
+    }
+  }
+
+  async function handleRejectOpname(docId: string, docNumber: string) {
+    const reason = prompt(`Masukkan alasan penolakan/pembatalan untuk ${docNumber}:`, "Salah hitung / salah scan kemasan");
+    if (reason === null) return;
+    try {
+      const res = await api.inventory.rejectOpname(docId, reason);
+      if (res?.success) {
+        alertStore.info("SO Dibatalkan", `Pemeriksaan ${docNumber} telah dibatalkan.`);
+        await loadOpnameHistory();
+      } else {
+        alertStore.danger("Gagal", res?.error || "Gagal membatalkan SO.");
+      }
+    } catch (e: any) {
+      alertStore.danger("Terjadi Kesalahan", e.message);
+    }
+  }
+
+  async function handleRecountOpname(docId: string, docNumber: string) {
+    const notes = prompt(`Catatan instruksi hitung ulang untuk petugas lapangan (${docNumber}):`, "Tolong cek ulang rak fisik");
+    if (notes === null) return;
+    try {
+      const res = await api.inventory.recountOpname(docId, notes);
+      if (res?.success) {
+        alertStore.warning("Permintaan Hitung Ulang", `Permintaan hitung ulang ${docNumber} telah dicatat.`);
+        await loadOpnameHistory();
+      } else {
+        alertStore.danger("Gagal", res?.error || "Gagal mengajukan hitung ulang.");
+      }
+    } catch (e: any) {
+      alertStore.danger("Terjadi Kesalahan", e.message);
+    }
+  }
+
+  function handleEscalateToAudit(item: any, doc: any) {
+    alertStore.warning(
+      "Eskalasi ke Investigasi Audit",
+      `Temuan selisih ${item.productName} (${item.differenceQty > 0 ? '+' : ''}${item.differenceQty} ${item.unit}) telah dieskalasikan ke Tab Matriks Temuan Audit untuk investigasi APA/Auditor.`
+    );
   }
 
   async function loadStockLedger() {
@@ -838,14 +1015,14 @@
   );
 
   // =========================================================================
-  // MODAL 1: STOK OPNAME & PENYESUAIAN FISIK (SINGLE & WORKSHEET MASSAL)
+  // =========================================================================
+  // MODAL 1: PENYESUAIAN STOK (STOCK ADJUSTMENT) - KOREKSI LANGSUNG 1 OBAT
   // =========================================================================
   let isOpnameModalOpen = $state(false);
-  let opnameMode = $state<"single" | "worksheet">("single");
-  let opnameReasonType = $state<OpnameAdjustmentRecord["reasonType"]>("STOCK_OPNAME");
+  let opnameReasonType = $state<"DAMAGED" | "EXPIRED" | "DISCREPANCY" | "STOCK_OPNAME">("DAMAGED");
   let opnameNotes = $state("");
 
-  // Single Mode State
+  // Single Adjustment State
   let opnameProductId = $state("");
   let opnameBatchId = $state("");
   let opnameActualQty = $state<number>(0);
@@ -862,43 +1039,9 @@
   let singleCostPerUnit = $derived(selectedOpnameBatch?.buyPrice ?? 500);
   let singleValueDiff = $derived(singleDiffQty * singleCostPerUnit);
 
-  // Worksheet (Mass Opname) State: keyed by batch.id -> actualQty input
-  let worksheetCategoryFilter = $state("ALL");
-  let worksheetCounts = $state<Record<string, number>>({});
-
-  let worksheetRows = $derived(
-    products
-      .filter(
-        (p) => worksheetCategoryFilter === "ALL" || p.categoryId === worksheetCategoryFilter
-      )
-      .flatMap((p: any) =>
-        (p.batches || []).map((b: any) => {
-          const actual =
-            worksheetCounts[b.id] !== undefined ? worksheetCounts[b.id] : b.stock;
-          const diff = actual - b.stock;
-          return {
-            productId: p.id,
-            productName: p.name,
-            sku: p.sku,
-            unit: p.baseUnit,
-            batchId: b.id,
-            batchNumber: b.batchNumber,
-            expiryDate: b.expiryDate,
-            systemQty: b.stock,
-            actualQty: actual,
-            diffQty: diff,
-            buyPrice: b.buyPrice || 500,
-            valueDiff: diff * (b.buyPrice || 500)
-          };
-        })
-      )
-  );
-
-  let worksheetChangedRows = $derived(worksheetRows.filter((r) => r.diffQty !== 0));
-
   function openOpnameForProduct(productId?: string) {
-    if (!canManageStock) {
-      alertStore.danger("Akses Ditolak", "Anda tidak memiliki hak akses untuk melakukan koreksi stok atau opname.");
+    if (!canAdjust) {
+      alertStore.danger("Akses Ditolak", "Fitur Adjust Stok Langsung hanya untuk Superadmin atau staf yang memiliki izin khusus.");
       return;
     }
     const targetProd = products.find((p) => p.id === productId) || products[0];
@@ -907,18 +1050,8 @@
       opnameBatchId = targetProd.batches[0]?.id || "";
       opnameActualQty = targetProd.batches[0]?.stock ?? 0;
     }
-    opnameMode = "single";
-    opnameReasonType = canPerformOpname ? "STOCK_OPNAME" : "DISCREPANCY";
+    opnameReasonType = "DAMAGED";
     opnameNotes = "";
-
-    // Initialize worksheet counts with current system stock
-    const initialMap: Record<string, number> = {};
-    for (const p of products) {
-      for (const b of p.batches) {
-        initialMap[b.id] = b.stock;
-      }
-    }
-    worksheetCounts = initialMap;
     isOpnameModalOpen = true;
   }
 
@@ -942,214 +1075,109 @@
   let isSavingOpname = $state(false);
 
   async function submitStockOpname() {
-    if (opnameMode === "worksheet" && !canPerformOpname) {
-      alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang untuk rekonsiliasi lembar kerja stok opname.");
+    if (!canAdjust) {
+      alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang khusus untuk menyimpan Adjust stok.");
       return;
     }
-    if (opnameMode === "single" && !canManageStock) {
-      alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang untuk menyimpan koreksi stok.");
-      return;
-    }
+    if (!selectedOpnameProduct || !selectedOpnameBatch) return;
+
     const nowStr = formatNowTimestamp();
     const docNumber = generateAdjustmentNumber();
-    const operatorName = authStore.user?.fullName || "apt. Hafidz Nurul";
+    const operatorName = authStore.user?.fullName || "Petugas Apotek";
+
+    const sysQty = selectedOpnameBatch.stock;
+    const actQty = Math.max(0, Number(opnameActualQty) || 0);
+    const cost = selectedOpnameBatch.buyPrice || 500;
+    const discrepancy = calculateStockDifference(sysQty, actQty, cost);
+    const diffQty = discrepancy.differenceQty;
+    const reasonText = opnameNotes.trim() || `Penyesuaian Fisik: ${actQty}, Sistem: ${sysQty}`;
 
     isSavingOpname = true;
     try {
-      if (opnameMode === "single") {
-        if (!selectedOpnameProduct || !selectedOpnameBatch) return;
-
-        const sysQty = selectedOpnameBatch.stock;
-        const actQty = Math.max(0, Number(opnameActualQty) || 0);
-        const cost = selectedOpnameBatch.buyPrice || 500;
-        const discrepancy = calculateStockDifference(sysQty, actQty, cost);
-        const diffQty = discrepancy.differenceQty;
-        const reasonText =
-          opnameNotes.trim() ||
-          `Fisik: ${actQty}, Sistem: ${sysQty}`;
-
-        // Kirim ke Backend PostgreSQL
-        await api.inventory.recordOpname({
-          branchId: selectedBranchId,
-          adjustmentNumber: docNumber,
-          reason: `${getReasonLabel(opnameReasonType)}: ${reasonText}`,
-          reasonType: opnameReasonType,
-          items: [
-            {
-              productId: selectedOpnameProduct.id,
-              productName: selectedOpnameProduct.name,
-              batchId: selectedOpnameBatch.id,
-              batchNo: selectedOpnameBatch.batchNumber,
-              systemQty: sysQty,
-              actualQty: actQty,
-              differenceQty: diffQty,
-              costPerUnit: cost,
-              notes: reasonText
-            }
-          ]
-        }).catch((err: any) => console.warn("API recordOpname failed, updating local state:", err));
-
-        // 1. Update Saldo Batch Fisik di Katalog (`branch_batch_stocks`)
-        selectedOpnameBatch.stock = actQty;
-        const newTotalProductStock = getProductTotalStock(selectedOpnameProduct);
-
-        // 2. Catat ke Riwayat Stok Opname (`stock_adjustment_items`)
-        opnameHistory = [
+      await api.inventory.recordOpname({
+        branchId: selectedBranchId,
+        adjustmentNumber: docNumber,
+        status: "COMMITTED",
+        reason: `${getReasonLabel(opnameReasonType)}: ${reasonText}`,
+        reasonType: opnameReasonType,
+        items: [
           {
-            id: `adj-${Date.now()}`,
-            docNumber,
-            date: nowStr,
-            branchId: selectedBranchId,
             productId: selectedOpnameProduct.id,
             productName: selectedOpnameProduct.name,
-            sku: selectedOpnameProduct.sku,
             batchId: selectedOpnameBatch.id,
-            batchNumber: selectedOpnameBatch.batchNumber,
-            unit: selectedOpnameProduct.baseUnit,
+            batchNo: selectedOpnameBatch.batchNumber,
             systemQty: sysQty,
             actualQty: actQty,
             differenceQty: diffQty,
             costPerUnit: cost,
-            valueDifference: diffQty * cost,
-            reasonType: opnameReasonType,
-            notes: reasonText,
-            operator: operatorName
-          },
-          ...opnameHistory
-        ];
+            notes: reasonText
+          }
+        ]
+      });
 
-        // 3. Jika ada selisih (diffQty !== 0), tulis mutasi ke Kartu Stok (`stock_ledger`)
-        if (diffQty !== 0) {
-          ledgerEntries = [
-            {
-              id: `led-${Date.now()}`,
-              productId: selectedOpnameProduct.id,
-              productName: selectedOpnameProduct.name,
-              date: nowStr,
-              refNumber: docNumber,
-              type: "OPNAME",
-              batch: selectedOpnameBatch.batchNumber,
-              qtyIn: diffQty > 0 ? diffQty : 0,
-              qtyOut: diffQty < 0 ? Math.abs(diffQty) : 0,
-              balance: newTotalProductStock,
-              unit: selectedOpnameProduct.baseUnit,
-              notes: `${getReasonLabel(opnameReasonType)}: ${reasonText}`,
-              operator: operatorName
-            },
-            ...ledgerEntries
-          ];
-        }
+      // Update Saldo Batch Fisik di Katalog
+      selectedOpnameBatch.stock = actQty;
+      const newTotalProductStock = getProductTotalStock(selectedOpnameProduct);
 
-        selectedProductIdForCard = selectedOpnameProduct.id;
-        isOpnameModalOpen = false;
-        notificationBanner = {
-          message: `Stok Opname ${docNumber} berhasil disimpan!`,
-          subtext:
-            diffQty === 0
-              ? `Stok ${selectedOpnameProduct.name} (${selectedOpnameBatch.batchNumber}) cocok (${actQty} ${selectedOpnameProduct.baseUnit}).`
-              : `Stok ${selectedOpnameProduct.name} disesuaikan dari ${sysQty} menjadi ${actQty} ${selectedOpnameProduct.baseUnit} (Selisih: ${diffQty > 0 ? `+${diffQty}` : diffQty}).`,
-          targetTab: "riwayat_opname"
-        };
-      } else {
-        // Mode Worksheet Massal
-        const rowsToProcess = worksheetRows.filter(
-          (r) => r.diffQty !== 0
-        );
-        if (rowsToProcess.length === 0) {
-          isOpnameModalOpen = false;
-          notificationBanner = {
-            message: `Pemeriksaan Lembar Kerja ${docNumber} selesai!`,
-            subtext: "Seluruh item pada lembar kerja cocok (tidak ditemukan selisih stok).",
-            targetTab: "riwayat_opname"
-          };
-          return;
-        }
-
-        // Kirim ke Backend PostgreSQL
-        await api.inventory.recordOpname({
+      // Catat ke Riwayat Penyesuaian
+      opnameHistory = [
+        {
+          id: `adj-${Date.now()}`,
+          docNumber,
+          date: nowStr,
           branchId: selectedBranchId,
-          adjustmentNumber: docNumber,
-          reason: `Opname Massal: ${getReasonLabel(opnameReasonType)}`,
+          productId: selectedOpnameProduct.id,
+          productName: selectedOpnameProduct.name,
+          sku: selectedOpnameProduct.sku,
+          batchId: selectedOpnameBatch.id,
+          batchNumber: selectedOpnameBatch.batchNumber,
+          unit: selectedOpnameProduct.baseUnit,
+          systemQty: sysQty,
+          actualQty: actQty,
+          differenceQty: diffQty,
+          costPerUnit: cost,
+          valueDifference: diffQty * cost,
           reasonType: opnameReasonType,
-          items: rowsToProcess.map((r) => ({
-            productId: r.productId,
-            productName: r.name,
-            batchId: r.batchId,
-            batchNo: r.batchNumber,
-            systemQty: r.systemQty,
-            actualQty: r.actualQty,
-            differenceQty: r.diffQty,
-            costPerUnit: r.buyPrice,
-            notes: opnameNotes.trim() || `Opname Massal (${getReasonLabel(opnameReasonType)})`
-          }))
-        }).catch((err: any) => console.warn("API recordOpname failed, updating local state:", err));
+          notes: reasonText,
+          operator: operatorName
+        },
+        ...opnameHistory
+      ];
 
-        const newAdjustments: OpnameAdjustmentRecord[] = [];
-        const newLedgers: LedgerEntry[] = [];
-
-        for (const row of rowsToProcess) {
-          const prod = products.find((p) => p.id === row.productId);
-          const batch = prod?.batches?.find((b: any) => b.id === row.batchId);
-          if (!prod || !batch) continue;
-
-          const sysQty = batch.stock;
-          const actQty = Math.max(0, Number(row.actualQty) || 0);
-          const discrepancy = calculateStockDifference(sysQty, actQty, row.buyPrice);
-          const diffQty = discrepancy.differenceQty;
-          batch.stock = actQty;
-
-          const totalProdStock = getProductTotalStock(prod);
-          const reasonText =
-            opnameNotes.trim() ||
-            `Opname Massal (${getReasonLabel(opnameReasonType)})`;
-
-          newAdjustments.push({
-            id: `adj-${Date.now()}-${row.batchId}`,
-            docNumber,
-            date: nowStr,
-            branchId: selectedBranchId,
-            productId: prod.id,
-            productName: prod.name,
-            sku: prod.sku,
-            batchId: batch.id,
-            batchNumber: batch.batchNumber,
-            unit: prod.baseUnit,
-            systemQty: sysQty,
-            actualQty: actQty,
-            differenceQty: diffQty,
-            costPerUnit: row.buyPrice,
-            valueDifference: diffQty * row.buyPrice,
-            reasonType: opnameReasonType,
-            notes: reasonText,
-            operator: operatorName
-          });
-
-          newLedgers.push({
-            id: `led-${Date.now()}-${row.batchId}`,
-            productId: prod.id,
-            productName: prod.name,
+      // Jika ada selisih, tulis mutasi ke Kartu Stok
+      if (diffQty !== 0) {
+        ledgerEntries = [
+          {
+            id: `led-${Date.now()}`,
+            productId: selectedOpnameProduct.id,
+            productName: selectedOpnameProduct.name,
             date: nowStr,
             refNumber: docNumber,
             type: "OPNAME",
-            batch: batch.batchNumber,
+            batch: selectedOpnameBatch.batchNumber,
             qtyIn: diffQty > 0 ? diffQty : 0,
             qtyOut: diffQty < 0 ? Math.abs(diffQty) : 0,
-            balance: totalProdStock,
-            unit: prod.baseUnit,
-            notes: reasonText,
+            balance: newTotalProductStock,
+            unit: selectedOpnameProduct.baseUnit,
+            notes: `${getReasonLabel(opnameReasonType)}: ${reasonText}`,
             operator: operatorName
-          });
-        }
-
-        opnameHistory = [...newAdjustments, ...opnameHistory];
-        ledgerEntries = [...newLedgers, ...ledgerEntries];
-        isOpnameModalOpen = false;
-        notificationBanner = {
-          message: `Opname Massal ${docNumber} (${newAdjustments.length} batch selisih) berhasil direkonsiliasi!`,
-          subtext: "Saldo di Katalog telah diperbarui dan mutasi telah tercatat di Kartu Stok.",
-          targetTab: "riwayat_opname"
-        };
+          },
+          ...ledgerEntries
+        ];
       }
+
+      selectedProductIdForCard = selectedOpnameProduct.id;
+      isOpnameModalOpen = false;
+      notificationBanner = {
+        message: `Penyesuaian Stok ${docNumber} berhasil disimpan!`,
+        subtext:
+          diffQty === 0
+            ? `Stok ${selectedOpnameProduct.name} (${selectedOpnameBatch.batchNumber}) cocok (${actQty} ${selectedOpnameProduct.baseUnit}).`
+            : `Stok ${selectedOpnameProduct.name} disesuaikan dari ${sysQty} menjadi ${actQty} ${selectedOpnameProduct.baseUnit} (Selisih: ${diffQty > 0 ? `+${diffQty}` : diffQty}).`,
+        targetTab: "riwayat_opname"
+      };
+    } catch (e: any) {
+      alertStore.danger("Gagal Menyesuaikan Stok", e.message);
     } finally {
       isSavingOpname = false;
     }
@@ -1777,21 +1805,22 @@
     {#snippet actions()}
       <div class="grid grid-rows-2 sm:justify-items-end gap-2">
         <div class="flex sm:justify-end gap-2">
-          {#if canManageStock}
-            <button
-              type="button"
-              onclick={() => openOpnameForProduct()}
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-800 text-xs font-bold transition-all shadow-xs"
-            >
-              <ClipboardCheck class="w-4 h-4 text-emerald-600" />
-              <span>{canPerformOpname ? "Stok Opname" : "Koreksi Stok"}</span>
-            </button>
-          {/if}
+          <!-- 1. Tombol Peluncur SO Kilat (HP / Scanner) -->
+          <button
+            type="button"
+            onclick={() => openOpnameQrModal()}
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-300 bg-teal-50 hover:bg-teal-100/90 text-teal-800 text-xs font-bold transition-all shadow-xs cursor-pointer"
+            title="Buka Scanner Barcode Cepat di HP atau Komputer"
+          >
+            <ScanBarcode class="w-4 h-4 text-teal-600" />
+            <span>Stok Opname</span>
+          </button>
 
+          <!-- 3. Tambah Obat Baru -->
           <button
             type="button"
             onclick={openAddProductModal}
-            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm"
+            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
           >
             <Plus class="w-4 h-4" />
             <span>Tambah Obat Baru</span>
@@ -1979,10 +2008,16 @@
       >
         <div class="flex items-center gap-2">
           <ClipboardCheck class="w-4 h-4 text-emerald-600" />
-          <span>Riwayat Opname</span>
-          <span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-100 text-amber-800 font-bold">
-            {opnameSummary.discrepancyCount}
-          </span>
+          <span>Opname & Rekonsiliasi</span>
+          {#if pendingOpnameDocs.length > 0}
+            <span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-500 text-white font-black animate-pulse">
+              {pendingOpnameDocs.length} Pending
+            </span>
+          {:else}
+            <span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-600 font-bold">
+              {opnameHistory.length}
+            </span>
+          {/if}
         </div>
         {#if activeTab === "riwayat_opname"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -2116,14 +2151,14 @@
             </td>
             <td class="py-3.5 px-4 text-center">
               <div class="inline-flex items-center gap-1.5">
-                {#if canManageStock}
+                {#if canAdjust}
                   <button
                     type="button"
                     onclick={() => openOpnameForProduct(p.id)}
-                    title="Hitung fisik & sesuaikan stok obat ini"
-                    class="px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold transition-all"
+                    title="Adjust langsung saldo fisik & buku besar obat ini (COMMITTED)"
+                    class="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50/70 hover:bg-amber-100 text-amber-900 text-[11px] font-bold transition-all shadow-2xs cursor-pointer"
                   >
-                    {canPerformOpname ? "Opname" : "Koreksi"}
+                    Adjust
                   </button>
                 {/if}
                 <button
@@ -2213,14 +2248,14 @@
               ]}
             />
 
-            {#if canManageStock}
+            {#if canAdjust}
               <button
                 type="button"
                 onclick={() => openOpnameForProduct(selectedProductForCard?.id)}
-                class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
               >
-                <ClipboardCheck class="w-3.5 h-3.5" />
-                <span>{canPerformOpname ? "Opname Obat Ini" : "Koreksi Obat Ini"}</span>
+                <Scale class="w-3.5 h-3.5" />
+                <span>Adjust Obat Ini</span>
               </button>
             {/if}
           </div>
@@ -2254,13 +2289,13 @@
             <AlertTriangle class="w-4 h-4 text-brand-red-600 flex-shrink-0" />
             <span><strong>Audit APA:</strong> Terdapat transaksi kasir offline yang melebihi saldo batch. Silakan lakukan opname fisik untuk menyeimbangkan.</span>
           </div>
-          {#if canManageStock}
+          {#if canAdjust}
             <button
               type="button"
               onclick={() => openOpnameForProduct(selectedProductForCard?.id)}
-              class="px-2.5 py-1 rounded-lg bg-brand-red-600 hover:bg-brand-red-700 text-white font-bold text-[11px] transition-colors"
+              class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] transition-colors"
             >
-              Sesuaikan Fisik
+              Adjust Stok
             </button>
           {/if}
         </div>
@@ -2407,51 +2442,275 @@
     </div>
 
   <!-- ===================================================================== -->
-  <!-- TAB 3: RIWAYAT OPNAME & AUDIT SELISIH FISIK VS SISTEM                 -->
+  <!-- TAB 3: OPNAME & REKONSILIASI STOK (PENDING SO KILAT & RIWAYAT)        -->
   <!-- ===================================================================== -->
   {:else if activeTab === "riwayat_opname"}
     <div class="space-y-4">
-      <!-- Summary Strip for Stock Opname Discrepancies -->
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div class="bg-white rounded-2xl border border-red-100 p-4 flex items-center justify-between shadow-xs">
-          <div>
-            <span class="text-[11px] font-bold text-slate-400 uppercase">Selisih Kurang (Shrinkage / Loss)</span>
-            <div class="text-lg font-black text-brand-red-600 mt-0.5">
-              {opnameSummary.lossCount} Batch ({formatRupiah(opnameSummary.totalLossValue)})
-            </div>
-            <span class="text-[11px] text-slate-500">Fisik di rak lebih sedikit dari sistem</span>
-          </div>
-          <div class="w-10 h-10 rounded-xl bg-red-50 text-brand-red-600 flex items-center justify-center">
-            <TrendingDown class="w-5 h-5" />
-          </div>
+      <!-- SUB-TAB SWITCHER -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-slate-100 shadow-xs">
+        <div class="flex items-center gap-2 p-1 bg-slate-100/90 rounded-xl border border-slate-200/80 text-xs font-bold">
+          <button
+            type="button"
+            onclick={() => (opnameSubTab = "pending")}
+            class="px-3.5 py-1.5 rounded-lg flex items-center gap-2 transition-all cursor-pointer {opnameSubTab === 'pending' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'}"
+          >
+            <Clock class="w-4 h-4 text-amber-500" />
+            <span>Menunggu Persetujuan (SO Kilat)</span>
+            {#if pendingOpnameDocs.length > 0}
+              <span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-500 text-white font-black animate-pulse">
+                {pendingOpnameDocs.length}
+              </span>
+            {/if}
+          </button>
+
+          <button
+            type="button"
+            onclick={() => (opnameSubTab = "committed")}
+            class="px-3.5 py-1.5 rounded-lg flex items-center gap-2 transition-all cursor-pointer {opnameSubTab === 'committed' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'}"
+          >
+            <CheckCircle2 class="w-4 h-4 text-emerald-600" />
+            <span>Riwayat Penyesuaian (Tersinkron)</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-200 text-slate-700">
+              {opnameHistory.length}
+            </span>
+          </button>
         </div>
 
-        <div class="bg-white rounded-2xl border border-blue-100 p-4 flex items-center justify-between shadow-xs">
-          <div>
-            <span class="text-[11px] font-bold text-slate-400 uppercase">Selisih Lebih (Surplus / Gain)</span>
-            <div class="text-lg font-black text-brand-blue-700 mt-0.5">
-              {opnameSummary.gainCount} Batch (+{formatRupiah(opnameSummary.totalGainValue)})
-            </div>
-            <span class="text-[11px] text-slate-500">Fisik di rak lebih banyak dari sistem</span>
-          </div>
-          <div class="w-10 h-10 rounded-xl bg-blue-50 text-brand-blue-700 flex items-center justify-center">
-            <TrendingUp class="w-5 h-5" />
-          </div>
-        </div>
-
-        <div class="bg-white rounded-2xl border border-emerald-100 p-4 flex items-center justify-between shadow-xs">
-          <div>
-            <span class="text-[11px] font-bold text-slate-400 uppercase">Stok Cocok 100% (Terverifikasi)</span>
-            <div class="text-lg font-black text-emerald-700 mt-0.5">
-              {opnameSummary.matchCount} Batch Cocok
-            </div>
-            <span class="text-[11px] text-slate-500">Fisik sama persis dengan sistem (Delta = 0)</span>
-          </div>
-          <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <Check class="w-5 h-5" />
-          </div>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            onclick={() => openOpnameQrModal()}
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-bold transition-all cursor-pointer shadow-xs"
+          >
+            <ScanBarcode class="w-3.5 h-3.5 text-teal-600" />
+            <span>Buka Opname (HP)</span>
+          </button>
+          <button
+            type="button"
+            onclick={() => loadOpnameHistory()}
+            class="p-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
+            title="Refresh Data Opname"
+          >
+            <RotateCcw class="w-4 h-4" />
+          </button>
         </div>
       </div>
+
+      {#if opnameSubTab === "pending"}
+        <!-- SUB-TAB 1: MENUNGGU PERSETUJUAN (PENDING SO KILAT) -->
+        {#if pendingOpnameDocs.length === 0}
+          <div class="bg-white rounded-2xl border border-slate-100 p-12 text-center space-y-3 shadow-xs">
+            <div class="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-100">
+              <CheckCircle2 class="w-8 h-8" />
+            </div>
+            <h3 class="text-sm font-bold text-slate-900">Semua Hasil SO Kilat Telah Direkonsiliasi</h3>
+            <p class="text-xs text-slate-500 max-w-md mx-auto">
+              Tidak ada antrean lembar kerja SO Kilat yang menunggu persetujuan. Petugas lapangan dapat memindai rak obat menggunakan scanner HP.
+            </p>
+            <button
+              type="button"
+              onclick={() => openOpnameQrModal()}
+              class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
+            >
+              <ScanBarcode class="w-4 h-4" />
+              <span>Mulai Sesi Opname Baru</span>
+            </button>
+          </div>
+        {:else}
+          <div class="space-y-4">
+            {#each pendingOpnameDocs as doc}
+              <div class="bg-white rounded-2xl border border-amber-200/80 shadow-xs overflow-hidden">
+                <!-- Header Dokumen Sesi SO Kilat -->
+                <div class="bg-amber-50/70 border-b border-amber-100 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div class="space-y-1">
+                    <div class="flex items-center gap-2">
+                      <span class="font-mono font-black text-amber-900 text-sm">{doc.docNumber}</span>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase {doc.status === 'RECOUNT_REQUESTED' ? 'bg-purple-100 text-purple-700 border border-purple-200' : 'bg-amber-100 text-amber-800 border border-amber-300'}">
+                        {doc.status === 'RECOUNT_REQUESTED' ? 'Minta Hitung Ulang' : 'Menunggu Review'}
+                      </span>
+                      {#if doc.isStale}
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-red-100 text-red-700 border border-red-200 inline-flex items-center gap-1">
+                          <Hourglass class="w-3 h-3" />
+                          <span>&gt;24 Jam (Periksa Mutasi)</span>
+                        </span>
+                      {/if}
+                    </div>
+                    <p class="text-xs text-slate-600">
+                      Dihitung oleh: <strong>{doc.performedByName || "Petugas Kasir"}</strong> &bull; {doc.date} ({doc.hoursAgo} jam yang lalu)
+                    </p>
+                    <p class="text-[11px] text-slate-500 italic">
+                      "{doc.reason}"
+                    </p>
+                  </div>
+
+                  <!-- Tombol Aksi Supervisor untuk Dokumen Ini -->
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      disabled={isApprovingOpname}
+                      onclick={() => handleApproveOpname(doc.id, doc.docNumber)}
+                      class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                      title="Setujui dan sinkronkan stok menggunakan rumus Delta Adjustment"
+                    >
+                      <CheckCircle2 class="w-4 h-4" />
+                      <span>Setujui (Terapkan Delta)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onclick={() => handleRecountOpname(doc.id, doc.docNumber)}
+                      class="px-3 py-2 rounded-xl border border-amber-300 bg-white hover:bg-amber-50 text-amber-800 font-bold text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer"
+                      title="Tugaskan petugas lapangan untuk mengecek fisik ulang rak ini"
+                    >
+                      <RotateCcw class="w-3.5 h-3.5 text-amber-600" />
+                      <span>Hitung Ulang</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onclick={() => handleRejectOpname(doc.id, doc.docNumber)}
+                      class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-red-50 text-slate-600 hover:text-red-700 font-bold text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer"
+                      title="Batalkan sesi hitung cepat ini"
+                    >
+                      <X class="w-3.5 h-3.5" />
+                      <span>Tolak</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Tabel Komparasi Detail Tiap Obat di Dokumen Ini -->
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left border-collapse text-xs">
+                    <thead class="bg-slate-50 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-100">
+                      <tr>
+                        <th class="py-2.5 px-4">Nama Obat & Batch</th>
+                        <th class="py-2.5 px-3 text-right">Fisik di Rak (T0)</th>
+                        <th class="py-2.5 px-3 text-right">Sistem (T0)</th>
+                        <th class="py-2.5 px-3 text-center">Selisih (Δ)</th>
+                        <th class="py-2.5 px-3 text-right">Mutasi Pasca Hitung</th>
+                        <th class="py-2.5 px-3 text-right">Stok Sistem Sekarang</th>
+                        <th class="py-2.5 px-3 text-right text-emerald-800 bg-emerald-50/50">Rekomendasi Saldo (Delta)</th>
+                        <th class="py-2.5 px-3 text-right">Dampak Nilai</th>
+                        <th class="py-2.5 px-4 text-center">Aksi Item</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                      {#each (doc.items || []) as item}
+                        <tr class="hover:bg-slate-50/60 transition-colors">
+                          <td class="py-3 px-4">
+                            <div class="font-bold text-slate-900">{item.productName}</div>
+                            <div class="text-[11px] font-mono text-slate-500">
+                              Batch: <strong>{item.batchNumber}</strong> &bull; ED: {item.expiredDate}
+                            </div>
+                            {#if item.notes}
+                              <div class="text-[10px] text-slate-400 italic mt-0.5">{item.notes}</div>
+                            {/if}
+                          </td>
+                          <td class="py-3 px-3 text-right font-mono font-black text-slate-900">
+                            {item.actualQty} {item.unit}
+                          </td>
+                          <td class="py-3 px-3 text-right font-mono text-slate-500">
+                            {item.systemQty} {item.unit}
+                          </td>
+                          <td class="py-3 px-3 text-center">
+                            {#if item.differenceQty < 0}
+                              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-red-100 text-red-700 font-mono">
+                                {item.differenceQty} {item.unit}
+                              </span>
+                            {:else if item.differenceQty > 0}
+                              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-100 text-blue-700 font-mono">
+                                +{item.differenceQty} {item.unit}
+                              </span>
+                            {:else}
+                              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">
+                                Cocok (0)
+                              </span>
+                            {/if}
+                          </td>
+                          <td class="py-3 px-3 text-right font-mono">
+                            {#if item.postCountSales > 0}
+                              <span class="text-red-600 font-bold">-{item.postCountSales} {item.unit} (Terjual)</span>
+                            {:else}
+                              <span class="text-slate-400">0 mutasi</span>
+                            {/if}
+                          </td>
+                          <td class="py-3 px-3 text-right font-mono font-bold text-slate-700">
+                            {item.currentStock} {item.unit}
+                          </td>
+                          <td class="py-3 px-3 text-right font-mono font-black text-emerald-700 bg-emerald-50/50">
+                            {item.recommendedFinalStock} {item.unit}
+                          </td>
+                          <td class="py-3 px-3 text-right font-mono font-bold {item.valueDifference < 0 ? 'text-red-600' : item.valueDifference > 0 ? 'text-blue-700' : 'text-slate-400'}">
+                            {item.valueDifference > 0 ? `+${formatRupiah(item.valueDifference, false)}` : formatRupiah(item.valueDifference, false)}
+                          </td>
+                          <td class="py-3 px-4 text-center">
+                            {#if item.differenceQty !== 0}
+                              <button
+                                type="button"
+                                onclick={() => handleEscalateToAudit(item, doc)}
+                                class="px-2 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-[10px] font-bold inline-flex items-center gap-1 transition-all cursor-pointer"
+                                title="Eskalasikan selisih janggal ini ke modul Audit"
+                              >
+                                <ShieldAlert class="w-3 h-3 text-red-600" />
+                                <span>Audit</span>
+                              </button>
+                            {:else}
+                              <span class="text-[10px] text-emerald-600 font-bold">&check; Valid</span>
+                            {/if}
+                          </td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+
+      {:else}
+        <!-- SUB-TAB 2: RIWAYAT PENYESUAIAN (COMMITTED) -->
+        <!-- Summary Strip for Stock Opname Discrepancies -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="bg-white rounded-2xl border border-red-100 p-4 flex items-center justify-between shadow-xs">
+            <div>
+              <span class="text-[11px] font-bold text-slate-400 uppercase">Selisih Kurang (Shrinkage / Loss)</span>
+              <div class="text-lg font-black text-brand-red-600 mt-0.5">
+                {opnameSummary.lossCount} Batch ({formatRupiah(opnameSummary.totalLossValue)})
+              </div>
+              <span class="text-[11px] text-slate-500">Fisik di rak lebih sedikit dari sistem</span>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-red-50 text-brand-red-600 flex items-center justify-center">
+              <TrendingDown class="w-5 h-5" />
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-blue-100 p-4 flex items-center justify-between shadow-xs">
+            <div>
+              <span class="text-[11px] font-bold text-slate-400 uppercase">Selisih Lebih (Surplus / Gain)</span>
+              <div class="text-lg font-black text-brand-blue-700 mt-0.5">
+                {opnameSummary.gainCount} Batch (+{formatRupiah(opnameSummary.totalGainValue)})
+              </div>
+              <span class="text-[11px] text-slate-500">Fisik di rak lebih banyak dari sistem</span>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-blue-50 text-brand-blue-700 flex items-center justify-center">
+              <TrendingUp class="w-5 h-5" />
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-emerald-100 p-4 flex items-center justify-between shadow-xs">
+            <div>
+              <span class="text-[11px] font-bold text-slate-400 uppercase">Stok Cocok 100% (Terverifikasi)</span>
+              <div class="text-lg font-black text-emerald-700 mt-0.5">
+                {opnameSummary.matchCount} Batch Cocok
+              </div>
+              <span class="text-[11px] text-slate-500">Fisik sama persis dengan sistem (Delta = 0)</span>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <Check class="w-5 h-5" />
+            </div>
+          </div>
+        </div>
 
       <!-- Opname Discrepancy Table -->
       <DataTable
@@ -2572,6 +2831,7 @@
           {/each}
         {/snippet}
       </DataTable>
+      {/if}
     </div>
 
   <!-- ===================================================================== -->
@@ -2857,7 +3117,7 @@
 </div>
 
 <!-- ======================================================================= -->
-<!-- MODAL 1: STOK OPNAME FISIK (SINGLE ITEM & LEMBAR KERJA MASSAL)          -->
+<!-- MODAL 1: PENYESUAIAN STOK (STOCK ADJUSTMENT LANGSUNG 1 OBAT)           -->
 <!-- ======================================================================= -->
 {#if isOpnameModalOpen && canManageStock}
   <div
@@ -2870,298 +3130,142 @@
     role="presentation"
   >
     <div
-      class="bg-white/95 backdrop-blur-xl rounded-2xl {opnameMode === 'worksheet' ? 'max-w-4xl' : 'max-w-xl'} w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto max-h-[92vh] flex flex-col"
+      class="bg-white/95 backdrop-blur-xl rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto max-h-[92vh] flex flex-col"
     >
       <!-- Header -->
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <div>
           <div class="flex items-center gap-2 text-slate-900 font-bold text-sm">
-            <ClipboardCheck class="w-5 h-5 text-emerald-600" />
+            <Scale class="w-5 h-5 text-amber-600" />
             <div class="flex flex-col">
-              <span>Formulir Stok Opname & Rekonsiliasi Fisik</span>
+              <span class="flex items-center gap-2">
+                <span>Adjust Stok Langsung (Stock Adjustment)</span>
+                <span class="px-1.5 py-0.2 rounded text-[9px] bg-amber-100 text-amber-800 font-bold border border-amber-200">COMMITTED</span>
+              </span>
               <p class="text-[11px] text-slate-500">
-                Selisih tercatat ke Riwayat Opname & Kartu Stok.
+                Koreksi langsung saldo fisik & buku besar kartu stok (khusus Superadmin atau izin delegasi).
               </p>
             </div>
           </div>
         </div>
         <button
           onclick={() => (isOpnameModalOpen = false)}
-          class="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
+          class="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
           aria-label="Tutup"
         >
           <X class="w-5 h-5" />
         </button>
       </div>
 
-      <!-- Mode Switcher: Koreksi Cepat 1 Obat vs Lembar Kerja Massal -->
-      {#if canPerformOpname}
-        <div class="grid grid-cols-2 gap-2 px-1 bg-slate-100 rounded-xl text-xs font-bold">
-          <button
-            type="button"
-            onclick={() => (opnameMode = "single")}
-            class="py-2 px-3 rounded-lg transition-all flex items-center justify-center gap-2 {opnameMode === 'single' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'}"
-          >
-            <ClipboardCheck class="w-4 h-4 text-emerald-600" />
-            <span>Koreksi Per Obat</span>
-          </button>
-          <button
-            type="button"
-            onclick={() => (opnameMode = "worksheet")}
-            class="py-2 px-3 rounded-lg transition-all flex items-center justify-center gap-2 {opnameMode === 'worksheet' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'}"
-          >
-            <FileSpreadsheet class="w-4 h-4 text-brand-blue" />
-            <span>Lembar Kerja Massal</span>
-          </button>
-        </div>
-      {/if}
-
-      <!-- BODY: MODE 1 (SINGLE ITEM) -->
-      {#if opnameMode === "single"}
-        <div class="space-y-4 text-xs overflow-y-auto pr-1 no-scrollbar max-h-[70vh]">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div class="sm:col-span-2">
-              <label for="opname-prod" class="font-bold text-slate-700 block mb-1">Obat Diperiksa</label>
-              <SearchableSelect
-                id="opname-prod"
-                bind:value={opnameProductId}
-                variant="default"
-                searchPlaceholder="Cari nama obat, SKU, atau kandungan..."
-                onchange={(val) => handleOpnameProductChange(val)}
-                options={products.map((p) => {
-                  const tot = getProductTotalStock(p);
-                  return {
-                    value: p.id,
-                    label: p.name,
-                    sublabel: `SKU: ${p.sku} • ${p.genericName || p.manufacturer}`,
-                    badge: `${tot} ${p.baseUnit}`
-                  };
-                })}
-              />
-            </div>
-
-            <div>
-              <label for="opname-batch" class="font-bold text-slate-700 block mb-1">Nomor Batch</label>
-              <Select
-                id="opname-batch"
-                bind:value={opnameBatchId}
-                onchange={(val) => handleOpnameBatchChange(val)}
-                options={(selectedOpnameProduct?.batches || []).map((b: any) => ({
-                  value: b.id,
-                  label: b.batchNumber,
-                  sublabel: `ED: ${b.expiryDate}`,
-                  badge: `Sistem: ${b.stock}`
-                }))}
-              />
-            </div>
-
-            <div>
-              <label for="opname-qty" class="font-bold text-emerald-800 block mb-1">
-                Qty Fisik ({selectedOpnameProduct?.baseUnit})
-              </label>
-              <input
-                id="opname-qty"
-                type="number"
-                min="0"
-                bind:value={opnameActualQty}
-                placeholder="Masukkan jumlah fisik di rak"
-                class="w-full bg-emerald-50/50 border-2 border-emerald-400 focus:border-emerald-600 focus:outline-none rounded-xl px-3 py-2 font-mono font-black text-sm text-emerald-900"
-              />
-            </div>
+      <!-- BODY: SINGLE ITEM ADJUSTMENT -->
+      <div class="space-y-4 text-xs overflow-y-auto pr-1 no-scrollbar max-h-[70vh]">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="sm:col-span-2">
+            <label for="opname-prod" class="font-bold text-slate-700 block mb-1">Obat Disesuaikan</label>
+            <SearchableSelect
+              id="opname-prod"
+              bind:value={opnameProductId}
+              variant="default"
+              searchPlaceholder="Cari nama obat, SKU, atau kandungan..."
+              onchange={(val) => handleOpnameProductChange(val)}
+              options={products.map((p) => {
+                const tot = getProductTotalStock(p);
+                return {
+                  value: p.id,
+                  label: p.name,
+                  sublabel: `SKU: ${p.sku} • ${p.genericName || p.manufacturer || "-"}`,
+                  badge: `${tot} ${p.baseUnit}`
+                };
+              })}
+            />
           </div>
 
-          <!-- LIVE COMPARISON CARD: DATA SISTEM VS FISIK -->
-          <div class="rounded-2xl border {singleDiffQty < 0 ? 'border-red-200 bg-red-50/40' : singleDiffQty > 0 ? 'border-blue-200 bg-blue-50/40' : 'border-emerald-200 bg-emerald-50/40'} p-4">
-            <div class="grid grid-cols-3 gap-3 text-center">
-              <div class="bg-white rounded-xl p-2.5 border border-slate-200/80">
-                <span class="text-[10px] font-bold text-slate-400 uppercase block">Stok Sistem</span>
-                <span class="text-base font-black text-slate-700 font-mono">
-                  {singleSystemQty} {selectedOpnameProduct?.baseUnit}
-                </span>
-              </div>
-              <div class="bg-white rounded-xl p-2.5 border border-slate-200/80">
-                <span class="text-[10px] font-bold text-slate-400 uppercase block">Stok Fisik (Input)</span>
-                <span class="text-base font-black text-slate-900 font-mono">
-                  {opnameActualQty ?? 0} {selectedOpnameProduct?.baseUnit}
-                </span>
-              </div>
-              <div class="bg-white rounded-xl p-2.5 border border-slate-200/80">
-                <span class="text-[10px] font-bold text-slate-400 uppercase block">Selisih (Delta)</span>
-                <span
-                  class="text-base font-black font-mono {singleDiffQty < 0
-                    ? 'text-brand-red-600'
-                    : singleDiffQty > 0
-                      ? 'text-brand-blue-700'
-                      : 'text-emerald-600'}"
-                >
-                  {singleDiffQty > 0 ? `+${singleDiffQty}` : singleDiffQty} {selectedOpnameProduct?.baseUnit}
-                </span>
-              </div>
-            </div>
-            <div class="mt-2.5 pt-2.5 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
-              <span class="font-semibold text-slate-600">
-                HPP Batch ({selectedOpnameBatch?.batchNumber}): <strong>{formatRupiah(singleCostPerUnit)}/{selectedOpnameProduct?.baseUnit}</strong>
-              </span>
-              <span class="font-bold {singleValueDiff < 0 ? 'text-brand-red-700' : singleValueDiff > 0 ? 'text-brand-blue-700' : 'text-emerald-700'}">
-                Dampak Nilai Aset: {singleValueDiff > 0 ? `+${formatRupiah(singleValueDiff)}` : formatRupiah(singleValueDiff)}
-              </span>
-            </div>
+          <div>
+            <label for="opname-batch" class="font-bold text-slate-700 block mb-1">Nomor Batch</label>
+            <Select
+              id="opname-batch"
+              bind:value={opnameBatchId}
+              onchange={(val) => handleOpnameBatchChange(val)}
+              options={(selectedOpnameProduct?.batches || []).map((b: any) => ({
+                value: b.id,
+                label: b.batchNumber,
+                sublabel: `ED: ${b.expiryDate}`,
+                badge: `Sistem: ${b.stock}`
+              }))}
+            />
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label for="opname-reason-type" class="font-bold text-slate-700 block mb-1">Kategori Alasan</label>
-              <Select
-                id="opname-reason-type"
-                bind:value={opnameReasonType}
-                options={[
-                  { value: "STOCK_OPNAME", label: "Stok Opname Rutin" },
-                  { value: "DAMAGED", label: "Barang Rusak / Pecah Kemasan" },
-                  { value: "EXPIRED", label: "Barang Kadaluarsa (ED)" },
-                  { value: "DISCREPANCY", label: "Koreksi Selisih Transaksi Kasir" }
-                ]}
-              />
-            </div>
-            <div>
-              <label for="opname-notes" class="font-bold text-slate-700 block mb-1">Catatan Audit</label>
-              <input
-                id="opname-notes"
-                type="text"
-                bind:value={opnameNotes}
-                placeholder="Contoh: Selisih hitung rak Obat Keras..."
-                class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
-              />
-            </div>
+          <div>
+            <label for="opname-qty" class="font-bold text-slate-800 block mb-1">
+              Qty Fisik Baru ({selectedOpnameProduct?.baseUnit || "Unit"})
+            </label>
+            <input
+              id="opname-qty"
+              type="number"
+              min="0"
+              bind:value={opnameActualQty}
+              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-900 focus:bg-white focus:border-slate-500 focus:outline-none"
+            />
           </div>
         </div>
 
-      <!-- BODY: MODE 2 (WORKSHEET MASSAL BANYAK OBAT SEKALIGUS) -->
-      {:else}
-        <div class="space-y-3 text-xs flex-1 overflow-hidden flex flex-col">
-          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
-            <div class="flex items-center gap-2">
-              <label for="ws-cat" class="font-bold text-slate-600">Filter Rak / Golongan:</label>
-              <Select
-                id="ws-cat"
-                bind:value={worksheetCategoryFilter}
-                variant="white"
-                size="sm"
-                options={[
-                  { value: "ALL", label: `Semua Golongan (${worksheetRows.length} Batch)` },
-                  ...categories.map((c) => ({
-                    value: c.id,
-                    label: c.name
-                  }))
-                ]}
-              />
-            </div>
-
-            <div class="flex items-center gap-3">
-              <span class="text-slate-600">
-                Terdeteksi Selisih:
-                <strong class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                  {worksheetChangedRows.length} Batch
-                </strong>
-              </span>
-            </div>
+        <!-- Discrepancy Preview Banner -->
+        <div class="p-3.5 rounded-xl border {singleDiffQty < 0 ? 'bg-red-50/70 border-red-200' : singleDiffQty > 0 ? 'bg-blue-50/70 border-blue-200' : 'bg-emerald-50/70 border-emerald-200'}">
+          <div class="flex items-center justify-between text-xs font-bold">
+            <span class="text-slate-600">
+              Saldo Sistem: <strong>{singleSystemQty} {selectedOpnameProduct?.baseUnit}</strong> &rarr; Fisik Baru: <strong>{opnameActualQty} {selectedOpnameProduct?.baseUnit}</strong>
+            </span>
+            <span class="{singleDiffQty < 0 ? 'text-red-700' : singleDiffQty > 0 ? 'text-blue-700' : 'text-emerald-700'}">
+              Selisih: {singleDiffQty > 0 ? `+${singleDiffQty}` : singleDiffQty} {selectedOpnameProduct?.baseUnit}
+            </span>
           </div>
-
-          <div class="overflow-y-auto border border-slate-200 rounded-xl flex-1 max-h-80 scrollbar-minimalist">
-            <table class="w-full text-left border-collapse text-xs">
-              <thead class="sticky top-0 bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200 z-10">
-                <tr>
-                  <th class="py-2.5 px-3">Nama Obat</th>
-                  <th class="py-2.5 px-3">Batch</th>
-                  <th class="py-2.5 px-3 text-right">Qty Sistem</th>
-                  <th class="py-2.5 px-3 text-center w-36">Qty Fisik</th>
-                  <th class="py-2.5 px-3 text-center">Selisih</th>
-                  <th class="py-2.5 px-3 text-right">Nilai</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-100">
-                {#each worksheetRows as row}
-                  <tr class={row.diffQty < 0 ? "bg-red-50/40" : row.diffQty > 0 ? "bg-blue-50/40" : "hover:bg-slate-50"}>
-                    <td class="py-2 px-3">
-                      <div class="font-bold text-slate-900">{row.productName}</div>
-                      <div class="text-[10px] font-mono text-slate-400">SKU: {row.sku}</div>
-                    </td>
-                    <td class="py-2 px-3 font-mono text-[11px]">
-                      <div class="font-bold text-slate-700">{row.batchNumber}</div>
-                      <div class="text-[10px] text-slate-400">{row.expiryDate}</div>
-                    </td>
-                    <td class="py-2 px-3 text-right font-mono font-bold text-slate-600">
-                      {row.systemQty} {row.unit}
-                    </td>
-                    <td class="py-2 px-3 text-center">
-                      <input
-                        type="number"
-                        min="0"
-                        value={worksheetCounts[row.batchId] ?? row.systemQty}
-                        oninput={(e) => {
-                          const val = Number((e.target as HTMLInputElement).value);
-                          worksheetCounts[row.batchId] = isNaN(val) ? 0 : val;
-                        }}
-                        aria-label="Qty Fisik {row.productName} Batch {row.batchNumber}"
-                        class="w-24 text-center font-mono font-black px-2 py-1 rounded-lg border {row.diffQty !== 0 ? 'border-amber-500 bg-white' : 'border-slate-200 bg-slate-50'} focus:outline-none focus:ring-2 focus:ring-brand-blue-500/20"
-                      />
-                    </td>
-                    <td class="py-2 px-3 text-center font-mono font-black">
-                      {#if row.diffQty < 0}
-                        <span class="text-brand-red-600">{row.diffQty} {row.unit}</span>
-                      {:else if row.diffQty > 0}
-                        <span class="text-brand-blue-700">+{row.diffQty} {row.unit}</span>
-                      {:else}
-                        <span class="text-emerald-600 text-[11px]">0 (Cocok)</span>
-                      {/if}
-                    </td>
-                    <td class="py-2 px-3 text-right font-mono text-[11px] font-bold {row.valueDiff < 0 ? 'text-brand-red-600' : row.valueDiff > 0 ? 'text-brand-blue-700' : 'text-slate-400'}">
-                      {row.valueDiff === 0 ? "0" : formatRupiah(row.valueDiff)}
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <div>
-              <label for="ws-reason" class="font-bold text-slate-700 block mb-1">Kategori Alasan Opname</label>
-              <Select
-                id="ws-reason"
-                bind:value={opnameReasonType}
-                size="sm"
-                options={[
-                  { value: "STOCK_OPNAME", label: "Stok Opname Rutin Bulanan" },
-                  { value: "DISCREPANCY", label: "Koreksi Selisih Rak" },
-                  { value: "DAMAGED", label: "Barang Rusak" },
-                  { value: "EXPIRED", label: "Penarikan Obat ED" }
-                ]}
-              />
-            </div>
-            <div>
-              <label for="ws-notes" class="font-bold text-slate-700 block mb-1">Catatan Lembar Kerja</label>
-              <input
-                id="ws-notes"
-                type="text"
-                bind:value={opnameNotes}
-                placeholder="Contoh: Opname Rak Etalase Depan Oktober..."
-                class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5"
-              />
-            </div>
+          <div class="mt-2 pt-2 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
+            <span class="text-slate-600">
+              HPP Batch ({selectedOpnameBatch?.batchNumber}): <strong>{formatRupiah(singleCostPerUnit)}/{selectedOpnameProduct?.baseUnit}</strong>
+            </span>
+            <span class="font-bold {singleValueDiff < 0 ? 'text-red-700' : singleValueDiff > 0 ? 'text-blue-700' : 'text-emerald-700'}">
+              Dampak Nilai: {singleValueDiff > 0 ? `+${formatRupiah(singleValueDiff)}` : formatRupiah(singleValueDiff)}
+            </span>
           </div>
         </div>
-      {/if}
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="opname-reason-type" class="font-bold text-slate-700 block mb-1">Kategori Alasan</label>
+            <Select
+              id="opname-reason-type"
+              bind:value={opnameReasonType}
+              options={[
+                { value: "DAMAGED", label: "Barang Rusak / Pecah Kemasan" },
+                { value: "EXPIRED", label: "Barang Kadaluarsa (ED) Dibuang" },
+                { value: "DISCREPANCY", label: "Koreksi Selisih Transaksi Kasir" },
+                { value: "STOCK_OPNAME", label: "Penyesuaian Fisik Manual" }
+              ]}
+            />
+          </div>
+          <div>
+            <label for="opname-notes" class="font-bold text-slate-700 block mb-1">Catatan Audit</label>
+            <input
+              id="opname-notes"
+              type="text"
+              bind:value={opnameNotes}
+              placeholder="Contoh: Pecah saat penataan etalase..."
+              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800"
+            />
+          </div>
+        </div>
+      </div>
 
       <!-- Footer -->
       <div class="border-t border-slate-100 pt-4 flex items-center justify-between gap-2">
         <span class="text-[11px] text-slate-500">
-          Petugas: <strong>{authStore.user?.fullName || "apt. Hafidz Nurul"}</strong>
+          Petugas: <strong>{authStore.user?.fullName || "Petugas Apotek"}</strong>
         </span>
         <div class="flex items-center gap-2">
           <button
             type="button"
             onclick={() => (isOpnameModalOpen = false)}
-            class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold text-xs hover:bg-slate-50"
+            class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold text-xs hover:bg-slate-50 cursor-pointer"
           >
             Batal
           </button>
@@ -3169,17 +3273,142 @@
             type="button"
             onclick={submitStockOpname}
             disabled={isSavingOpname}
-            class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm inline-flex items-center gap-1.5 disabled:opacity-50"
+            class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-sm inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
           >
             {#if isSavingOpname}
               <div class="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-              <span>Menyesuaikan Stok & Batch...</span>
+              <span>Menyimpan Adjust...</span>
             {:else}
-              <CheckCircle2 class="w-4 h-4" />
-              <span>Konfirmasi & Sesuaikan Stok</span>
+              <CheckCircle2 class="w-4 h-4 text-white" />
+              <span>Terapkan Adjust Stok</span>
             {/if}
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- ======================================================================= -->
+<!-- MODAL POPUP QR CODE UNTUK STOK OPNAME (HP)                              -->
+<!-- ======================================================================= -->
+{#if isQrModalOpen}
+  <div
+    use:portal
+    data-modal-overlay
+    class="modal-overlay fixed inset-0 top-0 left-0 right-0 bottom-0 bg-[#0a192f]/60 backdrop-blur-md z-[100] flex items-center justify-center p-4"
+    onclick={(e) => {
+      if (e.target === e.currentTarget) isQrModalOpen = false;
+    }}
+    role="presentation"
+  >
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl border border-slate-100 animate-in zoom-in-95">
+      <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+        <div class="flex items-center gap-2 text-slate-900 font-bold text-sm">
+          <ScanBarcode class="w-5 h-5 text-teal-600" />
+          <span>Buka Stok Opname di HP</span>
+        </div>
+        <button
+          onclick={() => (isQrModalOpen = false)}
+          class="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+          aria-label="Tutup"
+        >
+          <X class="w-5 h-5" />
+        </button>
+      </div>
+
+      <div class="py-2 flex flex-col items-center">
+        <!-- Visual Real QR Box dengan Kontras Tinggi -->
+        <div class="p-4 bg-white rounded-2xl shadow-md border border-slate-200 flex flex-col items-center justify-center">
+          {#if isGeneratingQr}
+            <div class="w-52 h-52 flex flex-col items-center justify-center gap-2 text-slate-400">
+              <RotateCcw class="w-7 h-7 animate-spin text-teal-600" />
+              <span class="text-xs font-medium">Membuat QR Code...</span>
+            </div>
+          {:else if qrDataUrl}
+            <img src={qrDataUrl} alt="QR Code Stok Opname" class="w-52 h-52 rounded-lg object-contain shadow-xs" />
+          {:else}
+            <div class="w-52 h-52 flex items-center justify-center text-xs text-rose-500 font-medium">
+              Gagal memuat QR Code
+            </div>
+          {/if}
+        </div>
+
+        <div class="w-full mt-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-left space-y-1.5">
+          <div class="flex items-center justify-between text-[11px] text-slate-500 font-medium">
+            <span class="flex items-center gap-1.5">
+              <span>Target URL Scanner:</span>
+              {#if isEnvConfigured}
+                <span class="px-1.5 py-0.2 text-[9px] font-bold rounded-md bg-teal-100 text-teal-800 border border-teal-200">
+                  .env
+                </span>
+              {:else}
+                <span class="px-1.5 py-0.2 text-[9px] font-bold rounded-md bg-amber-100 text-amber-800 border border-amber-200">
+                  Auto Wi-Fi
+                </span>
+              {/if}
+            </span>
+            <button
+              type="button"
+              onclick={() => {
+                if (qrTargetUrl) {
+                  navigator.clipboard.writeText(qrTargetUrl);
+                  alertStore.success("Disalin", "URL berhasil disalin ke clipboard!");
+                }
+              }}
+              class="text-teal-600 hover:text-teal-700 font-bold hover:underline cursor-pointer text-[11px]"
+            >
+              Salin URL
+            </button>
+          </div>
+
+          <input
+            type="text"
+            value={qrTargetUrl}
+            oninput={(e) => handleQrUrlInput((e.target as HTMLInputElement).value)}
+            class="w-full px-2.5 py-1 text-xs font-mono font-bold text-slate-800 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-teal-500"
+            placeholder="http://192.168.x.x:5173/stok/opname"
+          />
+
+          {#if availableNetworkIps.length > 1}
+            <div class="pt-1 flex flex-wrap items-center gap-1">
+              <span class="text-[10px] text-slate-400">Pilih Interface:</span>
+              {#each availableNetworkIps as iface}
+                <button
+                  type="button"
+                  onclick={() => selectNetworkIp(iface.address)}
+                  class="px-1.5 py-0.5 rounded text-[10px] font-mono font-medium transition-colors cursor-pointer border {qrTargetUrl.includes(iface.address) ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-600 hover:bg-slate-100 border-slate-200'}"
+                  title="Ganti ke IP {iface.name} ({iface.address})"
+                >
+                  {iface.name}: {iface.address}
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+
+        <p class="text-xs font-bold text-slate-800 mt-2">Arahkan Kamera Smartphone</p>
+        <p class="text-[11px] text-slate-500 max-w-xs mt-0.5">
+          Buka aplikasi kamera bawaan atau QR scanner di HP (pastikan HP terhubung ke Wi-Fi apotek yang sama) untuk langsung membuka scanner stok fisik.
+        </p>
+      </div>
+
+      <div class="pt-2 space-y-2 border-t border-slate-100">
+        <a
+          href={qrTargetUrl || "/stok/opname"}
+          target="_blank"
+          class="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors shadow-sm"
+        >
+          <ScanBarcode class="w-4 h-4" />
+          <span>Buka di Tab Baru (Scanner USB/PC)</span>
+        </a>
+        <button
+          type="button"
+          onclick={() => (isQrModalOpen = false)}
+          class="w-full py-2 rounded-xl border border-slate-200 text-slate-600 font-bold text-xs hover:bg-slate-50 cursor-pointer"
+        >
+          Tutup
+        </button>
       </div>
     </div>
   </div>

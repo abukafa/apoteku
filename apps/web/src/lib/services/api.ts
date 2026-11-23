@@ -715,9 +715,47 @@ export const api = {
         body: JSON.stringify(payload)
       });
     },
-    async getOpnameHistory(params: { branchId?: string; limit?: number } = {}) {
+    async approveOpname(id: string) {
+      return await apiFetch<any>(`/api/inventory/opname/${id}/approve`, {
+        method: "POST"
+      });
+    },
+    async rejectOpname(id: string, notes?: string) {
+      return await apiFetch<any>(`/api/inventory/opname/${id}/reject`, {
+        method: "POST",
+        body: JSON.stringify({ notes })
+      });
+    },
+    async recountOpname(id: string, notes?: string) {
+      return await apiFetch<any>(`/api/inventory/opname/${id}/recount`, {
+        method: "POST",
+        body: JSON.stringify({ notes })
+      });
+    },
+    async searchQuickCount(q: string, branchId?: string) {
+      const sp = new URLSearchParams({ q });
+      if (branchId) sp.append("branch_id", branchId);
+      return await apiFetch<any>(`/api/inventory/quick-count/search?${sp.toString()}`);
+    },
+    async getQuickCountNetworkInfo() {
+      return await apiFetch<any>("/api/inventory/quick-count/network-info");
+    },
+    async submitQuickCountTally(payload: any) {
+      return await apiFetch<any>("/api/inventory/quick-count/submit", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    },
+    async submitQuickCount(payload: any) {
+      return await apiFetch<any>("/api/inventory/quick-count/submit", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    },
+    async getOpnameHistory(params: { branchId?: string; status?: string; limit?: number } = {}) {
       const sp = new URLSearchParams();
       if (params.branchId) sp.append("branch_id", params.branchId);
+      if (params.status) sp.append("status", params.status);
       if (params.limit) sp.append("limit", String(params.limit));
       const qs = sp.toString() ? `?${sp.toString()}` : "";
       return await apiFetch<any>(`/api/inventory/opname${qs}`);

@@ -185,16 +185,16 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   },
   {
     key: "inventory:adjust",
-    label: "Koreksi Stok Manual",
-    description: "Mengubah angka stok fisik obat (risiko kehilangan stok)",
+    label: "Adjust Stok Langsung",
+    description: "Koreksi langsung angka stok fisik obat (COMMITTED langsung ke buku besar, risiko tinggi - khusus Superadmin atau izin delegasi)",
     category: "INVENTORY",
     categoryLabel: "Inventori & Stok",
     isHighRisk: true
   },
   {
     key: "inventory:opname",
-    label: "Sesi Stok Opname",
-    description: "Menjalankan audit stok opname periodik",
+    label: "Sesi Stok Opname (SO)",
+    description: "Audit stok opname berkala (draft status PENDING & butuh persetujuan approval)",
     category: "INVENTORY",
     categoryLabel: "Inventori & Stok"
   },

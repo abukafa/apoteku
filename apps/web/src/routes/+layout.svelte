@@ -54,11 +54,12 @@
     };
   });
 
-  // Standalone routes without sidebar and top navbar: /login, /register, unauthenticated state, and /pos (if not GUEST)
+  // Standalone routes without sidebar and top navbar: /login, /register, /stok/opname, and /pos (if not GUEST)
   let isStandaloneRoute = $derived(
     !authStore.user ||
     $page.url.pathname.startsWith("/login") ||
     $page.url.pathname.startsWith("/register") ||
+    $page.url.pathname.startsWith("/stok/opname") ||
     ($page.url.pathname.startsWith("/pos") && authStore.user?.role !== "GUEST")
   );
 

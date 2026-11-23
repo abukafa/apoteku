@@ -16,6 +16,7 @@ export const ROUTE_ACCESS_RULES: RouteRule[] = [
   { pathPrefix: "/pos", requiredPermission: "pos:access", description: "Kasir POS Terminal Kiosk" },
   { pathPrefix: "/penjualan", requiredPermission: "sales:read", description: "Riwayat Penjualan & Transaksi" },
   { pathPrefix: "/pelayanan", requiredPermission: "prescription:read", description: "Pelayanan Resep & Peracikan" },
+  { pathPrefix: "/stok/opname", requiredPermission: "*", description: "Pencacahan Fisik Opname (Bisa Diakses Semua User)" },
   { pathPrefix: "/stok", requiredPermission: "inventory:read", description: "Master Stok & Lokasi Depo" },
   { pathPrefix: "/pembelian", requiredPermission: "purchase:read", description: "Pengadaan, PO & Faktur PBF" },
   { pathPrefix: "/pengiriman", requiredPermission: "inventory:transfer", description: "Mutasi & Transfer Antar Cabang" },

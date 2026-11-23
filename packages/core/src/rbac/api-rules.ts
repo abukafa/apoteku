@@ -34,15 +34,16 @@ export const API_ACCESS_RULES: ApiRule[] = [
   { pathPrefix: "/prescriptions", requiredPermission: "prescription:read", description: "Baca data resep dokter" },
 
   // Inventori & Opname & Transfer
+  { pathPrefix: "/inventory/quick-count", requiredPermission: ["inventory:read", "inventory:opname", "pos:access", "sales:read"] as const, description: "Pencarian obat quick count opname" },
   { pathPrefix: "/inventory/transfers/branch-products", requiredPermission: ["inventory:read", "pos:access", "returns:read"] as const, description: "Stok produk cabang untuk transaksi & retur" },
   { pathPrefix: "/inventory/transfers", method: "POST", requiredPermission: "inventory:transfer", description: "Buat atau proses transfer antar cabang" },
   { pathPrefix: "/inventory/transfers", requiredPermission: "inventory:read", description: "Daftar transfer antar cabang" },
-  { pathPrefix: "/inventory/opname", method: "POST", requiredPermission: "inventory:opname", description: "Simpan rekonsiliasi opname" },
+  { pathPrefix: "/inventory/opname", method: "POST", requiredPermission: ["inventory:opname", "inventory:adjust"] as const, description: "Simpan rekonsiliasi opname atau adjust stok" },
   { pathPrefix: "/inventory/opname", requiredPermission: "inventory:opname", description: "Daftar riwayat opname" },
   { pathPrefix: "/inventory/ledger", requiredPermission: "inventory:read", description: "Audit kartu stok obat" },
-  { pathPrefix: "/products", method: "POST", requiredPermission: "inventory:adjust", description: "Tambah produk baru" },
-  { pathPrefix: "/products", method: "PUT", requiredPermission: "inventory:adjust", description: "Update produk master" },
-  { pathPrefix: "/products", method: "DELETE", requiredPermission: "inventory:adjust", description: "Hapus produk" },
+  { pathPrefix: "/products", method: "POST", requiredPermission: ["inventory:read", "inventory:opname", "inventory:adjust"] as const, description: "Tambah produk baru" },
+  { pathPrefix: "/products", method: "PUT", requiredPermission: ["inventory:read", "inventory:opname", "inventory:adjust"] as const, description: "Update produk master" },
+  { pathPrefix: "/products", method: "DELETE", requiredPermission: ["inventory:opname", "inventory:adjust"] as const, description: "Hapus produk" },
   { pathPrefix: "/products", requiredPermission: ["inventory:read", "pos:access", "sales:read", "returns:read"] as const, description: "Katalog produk dan stok" },
 
   // Pengadaan & Pembelian PBF

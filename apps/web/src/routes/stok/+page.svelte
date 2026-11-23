@@ -3372,7 +3372,6 @@
 
           {#if availableNetworkIps.length > 1}
             <div class="pt-1 flex flex-wrap items-center gap-1">
-              <span class="text-[10px] text-slate-400">Pilih Interface:</span>
               {#each availableNetworkIps as iface}
                 <button
                   type="button"
@@ -3386,14 +3385,9 @@
             </div>
           {/if}
         </div>
-
-        <p class="text-xs font-bold text-slate-800 mt-2">Arahkan Kamera Smartphone</p>
-        <p class="text-[11px] text-slate-500 max-w-xs mt-0.5">
-          Buka aplikasi kamera bawaan atau QR scanner di HP (pastikan HP terhubung ke Wi-Fi apotek yang sama) untuk langsung membuka scanner stok fisik.
-        </p>
       </div>
 
-      <div class="pt-2 space-y-2 border-t border-slate-100">
+      <div class="space-y-2">
         <a
           href={qrTargetUrl || "/stok/opname"}
           target="_blank"
@@ -3402,13 +3396,6 @@
           <ScanBarcode class="w-4 h-4" />
           <span>Buka di Tab Baru (Scanner USB/PC)</span>
         </a>
-        <button
-          type="button"
-          onclick={() => (isQrModalOpen = false)}
-          class="w-full py-2 rounded-xl border border-slate-200 text-slate-600 font-bold text-xs hover:bg-slate-50 cursor-pointer"
-        >
-          Tutup
-        </button>
       </div>
     </div>
   </div>

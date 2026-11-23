@@ -1,0 +1,363 @@
+<script lang="ts">
+  import {
+    Plus,
+    Ban,
+    BanIcon,
+    Trash2,
+    CheckCircle2
+  } from "lucide-svelte";
+  import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
+  import { formatRupiah, calculateInvoiceLineNet } from "@apoteku/core";
+  import { getSpCandidateUnits, resolvePurchaseUnitMeta } from "../utils";
+  import type { InvoiceItemRow } from "../types";
+
+  let {
+    items = $bindable([]),
+    products = [],
+    poNumber = "NONE"
+  }: {
+    items: InvoiceItemRow[];
+    products: any[];
+    poNumber?: string;
+  } = $props();
+
+  function resolveItemUnitMeta(productIdOrName: string, unitName?: string) {
+    const prod = products.find((p) => p.id === productIdOrName || p.name === productIdOrName);
+    return resolvePurchaseUnitMeta(prod, unitName);
+  }
+
+  function calcRowSubtotal(item: InvoiceItemRow): number {
+    if (item.isRejected || (item.qty || 0) <= 0) return 0;
+    return calculateInvoiceLineNet(item.qty || 0, item.hna || 0, item.disc1 || 0, item.disc2 || 0).netto;
+  }
+
+  function addNewInvoiceItem() {
+    const p = products[0];
+    const meta = resolveItemUnitMeta(p?.id || "");
+
+    items.push({
+      productId: p?.id || "",
+      productName: p?.name || "Produk Baru",
+      batchNo: `BATCH-${Date.now().toString().slice(-6)}`,
+      expiredDate: "2027-12-31",
+      unit: meta.unit,
+      conversionFactor: meta.factor,
+      baseUnit: meta.baseUnit,
+      qty: 1,
+      hna: meta.buyPrice,
+      disc1: 0,
+      disc2: 0
+    });
+  }
+
+  function removeInvoiceItem(index: number) {
+    if (items.length > 1) {
+      items.splice(index, 1);
+    }
+  }
+</script>
+
+<div class="space-y-2">
+  <div class="flex items-center justify-between">
+    <h4 class="font-bold text-slate-800 text-xs">Rincian Obat, Nomor Batch & Verifikasi Fisik</h4>
+    <button
+      type="button"
+      onclick={addNewInvoiceItem}
+      class="px-2.5 py-1 rounded-lg bg-brand-blue-50 hover:bg-brand-blue-100 text-brand-blue-700 font-bold text-xs inline-flex items-center gap-1 transition-colors cursor-pointer"
+    >
+      <Plus class="w-3.5 h-3.5" />
+      <span>Tambah Obat / Bonus</span>
+    </button>
+  </div>
+
+  <div class="border border-slate-200 rounded-xl overflow-visible shadow-xs">
+    <table class="w-full text-left text-xs">
+      <thead class="bg-slate-100 text-slate-600 font-bold border-b border-slate-200 text-[11px]">
+        <tr>
+          <th class="py-2.5 px-3">Nama Obat</th>
+          <th class="py-2.5 px-3 w-40">No. Batch & ED</th>
+          <th class="py-2.5 px-3 w-28 text-center">Qty Diterima</th>
+          <th class="py-2.5 px-3 w-28 text-right">HNA Beli</th>
+          <th class="py-2.5 px-3 w-14 text-center">Disc%</th>
+          <th class="py-2.5 px-2 w-28 text-center">Subtotal</th>
+          <th class="py-2.5 px-2 w-28 text-center">Aksi</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100 bg-white">
+        {#each items as item, idx}
+          {@const rowMeta = resolveItemUnitMeta(item.productId || item.productName, item.unit)}
+          {@const rowProd = rowMeta.prod}
+          {@const rowOrderedUnits = rowProd
+            ? [
+                ...getSpCandidateUnits(rowProd, false),
+                ...(rowProd.units || []).filter(
+                  (u: any) => !getSpCandidateUnits(rowProd, false).some((pu: any) => pu.unitName === u.unitName)
+                )
+              ]
+            : []}
+          {@const rowUnitOptions = rowOrderedUnits.length
+            ? rowOrderedUnits.map((u: any) => ({
+                value: u.unitName,
+                label: `${u.unitName} (${Number(u.conversionFactor || 1)} ${rowProd.baseUnit || "PCS"})`
+              }))
+            : [{ value: item.unit || "BOX", label: item.unit || "BOX" }]}
+          {@const activeFactor = Math.max(1, Number(item.conversionFactor || rowMeta.factor || 1))}
+          <tr class="transition-colors {item.isRejected ? 'bg-red-50/50 text-slate-500' : (item.qtyRemaining !== undefined && item.qtyRemaining <= 0 ? 'bg-slate-50/70 text-slate-600' : 'hover:bg-slate-50/50')}">
+            <td class="p-2">
+              {#if item.isRejected}
+                <div class="py-1">
+                  <div class="font-bold text-slate-500 line-through">{item.productName}</div>
+                  <div class="inline-flex items-center gap-1 text-[10px] text-red-600 font-bold bg-red-100 px-1.5 py-0.5 rounded mt-0.5">
+                    <Ban class="w-3 h-3" />
+                    <span>Ditolak: {item.discrepancyReason || "Barang tidak diterima"}</span>
+                  </div>
+                </div>
+              {:else if item.qtyRemaining !== undefined && item.qtyRemaining <= 0}
+                <div class="py-1">
+                  <div class="font-bold text-slate-800">{item.productName}</div>
+                  <div class="inline-flex items-center gap-1 text-[10px] text-emerald-700 font-bold bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 rounded mt-0.5">
+                    <CheckCircle2 class="w-3 h-3 text-emerald-600" />
+                    <span>Sudah Selesai Diterima ({item.qtyOrdered} {item.unit})</span>
+                  </div>
+                </div>
+              {:else}
+                <SearchableSelect
+                  id={`inv-product-${idx}`}
+                  value={item.productName}
+                  onchange={(val) => {
+                    item.productName = val;
+                    const p = products.find((prod) => prod.name === val);
+                    if (p) {
+                      item.productId = p.id;
+                      const m = resolveItemUnitMeta(p.id);
+                      item.unit = m.unit;
+                      item.conversionFactor = m.factor;
+                      item.baseUnit = m.baseUnit;
+                      item.hna = m.buyPrice;
+                    }
+                  }}
+                  variant="default"
+                  size="sm"
+                  searchPlaceholder="Cari nama obat..."
+                  options={products.map((p) => {
+                    const invMeta = resolvePurchaseUnitMeta(p);
+                    return {
+                      value: p.name,
+                      label: p.name,
+                      sublabel: `Beli: ${invMeta.unit} (${invMeta.factor} ${p.baseUnit}) • HNA: ${formatRupiah(invMeta.buyPrice)}`
+                    };
+                  })}
+                />
+              {/if}
+            </td>
+            <td class="p-2 w-40">
+              <div class={item.isRejected ? 'hidden' : 'space-y-1.5'}>
+                <div class="relative">
+                  <input
+                    type="text"
+                    bind:value={item.batchNo}
+                    placeholder="No. Batch"
+                    title="Nomor Batch Fisik Kemasan Obat"
+                    class="w-full bg-slate-50 hover:bg-white focus:bg-white border border-slate-200 focus:border-brand-blue-500 rounded-lg px-2 py-1 font-mono font-bold text-xs uppercase placeholder:normal-case placeholder:font-normal placeholder:text-slate-400 tracking-wider transition-colors disabled:opacity-40 disabled:bg-slate-100"
+                  />
+                </div>
+                <input
+                  type="date"
+                  bind:value={item.expiredDate}
+                  title="Tanggal Kadaluarsa (ED)"
+                  class="w-full bg-slate-50 hover:bg-white focus:bg-white border border-slate-200 focus:border-brand-blue-500 rounded-lg px-2 py-1 font-mono text-xs transition-colors disabled:opacity-40 disabled:bg-slate-100"
+                />
+              </div>
+            </td>
+            <td class="p-2 item-center">
+              <div class="flex items-center gap-1 {item.isRejected ? 'hidden' : ''}">
+                <div>
+                  <input
+                    type="number"
+                    min="0"
+                    bind:value={item.qty}
+                    class="w-20 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 font-bold text-center text-xs disabled:opacity-40 disabled:bg-slate-100"
+                  />
+                  {#if !item.isRejected && activeFactor > 1}
+                    <div class="text-[9px] font-bold text-brand-blue-700 text-center rounded-md bg-blue-50 border border-blue-100 mt-0.5 font-mono">
+                      {((item.qty || 0) * activeFactor).toLocaleString("id-ID")} {item.baseUnit || rowMeta.baseUnit}
+                    </div>
+                  {/if}
+                </div>
+                <div>
+                  <select
+                    aria-label="Satuan {item.productName}"
+                    value={item.unit}
+                    onchange={(e) => {
+                      const selectedUnit = (e.currentTarget as HTMLSelectElement).value;
+                      item.unit = selectedUnit;
+                      const m = resolveItemUnitMeta(item.productId || item.productName, selectedUnit);
+                      item.conversionFactor = m.factor;
+                      item.baseUnit = m.baseUnit;
+                      item.hna = m.buyPrice;
+                    }}
+                    class="w-20 flex-1 bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-40 disabled:bg-slate-100"
+                  >
+                    {#each rowUnitOptions as opt}
+                      <option value={opt.value}>{opt.label}</option>
+                    {/each}
+                  </select>
+                  {#if poNumber !== "NONE" && item.qtyOrdered !== undefined}
+                    {@const expectedTarget = item.qtyRemaining !== undefined ? item.qtyRemaining : item.qtyOrdered}
+                    {#if item.qty === expectedTarget}
+                      <div class="text-[9px] font-bold text-center rounded-md bg-emerald-50 border border-emerald-100 text-emerald-600 mt-0.5">
+                        ✓ Pas {expectedTarget} {item.unit}
+                      </div>
+                    {:else if item.qty < expectedTarget}
+                      <div class="text-[9px] font-bold text-amber-700 rounded-md bg-amber-50 border border-amber-100 text-center mt-0.5">
+                        ⚠ Kurang {expectedTarget - item.qty}
+                      </div>
+                    {:else}
+                      <div class="text-[9px] font-bold text-blue-700 text-center rounded-md bg-blue-50 border border-blue-100 mt-0.5">
+                        ⚠ Lebih {item.qty - expectedTarget}
+                      </div>
+                    {/if}
+                  {/if}
+                </div>
+              </div>
+            </td>
+            <td class="p-2 w-32">
+              <input
+                type="number"
+                min="0"
+                step="500"
+                bind:value={item.hna}
+                class="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 font-mono text-center text-xs disabled:opacity-40 disabled:bg-slate-100 {item.isRejected ? 'hidden' : ''}"
+              />
+              {#if item.estimatedHna && item.hna !== item.estimatedHna}
+                <div class="text-[9px] font-semibold text-center rounded-md mt-0.5 {item.hna > item.estimatedHna ? 'text-amber-700 border border-amber-100 bg-amber-50' : 'text-emerald-700 border border-emerald-100 bg-emerald-50'} {item.isRejected ? 'hidden' : ''}">
+                  SP: {formatRupiah(item.estimatedHna, false)}
+                </div>
+              {/if}
+            </td>
+            <td class="p-2 w-32">
+              <input
+                type="number"
+                min="0"
+                step="500"
+                bind:value={item.disc1}
+                class="w-full bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-1.5 text-center text-xs disabled:opacity-40 disabled:bg-slate-100 {item.isRejected ? 'hidden' : ''}"
+              />
+            </td>
+            <td class="text-sm text-center font-mono font-bold text-slate-900">
+              {formatRupiah(calcRowSubtotal(item), false)}
+            </td>
+            <td class="p-2 text-center">
+              <div class="flex items-center justify-center gap-1 relative">
+                {#if item.isRejected}
+                  <button
+                    type="button"
+                    onclick={() => {
+                      item.isRejected = false;
+                      item.qty = item.qtyRemaining !== undefined && item.qtyRemaining > 0 ? item.qtyRemaining : (item.qtyOrdered || 1);
+                      item.discrepancyReason = "";
+                    }}
+                    class="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[10px] border border-emerald-300 shadow-xs transition-colors cursor-pointer"
+                    title="Batal tolak barang ini"
+                  >
+                    Batal Tolak
+                  </button>
+                {:else if poNumber !== "NONE"}
+                  <div class="relative">
+                    <button
+                      type="button"
+                      onclick={() => {
+                        item.showDiscrepancyMenu = !item.showDiscrepancyMenu;
+                      }}
+                      class="px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 font-bold text-[10px] border border-red-200 transition-colors whitespace-nowrap cursor-pointer"
+                      title="Tolak atau catat diskrepansi barang"
+                    >
+                      <BanIcon class="w-3.5 h-3.5" />
+                    </button>
+                    {#if item.showDiscrepancyMenu}
+                      <div class="fixed inset-0 z-40" onclick={() => (item.showDiscrepancyMenu = false)} role="presentation"></div>
+                      <div class="absolute right-0 top-full mt-1 w-48 bg-white rounded-xl shadow-2xl border border-slate-200 p-1.5 z-50 text-[11px] space-y-0.5 text-left animate-in fade-in zoom-in-95">
+                        <div class="font-bold text-slate-700 px-2 py-1 border-b border-slate-100 text-[10px]">Alasan Penolakan:</div>
+                        <button
+                          type="button"
+                          onclick={() => {
+                            item.isRejected = true;
+                            item.qty = 0;
+                            item.discrepancyReason = "Stok PBF Kosong";
+                            item.showDiscrepancyMenu = false;
+                          }}
+                          class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-red-50 text-red-700 font-medium cursor-pointer"
+                        >
+                          📦 Stok PBF Kosong
+                        </button>
+                        <button
+                          type="button"
+                          onclick={() => {
+                            item.isRejected = true;
+                            item.qty = 0;
+                            item.discrepancyReason = "Kemasan Rusak / Pecah";
+                            item.showDiscrepancyMenu = false;
+                          }}
+                          class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-red-50 text-red-700 font-medium cursor-pointer"
+                        >
+                          💥 Kemasan Rusak / Cacat
+                        </button>
+                        <button
+                          type="button"
+                          onclick={() => {
+                            item.isRejected = true;
+                            item.qty = 0;
+                            item.discrepancyReason = "Kadaluarsa Dekat (<6 bln)";
+                            item.showDiscrepancyMenu = false;
+                          }}
+                          class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-red-50 text-red-700 font-medium cursor-pointer"
+                        >
+                          ⏳ Kadaluarsa Dekat (&lt;6 Bln)
+                        </button>
+                        <button
+                          type="button"
+                          onclick={() => {
+                            item.isRejected = true;
+                            item.qty = 0;
+                            item.discrepancyReason = "Barang Salah / Tidak Dipesan";
+                            item.showDiscrepancyMenu = false;
+                          }}
+                          class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-red-50 text-red-700 font-medium cursor-pointer"
+                        >
+                          🚫 Salah / Tidak Sesuai
+                        </button>
+                        <button
+                          type="button"
+                          onclick={() => {
+                            item.isRejected = true;
+                            item.qty = 0;
+                            item.discrepancyReason = "Kenaikan Harga Ditolak";
+                            item.showDiscrepancyMenu = false;
+                          }}
+                          class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-red-50 text-red-700 font-medium cursor-pointer"
+                        >
+                          📈 Harga Naik
+                        </button>
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
+
+                {#if items.length > 1}
+                  <button
+                    type="button"
+                    onclick={() => removeInvoiceItem(idx)}
+                    class="p-1 text-slate-400 hover:text-brand-red-600 transition-colors cursor-pointer"
+                    title="Hapus baris obat"
+                  >
+                    <Trash2 class="w-3.5 h-3.5" />
+                  </button>
+                {/if}
+              </div>
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+</div>

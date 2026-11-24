@@ -108,15 +108,84 @@
 
   $effect(() => {
     if (open) {
-      setTimeout(() => priceCheckInputEl?.focus(), 50);
+      selectedPriceCheckIndex = 0;
+      priceCheckPage = 1;
+      setTimeout(() => {
+        priceCheckInputEl?.focus();
+        priceCheckInputEl?.select();
+      }, 50);
     }
   });
+
+  function handleModalKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+      return;
+    }
+
+    if (e.key === "PageDown") {
+      e.preventDefault();
+      e.stopPropagation();
+      nextPriceCheckPage();
+      return;
+    }
+
+    if (e.key === "PageUp") {
+      e.preventDefault();
+      e.stopPropagation();
+      prevPriceCheckPage();
+      return;
+    }
+
+    if (priceCheckPagedProducts.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        e.stopPropagation();
+        selectedPriceCheckIndex = Math.min(selectedPriceCheckIndex + 3, priceCheckPagedProducts.length - 1);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        selectedPriceCheckIndex = Math.max(selectedPriceCheckIndex - 3, 0);
+        return;
+      }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        e.stopPropagation();
+        selectedPriceCheckIndex = Math.min(selectedPriceCheckIndex + 1, priceCheckPagedProducts.length - 1);
+        return;
+      }
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        e.stopPropagation();
+        selectedPriceCheckIndex = Math.max(selectedPriceCheckIndex - 1, 0);
+        return;
+      }
+      if (e.key === "Enter") {
+        const product = priceCheckPagedProducts[selectedPriceCheckIndex];
+        if (product) {
+          const stock = getAvailableStock(product);
+          const zeroStockInfo = canSelectZeroStock(product);
+          if (stock > 0 || zeroStockInfo.allowed) {
+            e.preventDefault();
+            e.stopPropagation();
+            onSelectProduct(product);
+          }
+        }
+        return;
+      }
+    }
+  }
 </script>
 
 {#if open}
   <div
     use:portal
     data-modal-overlay
+    onkeydown={handleModalKeydown}
     class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/60 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
     role="presentation"
   >
@@ -150,6 +219,7 @@
             bind:this={priceCheckInputEl}
             type="text"
             bind:value={priceCheckSearch}
+            onkeydown={handleModalKeydown}
             placeholder="Cari nama obat, barcode, atau SKU..."
             class="w-full pl-9 pr-8 py-2 text-xs font-semibold rounded-xl border border-blue-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1d63d8]"
           />

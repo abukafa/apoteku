@@ -21,6 +21,7 @@
 
   let branchSearchQuery = $state("");
   let branchSearchInputEl: HTMLInputElement | null = $state(null);
+  let highlightedIndex = $state(0);
 
   let filteredBranches = $derived(
     branches.filter(
@@ -33,15 +34,54 @@
 
   $effect(() => {
     if (open) {
-      setTimeout(() => branchSearchInputEl?.focus(), 50);
+      highlightedIndex = 0;
+      branchSearchQuery = "";
+      setTimeout(() => {
+        branchSearchInputEl?.focus();
+        branchSearchInputEl?.select();
+      }, 50);
     }
   });
+
+  function handleModalKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+      return;
+    }
+
+    if (filteredBranches.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        e.stopPropagation();
+        highlightedIndex = (highlightedIndex + 1) % filteredBranches.length;
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        highlightedIndex = (highlightedIndex - 1 + filteredBranches.length) % filteredBranches.length;
+        return;
+      }
+      if (e.key === "Enter") {
+        if (filteredBranches[highlightedIndex]) {
+          e.preventDefault();
+          e.stopPropagation();
+          onSelectBranch(filteredBranches[highlightedIndex].id);
+          onClose();
+        }
+        return;
+      }
+    }
+  }
 </script>
 
 {#if open}
   <div
     use:portal
     data-modal-overlay
+    onkeydown={handleModalKeydown}
     class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/60 backdrop-blur-md z-[110] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
     role="presentation"
   >
@@ -79,6 +119,7 @@
             bind:this={branchSearchInputEl}
             type="text"
             bind:value={branchSearchQuery}
+            onkeydown={handleModalKeydown}
             placeholder="Cari kode, nama cabang, atau alamat..."
             class="w-full pl-9 pr-8 py-2 text-xs font-medium rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1d63d8] transition-all"
           />
@@ -103,7 +144,7 @@
         {:else}
           {#each filteredBranches as branch, bIdx (branch.id)}
             {@const isCurrent = branch.id === selectedBranchId}
-            {@const isNavSelected = selectedBranchIndex === bIdx}
+            {@const isNavSelected = highlightedIndex === bIdx}
             <button
               type="button"
               onclick={async () => {

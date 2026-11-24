@@ -187,7 +187,12 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           })
           .from(schema.users)
           .leftJoin(schema.branches, eq(schema.users.branchId, schema.branches.id))
-          .where(eq(schema.users.id, userId))
+          .where(
+            or(
+              eq(schema.users.id, userId),
+              eq(sql`LOWER(${schema.users.username})`, userId.replace(/^usr-/, "").toLowerCase())
+            )
+          )
           .limit(1);
 
         if (!user || !user.isActive) {

@@ -22,6 +22,15 @@
   let showLockPassword = $state(false);
   let lockPasswordInputEl: HTMLInputElement | null = $state(null);
 
+  function handleModalKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      lockPasswordInput = "";
+      return;
+    }
+  }
+
   $effect(() => {
     if (open) {
       setTimeout(() => lockPasswordInputEl?.focus(), 50);
@@ -35,6 +44,8 @@
     data-modal-overlay
     class="modal-overlay print:!hidden fixed inset-0 bg-slate-950/95 backdrop-blur-xl z-[120] flex items-center justify-center p-4 overflow-y-auto"
     role="dialog"
+    tabindex="-1"
+    onkeydown={handleModalKeydown}
   >
     <div class="bg-white/10 border border-white/20 rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center text-white space-y-4 shadow-2xl backdrop-blur-2xl">
       <div class="w-16 h-16 rounded-full bg-gradient-to-tr from-rose-600 to-blue-600 mx-auto flex items-center justify-center shadow-lg border border-white/30">

@@ -30,6 +30,8 @@
     products.find((p) => p.id === selectedProductIdForCard) || products[0]
   );
 
+  let curStock = $derived(getProductTotalStock(selectedProductForCard));
+
   let productLedgerEntries = $derived.by(() => {
     const prod = selectedProductForCard;
     if (!prod) return [];
@@ -92,11 +94,16 @@
       <div class="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1.5">
         <span>SKU: <strong class="text-slate-700 font-mono">{selectedProductForCard?.sku}</strong></span>
         <span>Satuan Dasar: <strong class="text-slate-700">{selectedProductForCard?.baseUnit}</strong></span>
-        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
-          <span>Saldo Sistem Saat Ini:</span>
-          <strong class="font-mono text-emerald-700 text-sm">
-            {getProductTotalStock(selectedProductForCard)} {selectedProductForCard?.baseUnit}
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl {curStock < 0 ? 'bg-rose-50 border border-rose-200 text-rose-800' : 'bg-emerald-50 border border-emerald-200 text-emerald-800'} font-bold">
+          <span class="hidden md:inline">Saldo Sistem Saat Ini:</span>
+          <strong class="font-mono {curStock < 0 ? 'text-rose-700' : 'text-emerald-700'} text-sm">
+            {curStock} {selectedProductForCard?.baseUnit}
           </strong>
+          {#if curStock < 0}
+            <span class="ml-1 text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-rose-600 text-white font-black animate-pulse">
+              ⚠️ Tunggakan Faktur
+            </span>
+          {/if}
         </span>
       </div>
     </div>
@@ -110,7 +117,7 @@
           size="sm"
           align="right"
           options={[
-            { value: "ALL", label: "Semua Mutasi (Semua Alur Barang)" },
+            { value: "ALL", label: "Semua Mutasi" },
             { value: "PEMBELIAN", label: "Pembelian PBF (+)" },
             { value: "PENJUALAN", label: "Penjualan Kasir POS (-)" },
             { value: "RESEP_DOKTER", label: "Pelayanan Resep Dokter (-)" },
@@ -161,10 +168,10 @@
 
   <!-- APA Deficit Oversell Alert Banner -->
   {#if productLedgerEntries.some((e) => e.type === "DEFICIT_OVERSELL")}
-    <div class="p-3 bg-red-50 border border-red-200 rounded-xl text-xs flex flex-wrap items-center justify-between gap-2 text-red-900">
+    <div class="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs flex flex-wrap items-center justify-between gap-2 text-rose-900">
       <div class="flex items-center gap-2">
-        <AlertTriangle class="w-4 h-4 text-brand-red-600 flex-shrink-0" />
-        <span><strong>Audit APA:</strong> Terdapat transaksi kasir offline yang melebihi saldo batch. Silakan lakukan opname fisik untuk menyeimbangkan.</span>
+        <AlertTriangle class="w-4 h-4 text-rose-600 flex-shrink-0" />
+        <span><strong>Audit APA & Tunggakan Faktur:</strong> Terdapat transaksi penjualan kasir saat stok 0. Saldo sistem tercatat defisit. Silakan input faktur pembelian masuk atau lakukan rekonsiliasi faktur.</span>
       </div>
       {#if canAdjust}
         <button
@@ -196,7 +203,7 @@
               ED: {b.expiryDate} ({bExp.label})
             </span>
             <span class="text-slate-300">|</span>
-            <span class="font-black text-emerald-700">{b.stock} {selectedProductForCard.baseUnit}</span>
+            <span class="font-black {b.stock < 0 ? 'text-rose-600' : 'text-emerald-700'}">{b.stock} {selectedProductForCard.baseUnit}</span>
           </div>
         {/each}
       </div>
@@ -285,7 +292,7 @@
                                     : entry.type === 'VOID_BELI'
                                       ? 'VOID FAKTUR'
                                       : entry.type === 'DEFICIT_OVERSELL'
-                                        ? 'DEFISIT OFFLINE'
+                                        ? 'TUNGGAKAN FAKTUR (STOK 0)'
                                         : entry.type
                 }
               </span>
@@ -302,7 +309,7 @@
             <td class="py-3 px-4 text-right font-bold text-brand-red-600 font-mono">
               {entry.qtyOut > 0 ? `-${entry.qtyOut}` : "-"}
             </td>
-            <td class="py-3 px-4 text-right font-black text-slate-900 font-mono">
+            <td class="py-3 px-4 text-right font-black {entry.balance < 0 ? 'text-rose-600' : 'text-slate-900'} font-mono">
               {entry.balance}
             </td>
             <td class="py-3 px-4 text-slate-600 max-w-xs" title={entry.notes}>

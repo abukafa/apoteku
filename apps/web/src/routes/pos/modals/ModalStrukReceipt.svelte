@@ -28,6 +28,49 @@
     onOpenDeliverySlip: () => void;
     onOpenB2bInvoice: () => void;
   } = $props();
+
+  let printBtnEl: HTMLButtonElement | null = $state(null);
+
+  function handleModalKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      open = false;
+      return;
+    }
+    const maxIdx = hasExtraReceiptBtn ? 2 : 1;
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      e.stopPropagation();
+      receiptModalBtnIndex = (receiptModalBtnIndex + 1) % (maxIdx + 1);
+      return;
+    }
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      e.stopPropagation();
+      receiptModalBtnIndex = (receiptModalBtnIndex - 1 + (maxIdx + 1)) % (maxIdx + 1);
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (receiptModalBtnIndex === 0) {
+        onPrintThermal();
+      } else if (receiptModalBtnIndex === 1 && hasExtraReceiptBtn) {
+        if (lastCheckoutResult?.payload.customerType === "RESEP") onOpenEtiket();
+        else if (lastCheckoutResult?.payload.customerType === "DELIVERY") onOpenDeliverySlip();
+        else if (lastCheckoutResult?.payload.customerType === "GROSIR") onOpenB2bInvoice();
+      } else {
+        open = false;
+      }
+    }
+  }
+
+  $effect(() => {
+    if (open) {
+      setTimeout(() => printBtnEl?.focus(), 50);
+    }
+  });
 </script>
 
 {#if open && lastCheckoutResult}
@@ -35,6 +78,8 @@
     use:portal
     data-modal-overlay
     class="modal-overlay print:!hidden fixed inset-0 top-0 left-0 right-0 bottom-0 bg-[#0a192f]/50 backdrop-blur-md z-[100] flex items-center justify-center p-4 overflow-y-auto"
+    tabindex="-1"
+    onkeydown={handleModalKeydown}
     role="presentation"
   >
     <div class="bg-white rounded-2xl max-w-lg w-full p-4 shadow-2xl border border-slate-200 space-y-4 my-auto">
@@ -60,6 +105,7 @@
       <div class="space-y-2 pt-1 border-t border-slate-100">
         <div class="flex items-center gap-2">
           <button
+            bind:this={printBtnEl}
             onclick={onPrintThermal}
             class="flex-1 py-2 px-4 rounded-xl bg-[#0c2e7a] hover:bg-[#091b42] text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all {receiptModalBtnIndex === 0 ? 'ring-2 ring-offset-2 ring-blue-500 scale-[1.01]' : ''}"
           >

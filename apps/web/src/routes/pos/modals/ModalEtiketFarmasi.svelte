@@ -16,6 +16,39 @@
     selectedBranch?: Branch | null;
     etiketModalBtnIndex?: number;
   } = $props();
+
+  let printBtnEl: HTMLButtonElement | null = $state(null);
+
+  function handleModalKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      open = false;
+      return;
+    }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      e.stopPropagation();
+      etiketModalBtnIndex = etiketModalBtnIndex === 0 ? 1 : 0;
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (etiketModalBtnIndex === 0) {
+        alertStore.toast("Etiket obat berhasil dikirim ke printer label.", "success", "Cetak Etiket");
+        open = false;
+      } else {
+        open = false;
+      }
+    }
+  }
+
+  $effect(() => {
+    if (open) {
+      setTimeout(() => printBtnEl?.focus(), 50);
+    }
+  });
 </script>
 
 {#if open && lastCheckoutResult}
@@ -23,6 +56,8 @@
     use:portal
     data-modal-overlay
     class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/50 backdrop-blur-md z-[110] flex items-center justify-center p-4 overflow-y-auto"
+    tabindex="-1"
+    onkeydown={handleModalKeydown}
     role="presentation"
   >
     <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl border border-slate-200 space-y-4 my-auto">
@@ -81,6 +116,7 @@
 
       <div class="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
         <button
+          bind:this={printBtnEl}
           type="button"
           onclick={() => {
             alertStore.toast("Etiket obat berhasil dikirim ke printer label.", "success", "Cetak Etiket");

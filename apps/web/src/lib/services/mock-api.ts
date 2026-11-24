@@ -51,6 +51,9 @@ export interface Product {
   defaultPurchaseUnit?: string;
   referenceBuyPriceBase?: number;
   productType?: "REGULAR" | "COMPOUND" | "BUNDLE" | "SERVICE";
+  totalStock?: number;
+  systemStock?: number;
+  unbatchedDeficit?: number;
   units: ProductUnit[];
   batches: ProductBatch[];
 }
@@ -333,24 +336,61 @@ class MockApiService {
                 buyPrice: Number(b.buyPrice || 0)
               }));
 
+              const prodStocks = stocksByProductId.get(p.id) || [];
+              const rawTotalQtyBase = prodStocks.length > 0
+                ? prodStocks.reduce((acc: number, s: any) => acc + Number(s.totalQtyBase ?? 0), 0)
+                : null;
+              const unbatchedDeficit = prodStocks.reduce((acc: number, s: any) => acc + Number(s.unbatchedQtyBase ?? 0), 0);
+
+              const finalSystemStock = rawTotalQtyBase !== null
+                ? rawTotalQtyBase
+                : mappedBatches.reduce((acc: number, b: any) => acc + (Number(b.stock) || 0), 0);
+
               if (mappedBatches.length === 0) {
-                const prodStocks = stocksByProductId.get(p.id) || [];
-                const totalStock = prodStocks.reduce(
-                  (acc: number, s: any) => acc + Number(s.totalQtyBase || s.unbatchedQtyBase || 0),
-                  0
-                );
-                if (totalStock > 0) {
+                if (finalSystemStock > 0) {
                   mappedBatches = [
                     {
                       id: `stock-${p.id}`,
                       batchNumber: "STOK-AKTIF",
                       branchId: activeBranchId,
                       expiryDate: "2027-12-31",
-                      stock: totalStock,
-                      buyPrice: 0
+                      stock: finalSystemStock,
+                      buyPrice: Number(p.referenceBuyPriceBase || 0)
+                    }
+                  ];
+                } else if (finalSystemStock < 0) {
+                  mappedBatches = [
+                    {
+                      id: `deficit-${p.id}`,
+                      batchNumber: "PENDING-RECON",
+                      branchId: activeBranchId,
+                      expiryDate: "(Tunggakan)",
+                      stock: finalSystemStock,
+                      buyPrice: Number(p.referenceBuyPriceBase || 0)
+                    }
+                  ];
+                } else {
+                  mappedBatches = [
+                    {
+                      id: `stock-${p.id}`,
+                      batchNumber: "DEFAULT",
+                      branchId: activeBranchId,
+                      expiryDate: "2027-12-31",
+                      stock: 0,
+                      buyPrice: Number(p.referenceBuyPriceBase || 0)
                     }
                   ];
                 }
+              } else if (finalSystemStock < 0 && !mappedBatches.some((b) => b.batchNumber === "PENDING-RECON")) {
+                // Jika sudah ada batch reguler tapi saldo sistem defisit, tambahkan batch penampung defisit
+                mappedBatches.push({
+                  id: `deficit-${p.id}`,
+                  batchNumber: "PENDING-RECON",
+                  branchId: activeBranchId,
+                  expiryDate: "(Tunggakan)",
+                  stock: finalSystemStock,
+                  buyPrice: 0
+                });
               }
 
               if (mappedBatches.length === 0 && (p.productType === "BUNDLE" || bundleItemsByBundleId.has(p.id))) {
@@ -410,6 +450,9 @@ class MockApiService {
                 baseUnit: p.baseUnit || "PCS",
                 defaultPurchaseUnit: p.defaultPurchaseUnit || undefined,
                 referenceBuyPriceBase: Number(p.referenceBuyPriceBase || 0),
+                totalStock: finalSystemStock,
+                systemStock: finalSystemStock,
+                unbatchedDeficit: unbatchedDeficit,
                 units: mappedUnits,
                 batches: mappedBatches
               };

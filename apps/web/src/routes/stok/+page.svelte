@@ -56,7 +56,7 @@
   let isLoadingPendingRecon = $state(false);
 
   const canPerformOpname = $derived(authStore.can("inventory:opname"));
-  const canAdjust = $derived(authStore.can("inventory:adjust"));
+  const canAdjust = $derived(authStore.canAny(["inventory:adjust", "inventory:opname"]));
   const canManageStock = $derived(canAdjust);
 
   $effect(() => {

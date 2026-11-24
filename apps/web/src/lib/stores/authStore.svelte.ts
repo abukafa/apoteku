@@ -410,7 +410,10 @@ export class AuthState {
   can(permission: PermissionKey): boolean {
     if (!this.user) return false;
     const role = (this.user.role === "INVENTORY_STAFF" ? "INVENTORY" : this.user.role) as CoreUserRole;
-    return hasPermission(role, permission, this.user.permissions);
+    const perms = Array.isArray(this.user.customPermissions) && this.user.customPermissions.length > 0
+      ? this.user.customPermissions
+      : this.user.permissions;
+    return hasPermission(role, permission, perms);
   }
 
   /**
@@ -419,7 +422,10 @@ export class AuthState {
   canAny(permissions: PermissionKey[]): boolean {
     if (!this.user) return false;
     const role = (this.user.role === "INVENTORY_STAFF" ? "INVENTORY" : this.user.role) as CoreUserRole;
-    return hasAnyPermission(role, permissions, this.user.permissions);
+    const perms = Array.isArray(this.user.customPermissions) && this.user.customPermissions.length > 0
+      ? this.user.customPermissions
+      : this.user.permissions;
+    return hasAnyPermission(role, permissions, perms);
   }
 
   /**

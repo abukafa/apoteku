@@ -62,6 +62,26 @@ export interface PosKeyNavContext {
   onGoto: (url: string) => void;
 }
 
+export function isAnyModalOpen(ctx: PosKeyNavContext): boolean {
+  return Boolean(
+    ctx.isTerminalLocked ||
+    ctx.showShortcutModal ||
+    ctx.showServiceFeeModal ||
+    ctx.showShippingModal ||
+    ctx.showBranchModal ||
+    ctx.showCustomerModal ||
+    ctx.showDoctorModal ||
+    ctx.showHeldModal ||
+    ctx.showPriceCheckModal ||
+    ctx.showReceiptModal ||
+    ctx.showEtiketModal ||
+    ctx.showDeliverySlipModal ||
+    ctx.showB2bInvoiceModal ||
+    ctx.isShiftModalOpen ||
+    ctx.showPettyCashModal
+  );
+}
+
 export function handlePosKeydown(e: KeyboardEvent, ctx: PosKeyNavContext): void {
   if (ctx.isTerminalLocked) {
     if (e.key === "Enter") {
@@ -169,6 +189,11 @@ export function handlePosKeydown(e: KeyboardEvent, ctx: PosKeyNavContext): void 
     e.preventDefault(); e.stopPropagation();
     ctx.setShowPettyCashModal(false);
     ctx.onFocusSearchInput();
+    return;
+  }
+
+  // Jika salah satu modal sedang aktif, jangan jalankan shortcut keyboard halaman utama
+  if (isAnyModalOpen(ctx)) {
     return;
   }
 

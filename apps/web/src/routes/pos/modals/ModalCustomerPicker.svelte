@@ -21,6 +21,7 @@
 
   let customerSearchQuery = $state("");
   let customerSearchInputEl: HTMLInputElement | null = $state(null);
+  let highlightedIndex = $state(0);
 
   let filteredCustomers = $derived(
     customers.filter(
@@ -34,15 +35,57 @@
 
   $effect(() => {
     if (open) {
-      setTimeout(() => customerSearchInputEl?.focus(), 50);
+      customerSearchQuery = "";
+      highlightedIndex = 0;
+      setTimeout(() => {
+        customerSearchInputEl?.focus();
+        customerSearchInputEl?.select();
+      }, 50);
     }
   });
+
+  function handleModalKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+      return;
+    }
+
+    if (e.key === "ArrowDown") {
+      if (filteredCustomers.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        highlightedIndex = (highlightedIndex + 1) % filteredCustomers.length;
+      }
+      return;
+    }
+
+    if (e.key === "ArrowUp") {
+      if (filteredCustomers.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        highlightedIndex = (highlightedIndex - 1 + filteredCustomers.length) % filteredCustomers.length;
+      }
+      return;
+    }
+
+    if (e.key === "Enter") {
+      if (filteredCustomers.length > 0 && filteredCustomers[highlightedIndex]) {
+        e.preventDefault();
+        e.stopPropagation();
+        onSelect(filteredCustomers[highlightedIndex]);
+      }
+      return;
+    }
+  }
 </script>
 
 {#if open}
   <div
     use:portal
     data-modal-overlay
+    onkeydown={handleModalKeydown}
     class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/50 backdrop-blur-md z-[100] flex items-center justify-center p-4 overflow-y-auto"
     role="presentation"
   >
@@ -65,6 +108,7 @@
             bind:this={customerSearchInputEl}
             type="text"
             bind:value={customerSearchQuery}
+            onkeydown={handleModalKeydown}
             placeholder="Cari nama pelanggan, kode, telepon, atau alamat..."
             class="w-full pl-9 pr-8 py-2 text-xs font-medium rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1d63d8] transition-all"
           />
@@ -90,7 +134,7 @@
             <button
               type="button"
               onclick={() => onSelect(cust)}
-              class="w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer {selectedCustomerIndex === cIdx ? 'bg-blue-100 border-blue-400 ring-2 ring-blue-500/40 shadow-xs' : selectedCustomerId === cust.id ? 'bg-blue-50/80 border-blue-300' : 'bg-slate-50 border-slate-200 hover:bg-blue-50'}"
+              class="w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer {highlightedIndex === cIdx ? 'bg-blue-100 border-blue-400 ring-2 ring-blue-500/40 shadow-xs font-semibold' : selectedCustomerId === cust.id ? 'bg-blue-50/80 border-blue-300' : 'bg-slate-50 border-slate-200 hover:bg-blue-50'}"
             >
               <div>
                 <div class="font-bold text-slate-900">{cust.name}</div>

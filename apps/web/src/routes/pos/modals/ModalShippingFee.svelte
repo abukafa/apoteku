@@ -29,10 +29,54 @@
     onClose: () => void;
   } = $props();
 
+  let modalShippingAmountInputEl: HTMLInputElement | null = $state(null);
+  let selectedCourierIndex = $state(0);
+
   function selectPresetCourier(c: Courier) {
     modalCourierName = c.name;
     modalShippingCost = Number(c.defaultFee || c.defaultCost || 0);
   }
+
+  function handleModalKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      if (couriers.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        selectedCourierIndex = (selectedCourierIndex + 1) % couriers.length;
+        selectPresetCourier(couriers[selectedCourierIndex]);
+      }
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      if (couriers.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        selectedCourierIndex = (selectedCourierIndex - 1 + couriers.length) % couriers.length;
+        selectPresetCourier(couriers[selectedCourierIndex]);
+      }
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      onApply();
+    }
+  }
+
+  $effect(() => {
+    if (open) {
+      setTimeout(() => {
+        modalShippingAmountInputEl?.focus();
+        modalShippingAmountInputEl?.select();
+      }, 50);
+    }
+  });
 </script>
 
 {#if open}
@@ -40,6 +84,8 @@
     use:portal
     data-modal-overlay
     class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/60 backdrop-blur-md z-[110] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+    tabindex="-1"
+    onkeydown={handleModalKeydown}
     role="presentation"
   >
     <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl border border-slate-200 flex flex-col max-h-[90vh] my-auto animate-fadeIn">
@@ -117,6 +163,7 @@
             <div class="relative">
               <span class="absolute left-2.5 top-1.5 text-xs text-slate-400 font-mono">Rp</span>
               <input
+                bind:this={modalShippingAmountInputEl}
                 id="pos-modal-shipping-amount"
                 type="number"
                 min="0"

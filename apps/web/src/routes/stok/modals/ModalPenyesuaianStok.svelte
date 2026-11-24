@@ -52,7 +52,13 @@
   );
   let selectedOpnameBatch = $derived(
     selectedOpnameProduct?.batches?.find((b: any) => b.id === opnameBatchId) ||
-      selectedOpnameProduct?.batches?.[0]
+      selectedOpnameProduct?.batches?.[0] || {
+        id: `batch-${selectedOpnameProduct?.id || 'default'}`,
+        batchNumber: "DEFAULT",
+        expiryDate: "2027-12-31",
+        stock: 0,
+        buyPrice: 500
+      }
   );
   let singleSystemQty = $derived(selectedOpnameBatch?.stock ?? 0);
   let singleDiffQty = $derived((opnameActualQty ?? 0) - singleSystemQty);
@@ -90,20 +96,31 @@
       alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang khusus untuk menyimpan Adjust stok.");
       return;
     }
-    if (!selectedOpnameProduct || !selectedOpnameBatch) return;
+    if (!selectedOpnameProduct) {
+      alertStore.danger("Peringatan", "Pilih obat yang ingin disesuaikan.");
+      return;
+    }
+
+    const batch = selectedOpnameBatch || {
+      id: `batch-${selectedOpnameProduct.id}`,
+      batchNumber: "DEFAULT",
+      expiryDate: "2027-12-31",
+      stock: 0,
+      buyPrice: 500
+    };
 
     const nowStr = formatNowTimestamp();
     const docNumber = generateAdjustmentNumber();
-    const sysQty = selectedOpnameBatch.stock;
+    const sysQty = Number(batch.stock ?? 0);
     const actQty = Math.max(0, Number(opnameActualQty) || 0);
-    const cost = selectedOpnameBatch.buyPrice || 500;
+    const cost = Number(batch.buyPrice || 500);
     const discrepancy = calculateStockDifference(sysQty, actQty, cost);
     const diffQty = discrepancy.differenceQty;
     const reasonText = opnameNotes.trim() || `Penyesuaian Fisik: ${actQty}, Sistem: ${sysQty}`;
 
     isSavingOpname = true;
     try {
-      await api.inventory.recordOpname({
+      const res = await api.inventory.recordOpname({
         branchId: selectedBranchId,
         adjustmentNumber: docNumber,
         status: "COMMITTED",
@@ -113,8 +130,8 @@
           {
             productId: selectedOpnameProduct.id,
             productName: selectedOpnameProduct.name,
-            batchId: selectedOpnameBatch.id,
-            batchNo: selectedOpnameBatch.batchNumber,
+            batchId: batch.id,
+            batchNo: batch.batchNumber,
             systemQty: sysQty,
             actualQty: actQty,
             differenceQty: diffQty,
@@ -124,13 +141,17 @@
         ]
       });
 
-      selectedOpnameBatch.stock = actQty;
+      if (res && res.success === false) {
+        throw new Error(res.error || res.message || "Gagal menyesuaikan stok");
+      }
+
+      batch.stock = actQty;
       const newTotalProductStock = getProductTotalStock(selectedOpnameProduct);
 
       await onSuccess({
         docNumber,
         product: selectedOpnameProduct,
-        batch: selectedOpnameBatch,
+        batch,
         actQty,
         diffQty,
         newTotalStock: newTotalProductStock,
@@ -169,11 +190,11 @@
             <Scale class="w-5 h-5 text-amber-600" />
             <div class="flex flex-col">
               <span class="flex items-center gap-2">
-                <span>Adjust Stok Langsung (Stock Adjustment)</span>
+                Adjust Stok Langsung<span class="hidden md:inline"> (Stock Adjustment)</span>
                 <span class="px-1.5 py-0.2 rounded text-[9px] bg-amber-100 text-amber-800 font-bold border border-amber-200">COMMITTED</span>
               </span>
               <p class="text-[11px] text-slate-500">
-                Koreksi langsung saldo fisik & buku besar kartu stok (khusus Superadmin atau izin delegasi).
+                Koreksi langsung saldo fisik & kartu stok <span class="hidden md:inline">(khusus Superadmin atau izin delegasi)</span>
               </p>
             </div>
           </div>
@@ -216,7 +237,14 @@
               id="opname-batch"
               bind:value={opnameBatchId}
               onchange={(val) => handleOpnameBatchChange(val)}
-              options={(selectedOpnameProduct?.batches || []).map((b: any) => ({
+              options={((selectedOpnameProduct?.batches && selectedOpnameProduct.batches.length > 0)
+                ? selectedOpnameProduct.batches
+                : [{
+                    id: selectedOpnameBatch?.id || `batch-${selectedOpnameProduct?.id || 'default'}`,
+                    batchNumber: selectedOpnameBatch?.batchNumber || "DEFAULT",
+                    expiryDate: selectedOpnameBatch?.expiryDate || "2027-12-31",
+                    stock: selectedOpnameBatch?.stock ?? 0
+                  }]).map((b: any) => ({
                 value: b.id,
                 label: b.batchNumber,
                 sublabel: `ED: ${b.expiryDate}`,
@@ -243,7 +271,7 @@
         <div class="p-3.5 rounded-xl border {singleDiffQty < 0 ? 'bg-red-50/70 border-red-200' : singleDiffQty > 0 ? 'bg-blue-50/70 border-blue-200' : 'bg-emerald-50/70 border-emerald-200'}">
           <div class="flex items-center justify-between text-xs font-bold">
             <span class="text-slate-600">
-              Saldo Sistem: <strong>{singleSystemQty} {selectedOpnameProduct?.baseUnit}</strong> &rarr; Fisik Baru: <strong>{opnameActualQty} {selectedOpnameProduct?.baseUnit}</strong>
+              Saldo Sistem: <strong>{singleSystemQty} </strong> <span class="hidden md:inline">&rarr;</span> <span class="block md:inline">Fisik Baru: <strong>{opnameActualQty} </strong></span>
             </span>
             <span class="{singleDiffQty < 0 ? 'text-red-700' : singleDiffQty > 0 ? 'text-blue-700' : 'text-emerald-700'}">
               Selisih: {singleDiffQty > 0 ? `+${singleDiffQty}` : singleDiffQty} {selectedOpnameProduct?.baseUnit}
@@ -251,10 +279,10 @@
           </div>
           <div class="mt-2 pt-2 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
             <span class="text-slate-600">
-              HPP Batch ({selectedOpnameBatch?.batchNumber}): <strong>{formatRupiah(singleCostPerUnit)}/{selectedOpnameProduct?.baseUnit}</strong>
+              HPP Batch ({selectedOpnameBatch?.batchNumber}): <strong class="block md:inline">{formatRupiah(singleCostPerUnit)}/{selectedOpnameProduct?.baseUnit}</strong>
             </span>
             <span class="font-bold {singleValueDiff < 0 ? 'text-red-700' : singleValueDiff > 0 ? 'text-blue-700' : 'text-emerald-700'}">
-              Dampak Nilai: {singleValueDiff > 0 ? `+${formatRupiah(singleValueDiff)}` : formatRupiah(singleValueDiff)}
+              Nilai: {singleValueDiff > 0 ? `+${formatRupiah(singleValueDiff)}` : formatRupiah(singleValueDiff)}
             </span>
           </div>
         </div>
@@ -289,7 +317,7 @@
       <!-- Footer -->
       <div class="border-t border-slate-100 pt-4 flex items-center justify-between gap-2">
         <span class="text-[11px] text-slate-500">
-          Petugas: <strong>{authStore.user?.fullName || "Petugas Apotek"}</strong>
+          <span class="hidden md:inline">Petugas:</span> <strong>{authStore.user?.username || "Petugas Apotek"}</strong>
         </span>
         <div class="flex items-center gap-2">
           <button
@@ -310,7 +338,7 @@
               <span>Menyimpan Adjust...</span>
             {:else}
               <CheckCircle2 class="w-4 h-4 text-white" />
-              <span>Terapkan Adjust Stok</span>
+              Terapkan <span class="hidden md:inline"> Adjust Stok</span>
             {/if}
           </button>
         </div>

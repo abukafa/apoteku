@@ -133,10 +133,19 @@ export class NetworkState {
           if (item.productId) {
             const branchStock = await localDb.branchStocks.where("productId").equals(item.productId).first();
             if (branchStock) {
-              const newTotal = Math.max(0, branchStock.totalQtyBase - totalQtyBase);
+              const newTotal = branchStock.totalQtyBase - totalQtyBase;
               await localDb.branchStocks.put({
                 ...branchStock,
                 totalQtyBase: newTotal,
+                updatedAt: new Date().toISOString()
+              });
+            } else {
+              // Jika produk belum punya branch_stock lokal, inisialisasi saldo minus
+              await localDb.branchStocks.put({
+                productId: item.productId,
+                locationId: "loc-main",
+                totalQtyBase: -totalQtyBase,
+                unbatchedQtyBase: totalQtyBase,
                 updatedAt: new Date().toISOString()
               });
             }

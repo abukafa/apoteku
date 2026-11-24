@@ -29,6 +29,7 @@
 
   let doctorSearchQuery = $state("");
   let doctorSearchInputEl: HTMLInputElement | null = $state(null);
+  let highlightedIndex = $state(0);
 
   let showAddDoctorForm = $state(false);
   let newDoctorName = $state("");
@@ -76,15 +77,65 @@
 
   $effect(() => {
     if (open) {
-      setTimeout(() => doctorSearchInputEl?.focus(), 50);
+      highlightedIndex = 0;
+      doctorSearchQuery = "";
+      setTimeout(() => {
+        if (!showAddDoctorForm) {
+          doctorSearchInputEl?.focus();
+          doctorSearchInputEl?.select();
+        }
+      }, 50);
     }
   });
+
+  function handleModalKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (showAddDoctorForm) {
+        showAddDoctorForm = false;
+      } else {
+        onClose();
+      }
+      return;
+    }
+
+    if (!showAddDoctorForm) {
+      if (e.key === "ArrowDown") {
+        if (filteredDoctors.length > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          highlightedIndex = (highlightedIndex + 1) % filteredDoctors.length;
+        }
+        return;
+      }
+
+      if (e.key === "ArrowUp") {
+        if (filteredDoctors.length > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          highlightedIndex = (highlightedIndex - 1 + filteredDoctors.length) % filteredDoctors.length;
+        }
+        return;
+      }
+
+      if (e.key === "Enter") {
+        if (filteredDoctors.length > 0 && filteredDoctors[highlightedIndex]) {
+          e.preventDefault();
+          e.stopPropagation();
+          onSelect(filteredDoctors[highlightedIndex]);
+        }
+        return;
+      }
+    }
+  }
 </script>
 
 {#if open}
   <div
     use:portal
     data-modal-overlay
+    onkeydown={handleModalKeydown}
     class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/50 backdrop-blur-md z-[100] flex items-center justify-center p-4 overflow-y-auto"
     role="presentation"
   >
@@ -224,6 +275,7 @@
               bind:this={doctorSearchInputEl}
               type="text"
               bind:value={doctorSearchQuery}
+              onkeydown={handleModalKeydown}
               placeholder="Cari nama dokter, SIP, spesialisasi, atau RS/klinik..."
               class="w-full pl-9 pr-8 py-2 text-xs font-medium rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1d63d8] transition-all"
             />
@@ -281,7 +333,7 @@
               <button
                 type="button"
                 onclick={() => onSelect(doc)}
-                class="w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer {selectedDoctorIndex === dIdx ? 'bg-blue-100 border-blue-400 ring-2 ring-blue-500/40 shadow-xs' : 'bg-slate-50 border-slate-200 hover:bg-blue-50'}"
+                class="w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer {highlightedIndex === dIdx ? 'bg-blue-100 border-blue-400 ring-2 ring-blue-500/40 shadow-xs font-semibold' : 'bg-slate-50 border-slate-200 hover:bg-blue-50'}"
               >
                 <div>
                   <div class="font-bold text-slate-900">{doc.name}</div>

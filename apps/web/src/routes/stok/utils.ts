@@ -93,7 +93,10 @@ export function handleBuyPriceInput(u: FormProductUnit, rawVal: string | number)
 }
 
 export function getProductTotalStock(p: any): number {
-  if (!p || !Array.isArray(p.batches)) return 0;
+  if (!p) return 0;
+  if (typeof p.systemStock === "number") return p.systemStock;
+  if (typeof p.totalStock === "number") return p.totalStock;
+  if (!Array.isArray(p.batches)) return 0;
   return p.batches.reduce((acc: number, b: any) => acc + (Number(b.stock) || 0), 0);
 }
 

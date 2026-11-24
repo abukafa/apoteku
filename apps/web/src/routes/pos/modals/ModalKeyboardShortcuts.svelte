@@ -9,6 +9,22 @@
     open?: boolean;
     onClose: () => void;
   } = $props();
+
+  let closeBtnEl: HTMLButtonElement | null = $state(null);
+
+  function handleModalKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape" || e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    }
+  }
+
+  $effect(() => {
+    if (open) {
+      setTimeout(() => closeBtnEl?.focus(), 50);
+    }
+  });
 </script>
 
 {#if open}
@@ -16,6 +32,8 @@
     use:portal
     data-modal-overlay
     class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/50 backdrop-blur-md z-[100] flex items-center justify-center p-4 overflow-y-auto"
+    tabindex="-1"
+    onkeydown={handleModalKeydown}
     role="presentation"
   >
     <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-auto">
@@ -122,6 +140,7 @@
 
       <div class="pt-2 border-t border-slate-100 flex justify-end">
         <button
+          bind:this={closeBtnEl}
           type="button"
           onclick={onClose}
           class="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold text-xs cursor-pointer ring-2 ring-offset-2 ring-blue-500 transition-all scale-[1.01]"

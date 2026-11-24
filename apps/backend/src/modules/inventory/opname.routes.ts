@@ -168,8 +168,8 @@ async function executeRecordOpname({
 
         // Resolve Batch
         let batchId: string | null = isUuid(item.batchId) ? item.batchId : null;
-        if (!batchId && (item.batchNo || item.batchNumber)) {
-          const cleanBatchNo = (item.batchNo || item.batchNumber).trim().toUpperCase();
+        if (!batchId) {
+          const cleanBatchNo = (item.batchNo || item.batchNumber || "DEFAULT").trim().toUpperCase();
           const [b] = await tx
             .select({ id: schema.productBatches.id })
             .from(schema.productBatches)

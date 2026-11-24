@@ -158,7 +158,7 @@
     setFastSearchQuery: (v) => (pos.fastSearchQuery = v),
     setShowAutocomplete: (v) => (pos.showAutocomplete = v),
 
-    onPriceTierChange: (t) => { pos.customerTypeDropdown = t; },
+    onPriceTierChange: (t) => { pos.changePriceTier(t); },
     onF2Action: () => {
       if (pos.cart.length > 0) pos.handleCheckoutSubmit();
       else pos.focusSearchInput();
@@ -213,7 +213,7 @@
     onOpenShiftModal={() => (pos.isShiftModalOpen = true)}
     onSyncCatalog={() => pos.syncBootstrap(pos.selectedBranchId)}
     onManualSync={() => pos.syncBootstrap(pos.selectedBranchId)}
-    onSelectPriceTier={(t) => (pos.customerTypeDropdown = t)}
+    onSelectPriceTier={(t) => pos.changePriceTier(t)}
   />
 
   <PosMetadataBar
@@ -291,11 +291,36 @@
     onVoidItem={(idx) => pos.voidCartItem(idx)}
     onRestoreItem={(idx) => pos.restoreCartItem(idx)}
     onFastSearchKeydown={(e) => {
-      if (e.key === "Enter" && pos.autocompleteMatches.length > 0) {
+      if (e.key === "ArrowDown") {
+        if (pos.autocompleteMatches.length > 0) {
+          e.preventDefault();
+          pos.showAutocomplete = true;
+          pos.selectedAutocompleteIndex = Math.min(
+            pos.selectedAutocompleteIndex + 1,
+            pos.autocompleteMatches.length - 1
+          );
+        }
+      } else if (e.key === "ArrowUp") {
+        if (pos.autocompleteMatches.length > 0) {
+          e.preventDefault();
+          pos.selectedAutocompleteIndex = Math.max(pos.selectedAutocompleteIndex - 1, 0);
+        }
+      } else if (e.key === "Escape") {
+        if (pos.showAutocomplete || pos.fastSearchQuery) {
+          e.preventDefault();
+          e.stopPropagation();
+          pos.showAutocomplete = false;
+          pos.fastSearchQuery = "";
+        }
+      } else if (e.key === "Enter") {
         e.preventDefault();
-        pos.handleSelectProduct(pos.autocompleteMatches[pos.selectedAutocompleteIndex] || pos.autocompleteMatches[0]);
-        pos.fastSearchQuery = "";
-        pos.showAutocomplete = false;
+        if (pos.autocompleteMatches.length > 0) {
+          pos.handleSelectProduct(pos.autocompleteMatches[pos.selectedAutocompleteIndex] || pos.autocompleteMatches[0]);
+          pos.fastSearchQuery = "";
+          pos.showAutocomplete = false;
+        } else if (pos.cart.length > 0 && !pos.fastSearchQuery.trim()) {
+          pos.handleCheckoutSubmit();
+        }
       }
     }}
     onSelectFastProduct={(prod) => {

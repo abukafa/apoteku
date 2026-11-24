@@ -38,9 +38,26 @@
     { value: "LAINNYA", label: "Pengeluaran Kas Kecil Lainnya" }
   ];
 
+  function handleModalKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+      return;
+    }
+    if (e.key === "Enter" && (e.target as HTMLElement)?.tagName !== "TEXTAREA") {
+      e.preventDefault();
+      e.stopPropagation();
+      onSave();
+    }
+  }
+
   $effect(() => {
     if (open) {
-      setTimeout(() => pettyCashAmountInputEl?.focus(), 50);
+      setTimeout(() => {
+        pettyCashAmountInputEl?.focus();
+        pettyCashAmountInputEl?.select();
+      }, 50);
     }
   });
 </script>
@@ -53,6 +70,8 @@
     onclick={(e) => {
       if (e.target === e.currentTarget) onClose();
     }}
+    tabindex="-1"
+    onkeydown={handleModalKeydown}
     role="presentation"
   >
     <div

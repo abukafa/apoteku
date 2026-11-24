@@ -109,7 +109,7 @@
 
 <DataTable
   title="Katalog Obat & Stok"
-  subtitle="Monitoring stok fisik, golongan obat, dan harga jual per satuan"
+  subtitle="Monitoring stok fisik, satuan, dan harga"
   searchPlaceholder="Cari nama obat, kandungan aktif, SKU, atau scan barcode..."
   bind:searchValue={searchQuery}
   totalCount={filteredProducts.length}
@@ -132,7 +132,7 @@
             {filteredProducts.length} Produk
           </span>
         </h3>
-        <p class="text-[11px] text-slate-500 font-medium">Monitoring stok fisik, golongan obat, dan harga jual per satuan</p>
+        <p class="text-[11px] text-slate-500 font-medium">Monitoring stok fisik, satuan, dan harga</p>
       </div>
     </div>
   {/snippet}
@@ -213,12 +213,18 @@
           {/if}
         </td>
         <td class="py-3.5 px-4 text-right">
-          <span class="font-black text-sm {totalStock < 50 ? 'text-brand-red-600' : 'text-slate-800'}">
+          <span class="font-black text-sm {totalStock < 0 ? 'text-rose-600 font-extrabold' : totalStock < 50 ? 'text-brand-red-600' : 'text-slate-800'}">
             {totalStock}
           </span>
-          <span class="text-[10px] text-slate-400 block">
-            {p.batches?.length || 0} batch
-          </span>
+          {#if totalStock < 0}
+            <span class="text-[9px] text-rose-600 font-bold block uppercase tracking-tight">
+              Tunggakan Faktur
+            </span>
+          {:else}
+            <span class="text-[10px] text-slate-400 block">
+              {p.batches?.length || 0} batch
+            </span>
+          {/if}
         </td>
         <td class="py-3.5 px-4 text-right font-bold text-slate-800 font-mono">
           {formatRupiah(generalPrice)}

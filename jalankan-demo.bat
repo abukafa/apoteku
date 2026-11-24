@@ -22,11 +22,11 @@ echo =================================================================
 echo                      SISTEM DEMO SIAP!
 echo =================================================================
 echo.
-echo URL Akses Publik dapat dilihat di jendela "Apoteku Ngrok Tunnel"
-echo (Contoh: https://closure-boss-dumpling.ngrok-free.dev)
+echo URL Akses Publik dapat dilihat di jendela "Apoteku Ngrok Tunnel" pada baris Forwarding
+echo (Contoh: https://xxxx-xxxx.ngrok-free.dev)
 echo.
 echo URL Akses LAN (Satu Wi-Fi):
-echo http://192.168.1.88:5173
+echo http://192.168.0.168:5173
 echo.
 echo * Catatan: Jika membuka via link ngrok di HP klien, cukup klik 
 echo   tombol "Visit Site" satu kali pada layar awal.

@@ -247,6 +247,22 @@ export class PosState {
     this.fastSearchInputEl?.focus();
   }
 
+  changePriceTier(tier: PriceTier) {
+    this.customerTypeDropdown = tier;
+    this.saveWorkspace();
+
+    setTimeout(() => {
+      if (tier === "general") {
+        this.focusSearchInput();
+      } else if (tier === "prescription") {
+        this.prescriptionNoInputEl?.focus();
+        this.prescriptionNoInputEl?.select();
+      } else if (tier === "member" || tier === "wholesale" || tier === "delivery") {
+        this.showCustomerModal = true;
+      }
+    }, 50);
+  }
+
   saveWorkspace() {
     if (typeof window === "undefined") return;
     try {

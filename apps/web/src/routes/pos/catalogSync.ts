@@ -43,8 +43,8 @@ export async function loadLocalProducts(selectedBranchId: string): Promise<LoadL
     const productMap = new Map<string, Product>();
     const allCatalogProducts: Product[] = localItems.map((lp) => {
       let productBatches = batchMap.get(lp.id);
+      const realStock = branchStockMap.get(lp.id) ?? 0;
       if (!productBatches || productBatches.length === 0) {
-        const realStock = branchStockMap.get(lp.id) || 0;
         if (realStock > 0) {
           productBatches = [
             {
@@ -56,9 +56,32 @@ export async function loadLocalProducts(selectedBranchId: string): Promise<LoadL
               buyPrice: 0
             }
           ];
+        } else if (realStock < 0) {
+          productBatches = [
+            {
+              id: `deficit-${lp.id}`,
+              batchNumber: "PENDING-RECON",
+              branchId: selectedBranchId,
+              expiryDate: "(Tunggakan)",
+              stock: realStock,
+              buyPrice: 0
+            }
+          ];
         } else {
           productBatches = [];
         }
+      } else if (realStock < 0 && !productBatches.some((b) => b.batchNumber === "PENDING-RECON")) {
+        productBatches = [
+          ...productBatches,
+          {
+            id: `deficit-${lp.id}`,
+            batchNumber: "PENDING-RECON",
+            branchId: selectedBranchId,
+            expiryDate: "(Tunggakan)",
+            stock: realStock,
+            buyPrice: 0
+          }
+        ];
       }
 
       const item: Product = {
@@ -75,6 +98,8 @@ export async function loadLocalProducts(selectedBranchId: string): Promise<LoadL
         baseUnit: lp.baseUnit,
         defaultPurchaseUnit: lp.defaultPurchaseUnit || undefined,
         referenceBuyPriceBase: Number(lp.referenceBuyPriceBase || 0),
+        totalStock: realStock,
+        systemStock: realStock,
         description: lp.activeSubstance || "",
         indication: "Sesuai anjuran medis",
         dosage: lp.defaultDosage || "3x1 Sehari",

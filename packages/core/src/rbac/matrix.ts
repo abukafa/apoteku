@@ -22,6 +22,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "prescription:read",
     "prescription:verify",
     "inventory:read",
+    "inventory:adjust",
     "inventory:opname",
     "inventory:transfer",
     "inventory:fefo",

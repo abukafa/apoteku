@@ -37,7 +37,7 @@
           }}
           class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 transition-all cursor-pointer"
         >
-          <span>Lihat Riwayat Selisih</span>
+          Lihat<span class="hidden md:inline"> Riwayat Selisih</span>
           <ArrowRight class="w-3.5 h-3.5" />
         </button>
       {/if}

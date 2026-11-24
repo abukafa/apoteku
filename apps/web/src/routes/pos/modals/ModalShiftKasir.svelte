@@ -65,13 +65,34 @@
   let shiftInitialCashInputEl: HTMLInputElement | null = $state(null);
   let shiftActualCashInputEl: HTMLInputElement | null = $state(null);
 
+  function handleModalKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      open = false;
+      return;
+    }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      if (activeShift) {
+        const target = e.target as HTMLElement;
+        if (target.tagName !== "INPUT" && target.tagName !== "TEXTAREA") {
+          e.preventDefault();
+          e.stopPropagation();
+          shiftCloseMode = shiftCloseMode === "DENOMINATION" ? "DIRECT" : "DENOMINATION";
+        }
+      }
+    }
+  }
+
   $effect(() => {
     if (open) {
       setTimeout(() => {
         if (!activeShift) {
           shiftInitialCashInputEl?.focus();
+          shiftInitialCashInputEl?.select();
         } else if (shiftCloseMode === "DIRECT") {
           shiftActualCashInputEl?.focus();
+          shiftActualCashInputEl?.select();
         }
       }, 50);
     }
@@ -84,6 +105,8 @@
     data-modal-overlay
     class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/50 backdrop-blur-md z-[100] flex items-center justify-center p-4 overflow-y-auto"
     role="presentation"
+    tabindex="-1"
+    onkeydown={handleModalKeydown}
   >
     <div class="bg-white rounded-2xl {activeShift && shiftCloseMode === 'DENOMINATION' ? 'max-w-xl' : 'max-w-md'} w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] flex flex-col">
       <div class="flex items-center justify-between pb-2 border-b border-slate-100 flex-shrink-0">
@@ -134,6 +157,13 @@
               id="pos-shift-initial-cash"
               type="number"
               bind:value={shiftInitialCash}
+              onkeydown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onOpenShift();
+                }
+              }}
               class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-slate-900 text-sm"
             />
           </div>
@@ -241,6 +271,13 @@
                 id="pos-shift-actual-cash"
                 type="number"
                 bind:value={shiftActualCash}
+                onkeydown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onCloseShift();
+                  }
+                }}
                 class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-slate-900 text-sm"
               />
             </div>

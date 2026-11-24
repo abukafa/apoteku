@@ -25,11 +25,57 @@
     onClose: () => void;
   } = $props();
 
+  let modalFeeAmountInputEl: HTMLInputElement | null = $state(null);
+  let selectedServiceIndex = $state(0);
+
+  let activeServices = $derived(clinicServices.filter((s) => s.isActive !== false));
+
   function selectPresetService(srv: ClinicService) {
     modalSelectedServiceId = srv.id;
     modalServiceFee = Number(srv.tariff ?? srv.fee ?? 0);
     modalServiceFeeNote = srv.name || srv.serviceName || "Layanan Apotek";
   }
+
+  function handleModalKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      if (activeServices.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        selectedServiceIndex = (selectedServiceIndex + 1) % activeServices.length;
+        selectPresetService(activeServices[selectedServiceIndex]);
+      }
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      if (activeServices.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        selectedServiceIndex = (selectedServiceIndex - 1 + activeServices.length) % activeServices.length;
+        selectPresetService(activeServices[selectedServiceIndex]);
+      }
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      onApply();
+    }
+  }
+
+  $effect(() => {
+    if (open) {
+      setTimeout(() => {
+        modalFeeAmountInputEl?.focus();
+        modalFeeAmountInputEl?.select();
+      }, 50);
+    }
+  });
 </script>
 
 {#if open}
@@ -37,6 +83,8 @@
     use:portal
     data-modal-overlay
     class="modal-overlay print:!hidden fixed inset-0 bg-[#0a192f]/60 backdrop-blur-md z-[110] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+    tabindex="-1"
+    onkeydown={handleModalKeydown}
     role="presentation"
   >
     <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl border border-slate-200 flex flex-col max-h-[90vh] my-auto animate-fadeIn">
@@ -135,6 +183,7 @@
             <div class="relative">
               <span class="absolute left-2.5 top-1.5 text-xs text-slate-400 font-mono">Rp</span>
               <input
+                bind:this={modalFeeAmountInputEl}
                 id="pos-modal-fee-amount"
                 type="number"
                 min="0"

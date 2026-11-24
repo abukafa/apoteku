@@ -1116,13 +1116,13 @@
   </div>
 
   <!-- TAB NAVIGATION -->
-  <div class="flex items-center gap-2 border-b border-slate-200 text-xs font-bold overflow-x-auto scrollbar-none">
+  <div class="flex items-center gap-2 border-b border-slate-200 text-xs font-bold overflow-x-auto no-scrollbar">
     <button
       type="button"
       onclick={() => (activeTab = "semua")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'semua' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Semua Pengiriman ({branchTransfers.length})</span>
+      <span>Pengiriman ({branchTransfers.length})</span>
       {#if activeTab === "semua"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1144,7 +1144,7 @@
       onclick={() => (activeTab = "requested")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'requested' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Permintaan Mutasi ({requestedCount})</span>
+      <span>Mutasi ({requestedCount})</span>
       {#if activeTab === "requested"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1155,7 +1155,7 @@
       onclick={() => (activeTab = "received")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'received' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Selesai Diterima ({receivedCount})</span>
+      <span>Diterima ({receivedCount})</span>
       {#if activeTab === "received"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1186,7 +1186,7 @@
           <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <span>Riwayat Surat Jalan & Mutasi Cabang</span>
             <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-[#1d63d8] border border-blue-200/60">
-              {sortedTransfers.length} Dokumen
+              {sortedTransfers.length}
             </span>
           </h3>
           <p class="text-[11px] text-slate-500 font-medium">Log pengiriman obat antar unit apotek, nomor resi kurir, dan konfirmasi selisih fisik</p>

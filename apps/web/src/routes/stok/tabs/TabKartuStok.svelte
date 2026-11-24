@@ -88,7 +88,7 @@
       <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block">
         Kartu Stok & Audit Mutasi
       </span>
-      <h2 class="text-xl font-black text-slate-900 mt-0.5 flex items-center gap-2">
+      <h2 class="text-lg md:text-xl font-black text-slate-900 mt-0.5 flex items-center gap-2">
         <span>{selectedProductForCard?.name}</span>
       </h2>
       <div class="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1.5">
@@ -97,7 +97,7 @@
         <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl {curStock < 0 ? 'bg-rose-50 border border-rose-200 text-rose-800' : 'bg-emerald-50 border border-emerald-200 text-emerald-800'} font-bold">
           <span class="hidden md:inline">Saldo Sistem Saat Ini:</span>
           <strong class="font-mono {curStock < 0 ? 'text-rose-700' : 'text-emerald-700'} text-sm">
-            {curStock} {selectedProductForCard?.baseUnit}
+            {curStock}
           </strong>
           {#if curStock < 0}
             <span class="ml-1 text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-rose-600 text-white font-black animate-pulse">
@@ -139,7 +139,7 @@
             class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
           >
             <Scale class="w-3.5 h-3.5" />
-            <span>Adjust Obat Ini</span>
+            <span>Adjust</span>
           </button>
         {/if}
       </div>
@@ -200,7 +200,7 @@
             <span class="font-bold text-slate-800">{b.batchNumber}</span>
             <span class="text-slate-300">|</span>
             <span class="font-semibold {bCls.edText}">
-              ED: {b.expiryDate} ({bExp.label})
+              <span class="hidden md:inline">ED: </span>{b.expiryDate} <span class="hidden md:inline">({bExp.label})</span>
             </span>
             <span class="text-slate-300">|</span>
             <span class="font-black {b.stock < 0 ? 'text-rose-600' : 'text-emerald-700'}">{b.stock} {selectedProductForCard.baseUnit}</span>

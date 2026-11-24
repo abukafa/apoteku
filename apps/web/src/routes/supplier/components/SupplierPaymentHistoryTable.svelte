@@ -30,7 +30,7 @@
         <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
           <span>Riwayat Pembayaran PBF</span>
           <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200/60">
-            {ctrl.filteredDebtPayments.length} Pembayaran
+            {ctrl.filteredDebtPayments.length}
           </span>
         </h3>
         <p class="text-[11px] text-slate-500 font-medium">Log transaksi pelunasan hutang dan bukti pengeluaran kas/bank</p>

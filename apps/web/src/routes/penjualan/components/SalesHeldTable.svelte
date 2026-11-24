@@ -29,9 +29,9 @@
       </div>
       <div>
         <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-          <span>Antrean Kasir Diparkir (Pending / Hold)</span>
+          <span>Antrean Kasir Diparkir</span>
           <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200/60">
-            {sales.filteredHeldList.length} Antrean
+            {sales.filteredHeldList.length} Draft
           </span>
         </h3>
         <p class="text-[11px] text-slate-500 font-medium">Antrean yang dipending kasir untuk melayani antrean lain terlebih dahulu</p>

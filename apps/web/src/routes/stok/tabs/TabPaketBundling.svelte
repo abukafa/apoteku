@@ -139,7 +139,7 @@
 <div class="space-y-4">
   <DataTable
     title="Paket & Bundling Produk"
-    subtitle="Stok paket dihitung dari stok obat dan terpotong FEFO saat penjualan."
+    subtitle="Stok paket dihitung dari stok obat yang tersedia."
     totalCount={filteredBundles.length}
     bind:searchValue={bundleSearchQuery}
     searchPlaceholder="Cari nama paket, SKU, barcode, atau obat komponen..."

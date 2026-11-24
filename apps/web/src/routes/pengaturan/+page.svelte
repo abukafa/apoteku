@@ -1519,7 +1519,7 @@
     >
       <div class="flex items-center gap-2">
         <User class="w-4 h-4 text-brand-blue-600 shrink-0" />
-        <span>Profil & Keamanan Akun</span>
+        <span>Akun</span>
       </div>
       {#if activeTab === "profil"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -1534,7 +1534,7 @@
       >
         <div class="flex items-center gap-2">
           <Store class="w-4 h-4 shrink-0" />
-          <span>Profil Apotek & Cabang</span>
+          <span>Profil</span>
         </div>
         {#if activeTab === "cabang"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -1550,7 +1550,7 @@
       >
         <div class="flex items-center gap-2">
           <Users class="w-4 h-4 shrink-0" />
-          <span>Staf & Hak Akses Pengguna</span>
+          <span>Pengguna</span>
         </div>
         {#if activeTab === "pengguna"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -1566,7 +1566,7 @@
       >
         <div class="flex items-center gap-2">
           <Printer class="w-4 h-4 shrink-0" />
-          <span>Printer Thermal & Laci Kasir</span>
+          <span>Printer</span>
         </div>
         {#if activeTab === "printer"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -1582,7 +1582,7 @@
       >
         <div class="flex items-center gap-2">
           <Truck class="w-4 h-4 text-orange-600 shrink-0" />
-          <span>Layanan Jasa & Kurir</span>
+          <span>Jasa & Kurir</span>
         </div>
         {#if activeTab === "layanan_kurir"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -1598,7 +1598,7 @@
       >
         <div class="flex items-center gap-2">
           <HardDrive class="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Storage Offline & Sync</span>
+          <span>Storage</span>
         </div>
         {#if activeTab === "diagnostik"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -1750,7 +1750,7 @@
                 </div>
                 <div>
                   <div class="text-xs font-bold text-slate-800">Ubah Password Akun</div>
-                  <div class="text-[10px] text-slate-500">Biarkan kosong jika tidak ingin mengubah password akun Anda</div>
+                  <div class="text-[10px] text-slate-500">Biarkan kosong jika tidak ingin mengubah</div>
                 </div>
               </div>
 
@@ -3198,7 +3198,7 @@
         <div class="flex items-center justify-between pb-2 border-b border-slate-200">
           <div class="flex items-center gap-2">
             <Printer class="w-4 h-4 text-emerald-600" />
-            <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Preview Struk Kasir ({printerPaperWidth})</h4>
+            <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Preview ({printerPaperWidth})</h4>
           </div>
           <div class="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-slate-200 text-[10px] font-bold">
             <button
@@ -3495,7 +3495,7 @@
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-6">
       <div class="border-b border-slate-100 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 class="text-sm font-bold text-slate-800">Status Penyimpanan Offline (IndexedDB / Dexie)</h3>
+          <h3 class="text-sm font-bold text-slate-800">Status Penyimpanan Offline</h3>
           <p class="text-xs text-slate-500 mt-0.5">Database lokal di browser untuk menjamin kasir tetap dapat bertransaksi saat internet terputus</p>
         </div>
         <button
@@ -3541,20 +3541,20 @@
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <div class="p-2.5 rounded-lg border border-slate-200 bg-white flex justify-between items-center">
             <span class="text-slate-600 font-medium">products</span>
-            <span class="font-mono font-bold text-slate-800">{offlineDiagnostics.productCount} record</span>
+            <span class="font-mono font-bold text-slate-800">{offlineDiagnostics.productCount} <span class="hidden md:inline">record</span></span>
           </div>
           <div class="p-2.5 rounded-lg border border-slate-200 bg-white flex justify-between items-center">
             <span class="text-slate-600 font-medium">batchStocks</span>
-            <span class="font-mono font-bold text-slate-800">{offlineDiagnostics.batchCount} batch</span>
+            <span class="font-mono font-bold text-slate-800">{offlineDiagnostics.batchCount} <span class="hidden md:inline">batch</span></span>
           </div>
           <div class="p-2.5 rounded-lg border border-slate-200 bg-white flex justify-between items-center">
             <span class="text-slate-600 font-medium">branchStocks</span>
-            <span class="font-mono font-bold text-slate-800">{offlineDiagnostics.branchStockCount} item</span>
+            <span class="font-mono font-bold text-slate-800">{offlineDiagnostics.branchStockCount} <span class="hidden md:inline">item</span></span>
           </div>
           <div class="p-2.5 rounded-lg border border-slate-200 bg-white flex justify-between items-center">
             <span class="text-slate-600 font-medium">pendingSales</span>
             <span class="font-mono font-bold {offlineDiagnostics.pendingSaleCount > 0 ? 'text-amber-600' : 'text-emerald-600'}">
-              {offlineDiagnostics.pendingSaleCount} antrean
+              {offlineDiagnostics.pendingSaleCount} <span class="hidden md:inline">antrean</span>
             </span>
           </div>
         </div>

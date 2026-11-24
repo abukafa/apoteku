@@ -31,12 +31,12 @@
       </div>
       <div>
         <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-          <span>Rekonsiliasi Kasir & Setoran Laci</span>
+          <span>Kasir & Setoran Laci</span>
           <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200/60">
             {finance.sortedShiftRecords.length} Shift
           </span>
         </h3>
-        <p class="text-[11px] text-slate-500 font-medium">Pencatatan modal kasir, penerimaan penjualan, dan selisih fisik tutup shift</p>
+        <p class="text-[11px] text-slate-500 font-medium">Modal kasir, penjualan, dan selisih</p>
       </div>
     </div>
   {/snippet}

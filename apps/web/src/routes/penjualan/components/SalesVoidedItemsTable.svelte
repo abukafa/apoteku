@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ShieldAlert, RotateCcw, Ban, Store, User, Eye } from "lucide-svelte";
+  import { ShieldAlert, Store, User, Eye } from "lucide-svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import { formatRupiah } from "@apoteku/core";
   import type { SalesState } from "../salesController.svelte";
@@ -23,41 +23,18 @@
   emptyIcon={ShieldAlert}
 >
   {#snippet titleContent()}
-    <div class="flex items-center justify-between w-full flex-wrap gap-2">
-      <div class="flex items-center gap-2.5">
-        <div class="w-9 h-9 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center font-bold">
-          <ShieldAlert class="w-5 h-5" />
-        </div>
-        <div>
-          <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <span>Log Item Nol di Kasir</span>
-            <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200/60">
-              {sales.filteredVoidedItems.length} Baris Dinolkan
-            </span>
-          </h3>
-          <p class="text-[11px] text-slate-500 font-medium">Item batal dibeli namun tersimpan di riwayat audit internal</p>
-        </div>
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center font-bold">
+        <ShieldAlert class="w-5 h-5" />
       </div>
-
-      <div class="flex items-center gap-2">
-        <button
-          type="button"
-          onclick={() => sales.cleanLocalSyncCache()}
-          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 text-xs font-semibold shadow-xs cursor-pointer transition-colors"
-          title="Bersihkan antrean offline yang sudah tersinkron ke server"
-        >
-          <RotateCcw class="w-3.5 h-3.5" />
-          <span>Bersihkan Cache Sinkron</span>
-        </button>
-        <button
-          type="button"
-          onclick={() => sales.resetLocalDummySales()}
-          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50/60 hover:bg-rose-100/60 text-rose-700 text-xs font-semibold shadow-xs cursor-pointer transition-colors"
-          title="Hapus seluruh antrean data lokal / transaksi uji coba dari browser"
-        >
-          <Ban class="w-3.5 h-3.5" />
-          <span>Hapus Data Uji Lokal</span>
-        </button>
+      <div>
+        <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
+          <span>Log Item Nol di Kasir</span>
+          <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200/60">
+            {sales.filteredVoidedItems.length} Baris Dinolkan
+          </span>
+        </h3>
+        <p class="text-[11px] text-slate-500 font-medium">Item batal dibeli namun tersimpan di riwayat</p>
       </div>
     </div>
   {/snippet}

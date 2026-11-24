@@ -369,7 +369,7 @@
     >
       <div class="flex items-center gap-2">
         <Layers class="w-4 h-4" />
-        <span>Katalog & Master Obat</span>
+        <span>Katalog</span>
         <span class="px-2 py-0.5 rounded-full text-[10px] {activeTab === 'katalog' ? 'bg-brand-blue-50 text-brand-blue-700' : 'bg-slate-100 text-slate-500'}">
           {products.length}
         </span>
@@ -400,7 +400,7 @@
     >
       <div class="flex items-center gap-2">
         <Package class="w-4 h-4 text-purple-600" />
-        <span>Bundling Produk</span>
+        <span>Bundling</span>
         <span class="px-2 py-0.5 rounded-full text-[10px] {activeTab === 'paket' ? 'bg-purple-100 text-purple-800' : 'bg-slate-100 text-slate-500'}">
           {bundles.length}
         </span>
@@ -417,7 +417,7 @@
     >
       <div class="flex items-center gap-2">
         <AlertTriangle class="w-4 h-4 text-amber-500" />
-        <span>Peringatan ED & Defekta</span>
+        <span>ED & Defekta</span>
         <span class="px-2 py-0.5 rounded-full text-[10px] bg-red-100 text-brand-red-700 font-bold">
           {lowStockProducts.length + expiringBatches.length}
         </span>
@@ -435,7 +435,7 @@
       >
         <div class="flex items-center gap-2">
           <ClipboardCheck class="w-4 h-4 text-emerald-600" />
-          <span>Opname & Rekonsiliasi</span>
+          <span>Opname</span>
           {#if pendingOpnameDocs.length > 0}
             <span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-500 text-white font-black animate-pulse">
               {pendingOpnameDocs.length} Pending

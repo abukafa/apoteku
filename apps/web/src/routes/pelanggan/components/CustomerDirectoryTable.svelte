@@ -29,10 +29,10 @@
         <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
           <span>Daftar Pelanggan & Pasien</span>
           <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-[#1d63d8] border border-blue-200/60">
-            {ctrl.filteredCustomers.length} Pelanggan
+            {ctrl.filteredCustomers.length}
           </span>
         </h3>
-        <p class="text-[11px] text-slate-500 font-medium">Database pelanggan umum, resep, grosir, dan loyalitas member</p>
+        <p class="text-[11px] text-slate-500 font-medium">Database pelanggan, resep, grosir, dan member</p>
       </div>
     </div>
   {/snippet}

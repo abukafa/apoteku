@@ -33,7 +33,7 @@
             {ctrl.filteredSuppliers.length} Vendor
           </span>
         </h3>
-        <p class="text-[11px] text-slate-500 font-medium">Database rekanan PBF, kontak logistik, dan jenis kerjasama vendor</p>
+        <p class="text-[11px] text-slate-500 font-medium">Database PBF, logistik, dan kerjasama vendor</p>
       </div>
     </div>
   {/snippet}

@@ -33,9 +33,9 @@
     <div class="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-100">
       <CheckCircle2 class="w-8 h-8" />
     </div>
-    <h3 class="text-sm font-bold text-slate-900">Semua Hasil SO Kilat Telah Direkonsiliasi</h3>
+    <h3 class="text-sm font-bold text-slate-900">Semua Hasil SO Telah Direkonsiliasi</h3>
     <p class="text-xs text-slate-500 max-w-md mx-auto">
-      Tidak ada antrean lembar kerja SO Kilat yang menunggu persetujuan. Petugas lapangan dapat memindai rak obat menggunakan scanner HP.
+      Tidak ada antrean lembar kerja SO yang menunggu persetujuan. Petugas lapangan dapat memindai rak obat menggunakan scanner HP.
     </p>
     <button
       type="button"
@@ -50,7 +50,7 @@
   <div class="space-y-4">
     {#each pendingOpnameDocs as doc}
       <div class="bg-white rounded-2xl border border-amber-200/80 shadow-xs overflow-hidden">
-        <!-- Header Dokumen Sesi SO Kilat -->
+        <!-- Header Dokumen Sesi SO -->
         <div class="bg-amber-50/70 border-b border-amber-100 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div class="space-y-1">
             <div class="flex items-center gap-2">

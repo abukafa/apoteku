@@ -223,7 +223,7 @@ export class NetworkState {
           const dosage = it.dosageRules || it.dosage || null;
           const isItemVoided = Boolean(it.isVoided || Number(it.quantity || 0) <= 0);
           const origQty = it.originalQty && Number(it.originalQty) > 0 ? Number(it.originalQty) : (it.quantity > 0 ? it.quantity : 1);
-          const vReason = it.voidReason || (isItemVoided ? "Ditolkan di keranjang kasir" : null);
+          const vReason = it.voidReason || (isItemVoided ? "Dinolkan di keranjang kasir" : null);
 
           // 1. KASUS KHUSUS: Baris obat dinolkan / di-void di keranjang kasir (Log Audit Fraud Prevention)
           if (isItemVoided) {

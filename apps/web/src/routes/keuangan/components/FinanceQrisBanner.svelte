@@ -17,7 +17,7 @@
       {formatRupiah(finance.qrisBalance)}
     </div>
     <div class="text-xs text-blue-100/80">
-      Rekening Tujuan: <strong>{tenantStore.primaryBankAccount.bank} {tenantStore.primaryBankAccount.accountNumber}</strong> ({tenantStore.primaryBankAccount.accountHolder}) &bull; Auto-sweep setiap 23:00 WIB
+      Rekening Tujuan: <span class="block md:inline"><strong>{tenantStore.primaryBankAccount.bank} {tenantStore.primaryBankAccount.accountNumber}</strong> ({tenantStore.primaryBankAccount.accountHolder})</span>
     </div>
   </div>
 

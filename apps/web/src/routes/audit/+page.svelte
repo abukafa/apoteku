@@ -322,7 +322,7 @@
                   price,
                   lostSubtotal: origQty * price,
                   voidType: "NOLKAN_ITEM",
-                  voidReason: it.voidReason || "Ditolkan di keranjang kasir"
+                  voidReason: it.voidReason || "Dinolkan di keranjang kasir"
                 });
               }
             }
@@ -359,7 +359,7 @@
                   price,
                   lostSubtotal: origQty * price,
                   voidType: "NOLKAN_ITEM",
-                  voidReason: it.voidReason || "Ditolkan di keranjang kasir"
+                  voidReason: it.voidReason || "Dinolkan di keranjang kasir"
                 });
               }
             }

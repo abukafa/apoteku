@@ -63,13 +63,13 @@
         </div>
         <div>
           <div class="flex items-center gap-2 flex-wrap">
-            <h3 class="text-sm font-bold text-slate-800">Tunggakan Input Faktur Pembelian (Stok Minus)</h3>
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 uppercase tracking-wide">
+            <h3 class="text-sm font-bold text-slate-800">Tunggakan (Stok Minus)</h3>
+            <span class="hidden md:inline px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 uppercase tracking-wide">
               Audit Gudang
             </span>
           </div>
           <p class="text-xs text-slate-500 mt-0.5">
-            Daftar produk yang telah dijual oleh kasir saat fisik barang sudah tiba di apotek namun faktur distributor PBF belum sempat diinput.
+            Daftar produk yang telah dijual oleh kasir saat stok sistem kurang.
           </p>
         </div>
       </div>
@@ -82,7 +82,7 @@
           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50 cursor-pointer"
         >
           <RefreshCw class="w-3.5 h-3.5 {isLoading ? 'animate-spin' : ''}" />
-          <span>Segarkan Data</span>
+          <span>Refresh</span>
         </button>
 
         <a
@@ -90,7 +90,7 @@
           class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
         >
           <FileText class="w-3.5 h-3.5" />
-          <span>Input Faktur Masuk (PBF)</span>
+          <span>Input Faktur</span>
         </a>
       </div>
     </div>

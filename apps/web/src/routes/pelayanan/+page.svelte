@@ -1288,7 +1288,7 @@
       onclick={() => (activeTab = "resep")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'resep' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Daftar Resep Masuk ({branchFilteredPrescriptions.length})</span>
+      <span>Resep Masuk ({branchFilteredPrescriptions.length})</span>
       {#if activeTab === "resep"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1299,7 +1299,7 @@
       onclick={() => (activeTab = "etiket")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'etiket' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Generator Etiket Obat</span>
+      <span>Generator Etiket</span>
       {#if activeTab === "etiket"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1310,7 +1310,7 @@
       onclick={() => (activeTab = "konseling")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'konseling' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Dokumentasi PIO & Konseling ({filteredCounselings.length})</span>
+      <span>PIO & Konseling ({filteredCounselings.length})</span>
       {#if activeTab === "konseling"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1342,10 +1342,10 @@
             <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
               <span>Antrian Resep Dokter & Racikan</span>
               <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200/60">
-                {sortedPrescriptions.length} Resep
+                {sortedPrescriptions.length}
               </span>
             </h3>
-            <p class="text-[11px] text-slate-500 font-medium">Verifikasi legalitas skrining resep dokter, perhitungan tuslah/embalase, dan penyiapan obat</p>
+            <p class="text-[11px] text-slate-500 font-medium">Skrining resep dokter, tuslah/embalase</p>
           </div>
         </div>
       {/snippet}
@@ -1683,7 +1683,7 @@
             <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
               <span>Log Pelayanan Informasi Obat (PIO)</span>
               <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-[#1d63d8] border border-blue-200/60">
-                {sortedCounselings.length} Catatan PIO
+                {sortedCounselings.length}
               </span>
             </h3>
             <p class="text-[11px] text-slate-500 font-medium">Dokumentasi konseling apoteker kepada pasien, riwayat alergi, dan catatan cara pakai</p>

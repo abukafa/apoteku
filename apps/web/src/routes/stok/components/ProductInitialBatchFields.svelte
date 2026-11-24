@@ -27,7 +27,7 @@
   />
 </div>
 <div>
-  <label for="prod-initial-expiry" class="font-bold text-slate-700 block mb-1">Tanggal Kadaluarsa (ED)</label>
+  <label for="prod-initial-expiry" class="font-bold text-slate-700 block mb-1">Tanggal Kadaluarsa</label>
   <input
     id="prod-initial-expiry"
     type="date"

@@ -66,7 +66,7 @@
     >
       <div class="flex items-center gap-2">
         <FileText class="w-4 h-4" />
-        <span>Faktur Pembelian Reguler</span>
+        <span>Pembelian</span>
         <span class="px-2 py-0.5 rounded-full text-[10px] {ctrl.activeTab === 'faktur' ? 'bg-brand-blue-50 text-brand-blue-700' : 'bg-slate-100 text-slate-600'}">
           {ctrl.branchInvoices.length}
         </span>
@@ -83,7 +83,7 @@
     >
       <div class="flex items-center gap-2">
         <Printer class="w-4 h-4" />
-        <span>Surat Pesanan (SP) Resmi</span>
+        <span>Surat Pesanan (SP)</span>
         <span class="px-2 py-0.5 rounded-full text-[10px] {ctrl.activeTab === 'sp' ? 'bg-brand-blue-50 text-brand-blue-700' : 'bg-slate-100 text-slate-600'}">
           {ctrl.branchPurchaseOrders.length}
         </span>
@@ -100,7 +100,7 @@
     >
       <div class="flex items-center gap-2">
         <Truck class="w-4 h-4" />
-        <span>Titipan Konsinyasi PBF</span>
+        <span>Konsinyasi</span>
         <span class="px-2 py-0.5 rounded-full text-[10px] {ctrl.activeTab === 'konsinyasi' ? 'bg-brand-blue-50 text-brand-blue-700' : 'bg-slate-100 text-slate-600'}">
           {ctrl.branchConsignments.length}
         </span>

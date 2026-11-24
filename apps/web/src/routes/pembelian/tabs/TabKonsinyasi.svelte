@@ -185,18 +185,18 @@
       onclick={() => (ksnSubView = "titipan")}
       class="px-3 py-1.5 rounded-lg transition-all {ksnSubView === 'titipan' ? 'bg-white text-brand-blue-700 shadow-2xs' : 'text-slate-500 hover:text-slate-700'}"
     >
-      Daftar Titipan Barang ({filteredConsignments.length})
+      Titipan ({filteredConsignments.length})
     </button>
     <button
       type="button"
       onclick={() => (ksnSubView = "riwayat")}
       class="px-3 py-1.5 rounded-lg transition-all {ksnSubView === 'riwayat' ? 'bg-white text-brand-blue-700 shadow-2xs' : 'text-slate-500 hover:text-slate-700'}"
     >
-      Riwayat Setoran & Retur ({filteredSettlements.length})
+      Setoran ({filteredSettlements.length})
     </button>
   </div>
   <div class="text-[11px] text-slate-500 font-medium">
-    Penjualan POS pada batch konsinyasi (<span class="font-mono font-bold text-purple-700">KSN-*</span>) otomatis terhitung riil untuk setor bagi hasil.
+    Penjualan POS pada batch konsinyasi (<span class="font-mono font-bold text-purple-700">KSN-*</span>)
   </div>
 </div>
 
@@ -223,10 +223,10 @@
           <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <span>Manajemen Konsinyasi (Titipan)</span>
             <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200/60">
-              {sortedConsignments.length} Batch Titipan
+              {sortedConsignments.length}
             </span>
           </h3>
-          <p class="text-[11px] text-slate-500 font-medium">Pencatatan barang titipan vendor, kalkulasi penjualan POS, dan sisa stok fisik</p>
+          <p class="text-[11px] text-slate-500 font-medium">Kalkulasi penjualan POS, dan sisa stok fisik</p>
         </div>
       </div>
     {/snippet}
@@ -378,12 +378,12 @@
         </div>
         <div>
           <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <span>Riwayat Setoran Bagi Hasil & Retur Konsinyasi</span>
+            <span>Setoran Bagi Hasil & Retur</span>
             <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-              {sortedSettlements.length} Bukti Setoran
+              {sortedSettlements.length}
             </span>
           </h3>
-          <p class="text-[11px] text-slate-500 font-medium">Bukti kas keluar pembayaran bagi hasil titipan dan pengembalian barang sisa</p>
+          <p class="text-[11px] text-slate-500 font-medium">Bagi hasil titipan dan pengembalian barang sisa</p>
         </div>
       </div>
     {/snippet}

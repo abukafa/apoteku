@@ -432,33 +432,6 @@ export class SalesState {
     }
   }
 
-  async cleanLocalSyncCache() {
-    if (typeof window !== "undefined") {
-      try {
-        const { localDb } = await import("@apoteku/db/client-indexeddb");
-        const count = await localDb.pendingSales.where("synced").equals(1).delete();
-        await this.loadLocalPendingSales();
-        alertStore.toast(`Berhasil membersihkan ${count} riwayat transaksi lokal yang sudah tersinkron.`, "success", "Cache Dibersihkan");
-      } catch (e: any) {
-        alertStore.toast("Gagal membersihkan cache: " + e.message, "danger", "Error");
-      }
-    }
-  }
-
-  async resetLocalDummySales() {
-    if (typeof window !== "undefined") {
-      if (!confirm("Hapus semua data antrean transaksi lokal/dummy di browser ini?")) return;
-      try {
-        const { localDb } = await import("@apoteku/db/client-indexeddb");
-        await localDb.pendingSales.clear();
-        this.localPendingSalesList = [];
-        alertStore.toast("Semua antrean transaksi lokal/dummy berhasil direset.", "success", "Reset Selesai");
-      } catch (e: any) {
-        alertStore.toast("Gagal mereset data lokal: " + e.message, "danger", "Error");
-      }
-    }
-  }
-
   destroy() {
     this.cleanupPrintListener?.();
   }

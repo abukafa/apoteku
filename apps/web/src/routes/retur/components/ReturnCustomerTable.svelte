@@ -35,7 +35,7 @@
             {ctrl.sortedCustomerReturns.length} Retur
           </span>
         </h3>
-        <p class="text-[11px] text-slate-500 font-medium">Pengembalian obat dari pasien/pelanggan, refund tunai, dan disposisi fisik stok</p>
+        <p class="text-[11px] text-slate-500 font-medium">Pengembalian, refund tunai, dan disposisi stok</p>
       </div>
     </div>
   {/snippet}

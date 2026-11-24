@@ -30,7 +30,7 @@
   >
     <div class="flex items-center gap-2">
       <DollarSign class="w-4 h-4" />
-      <span>Buku Hutang PBF</span>
+      <span>Hutang Dagang</span>
       <span class="px-2 py-0.5 rounded-full text-[10px] {ctrl.activeTab === 'hutang' ? 'bg-brand-blue-50 text-brand-blue-700' : 'bg-slate-100 text-slate-600'}">
         {ctrl.pbfDebts.length}
       </span>
@@ -47,7 +47,7 @@
   >
     <div class="flex items-center gap-2">
       <Clock class="w-4 h-4" />
-      <span>Riwayat Pembayaran PBF</span>
+      <span>Pembayaran</span>
       <span class="px-2 py-0.5 rounded-full text-[10px] {ctrl.activeTab === 'riwayat' ? 'bg-brand-blue-50 text-brand-blue-700' : 'bg-slate-100 text-slate-600'}">
         {ctrl.debtPayments.length}
       </span>

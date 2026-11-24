@@ -49,10 +49,10 @@
     <div>
       <div class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
         <Layers class="w-4 h-4 text-brand-blue" />
-        <span>Multi-Satuan, Harga Beli (HNA) & Harga Jual Bertingkat</span>
+        <span>Multi-Satuan, Harga Beli & Jual</span>
       </div>
       <p class="text-[11px] text-slate-500 mt-0.5">
-        <strong>margin keuntungan</strong> terhadap HNA Beli (interaktif & sinkron otomatis). Centang <strong>Jual POS</strong> untuk kasir dan <strong>Beli SP</strong> untuk pemesanan PBF.
+        <strong>margin keuntungan</strong> terhadap HNA Beli (interaktif & sinkron otomatis). <span class="hidden md:inline">Centang <strong>Jual POS</strong> untuk kasir dan <strong>Beli SP</strong> untuk pemesanan PBF.</span>
       </p>
     </div>
     <button

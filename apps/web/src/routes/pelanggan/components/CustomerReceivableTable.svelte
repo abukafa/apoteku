@@ -31,7 +31,7 @@
         <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
           <span>Buku Piutang & Bon Pelanggan</span>
           <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200/60">
-            {ctrl.filteredDebtCustomers.length} Faktur Tertunda
+            {ctrl.filteredDebtCustomers.length}
           </span>
         </h3>
         <p class="text-[11px] text-slate-500 font-medium">Daftar faktur belum lunas dengan status jatuh tempo dan pelunasan kasir</p>

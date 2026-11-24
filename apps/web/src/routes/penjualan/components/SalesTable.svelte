@@ -26,7 +26,7 @@
 
 <DataTable
   title={sales.activeTab === "VOID" ? "Daftar Transaksi Dibatalkan (VOID)" : "Buku Catatan Penjualan"}
-  subtitle={sales.activeTab === "VOID" ? "Monitoring nota penjualan kasir yang dibatalkan oleh otorisator / admin" : "Monitoring transaksi kasir POS, resep klinik, dan delivery"}
+  subtitle={sales.activeTab === "VOID" ? "Monitoring nota penjualan kasir yang dibatalkan oleh otorisator / admin" : "Monitoring transaksi kasir, resep, dan delivery"}
   searchPlaceholder={sales.activeTab === "VOID" ? "Cari nomor nota void, alasan pembatalan, kasir, atau pelanggan..." : "Cari nomor faktur nota, nama pelanggan/pasien, atau nama kasir..."}
   bind:searchValue={sales.searchQuery}
   totalCount={sales.filteredSales.length}
@@ -47,12 +47,12 @@
         </div>
         <div>
           <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <span>Daftar Transaksi Dibatalkan (VOID)</span>
+            <span>Daftar Transaksi Dibatalkan</span>
             <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-red-50 text-red-700 border border-red-200/60">
-              {sales.filteredSales.length} Nota Void
+              {sales.filteredSales.length} Void
             </span>
           </h3>
-          <p class="text-[11px] text-slate-500 font-medium">Monitoring nota yang dibatalkan kasir dan stok yang dikembalikan ke rak</p>
+          <p class="text-[11px] text-slate-500 font-medium">Nota yang dibatalkan dan stok yang dikembalikan</p>
         </div>
       {:else}
         <div class="w-9 h-9 rounded-xl bg-blue-50 text-[#1d63d8] flex items-center justify-center font-bold">
@@ -65,7 +65,7 @@
               {sales.filteredSales.length} Transaksi
             </span>
           </h3>
-          <p class="text-[11px] text-slate-500 font-medium">Monitoring transaksi kasir POS, resep klinik, dan delivery</p>
+          <p class="text-[11px] text-slate-500 font-medium">Monitoring transaksi kasir, resep, dan delivery</p>
         </div>
       {/if}
     </div>
@@ -81,7 +81,7 @@
           size="sm"
           align="right"
           options={[
-            { value: "ALL", label: "Semua Jenis Transaksi" },
+            { value: "ALL", label: "Semua Transaksi" },
             { value: "UMUM", label: "Umum / OTC Bebas" },
             { value: "RESEP", label: "Resep Dokter & Racikan" },
             { value: "GROSIR", label: "Grosir & Bidan" },

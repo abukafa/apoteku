@@ -13,7 +13,7 @@
   >
     <div class="flex items-center gap-2">
       <ShoppingCart class="w-4 h-4" />
-      <span>Retur Penjualan (Dari Pelanggan)</span>
+      <span>Penjualan (Pelanggan)</span>
       <span
         class="px-2 py-0.5 rounded-full text-[10px] {ctrl.activeTab === 'penjualan'
           ? 'bg-brand-blue-50 text-brand-blue-700'
@@ -34,7 +34,7 @@
   >
     <div class="flex items-center gap-2">
       <ShoppingBag class="w-4 h-4" />
-      <span>Retur Pembelian (Ke Distributor PBF)</span>
+      <span>Pembelian (PBF)</span>
       <span
         class="px-2 py-0.5 rounded-full text-[10px] {ctrl.activeTab === 'pembelian'
           ? 'bg-brand-blue-50 text-brand-blue-700'

@@ -25,7 +25,7 @@
             title="Status Shift Kasir Aktif"
           >
             <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>Shift #{ctrl.activeShift.shiftNumber} Buka</span>
+            <span>Shift #{ctrl.activeShift.shiftNumber}</span>
           </div>
         {:else if ctrl.selectedBranchId !== "ALL"}
           <div
@@ -33,7 +33,7 @@
             title="Kasir belum membuka shift"
           >
             <Clock class="w-3.5 h-3.5 text-amber-600" />
-            <span>Shift Kasir Tutup</span>
+            <span>Kasir Tutup</span>
           </div>
         {/if}
 

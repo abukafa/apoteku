@@ -30,12 +30,12 @@
       </div>
       <div>
         <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-          <span>Daftar Retur Pembelian ke Distributor PBF</span>
+          <span>Daftar Retur Pembelian ke PBF</span>
           <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200/60">
             {ctrl.sortedSupplierReturns.length} Retur
           </span>
         </h3>
-        <p class="text-[11px] text-slate-500 font-medium">Pengembalian obat rusak atau near-ED ke PBF dan penerbitan nota kredit (CN)</p>
+        <p class="text-[11px] text-slate-500 font-medium">Pengembalian obat rusak atau near-ED</p>
       </div>
     </div>
   {/snippet}

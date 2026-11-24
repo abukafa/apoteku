@@ -164,7 +164,7 @@
                 <input
                   type="date"
                   bind:value={item.expiredDate}
-                  title="Tanggal Kadaluarsa (ED)"
+                  title="Tanggal Kadaluarsa"
                   class="w-full bg-slate-50 hover:bg-white focus:bg-white border border-slate-200 focus:border-brand-blue-500 rounded-lg px-2 py-1 font-mono text-xs transition-colors disabled:opacity-40 disabled:bg-slate-100"
                 />
               </div>

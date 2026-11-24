@@ -14,7 +14,7 @@
   >
     <div class="flex items-center gap-2">
       <ShoppingCart class="w-4 h-4" />
-      <span>Buku Catatan Penjualan</span>
+      <span>Penjualan</span>
       <span class="px-2 py-0.5 rounded-full text-[10px] {sales.activeTab === 'SEMUA' ? 'bg-brand-blue-50 text-brand-blue-700 font-bold' : 'bg-slate-100 text-slate-500'}">
         {sales.activeSalesCount}
       </span>
@@ -52,7 +52,7 @@
   >
     <div class="flex items-center gap-2">
       <PauseCircle class="w-4 h-4 text-amber-600" />
-      <span>Antrean Pending (Hold)</span>
+      <span>Antrean (Draft)</span>
       <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {sales.activeTab === 'HOLD' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-slate-100 text-slate-500'}">
         {sales.unifiedHeldList.length}
       </span>
@@ -70,7 +70,7 @@
   >
     <div class="flex items-center gap-2">
       <ShieldAlert class="w-4 h-4 text-purple-600" />
-      <span>Audit Item Nol</span>
+      <span>Item NOL</span>
       <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {sales.activeTab === 'VOID_ITEMS' ? 'bg-purple-50 text-purple-700 border border-purple-200' : 'bg-slate-100 text-slate-500'}">
         {sales.allVoidedItems.length}
       </span>

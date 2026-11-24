@@ -10,7 +10,7 @@
     onclick={() => (ctrl.activeTab = "semua")}
     class="pb-3 px-3 transition-colors relative {ctrl.activeTab === 'semua' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
   >
-    <span>Direktori Pelanggan ({ctrl.customers.length})</span>
+    <span>Pelanggan ({ctrl.customers.length})</span>
     {#if ctrl.activeTab === "semua"}
       <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
     {/if}
@@ -21,7 +21,7 @@
     onclick={() => (ctrl.activeTab = "piutang")}
     class="pb-3 px-3 transition-colors relative {ctrl.activeTab === 'piutang' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
   >
-    <span>Buku Piutang & Bon ({ctrl.debtCustomers.length})</span>
+    <span>Piutang & Bon ({ctrl.debtCustomers.length})</span>
     {#if ctrl.activeTab === "piutang"}
       <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
     {/if}

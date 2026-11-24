@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
+  import { goto } from "$app/navigation";
   import {
     ArrowLeft,
     Search,
@@ -293,6 +294,16 @@
   onDestroy(() => {
     stopCamera();
   });
+
+  function handleBack() {
+    if (typeof window !== "undefined") {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        goto("/stok");
+      }
+    }
+  }
 </script>
 
 <svelte:head>
@@ -304,9 +315,13 @@
   <header class="bg-slate-800/90 backdrop-blur-md border-b border-slate-700/80 px-4 py-3 sticky top-0 z-40 flex items-center justify-between">
     <div class="flex items-center gap-3">
       <a
-        href="/stok"
-        class="w-8 h-8 rounded-full bg-slate-700 hover:bg-slate-600 flex items-center justify-center text-slate-300 hover:text-white transition-colors"
-        title="Kembali ke Modul Stok"
+        href="/"
+        onclick={(e) => {
+          e.preventDefault();
+          handleBack();
+        }}
+        class="w-8 h-8 rounded-full bg-slate-700 hover:bg-slate-600 flex items-center justify-center text-slate-300 hover:text-white transition-colors cursor-pointer"
+        title="Kembali ke halaman sebelumnya"
       >
         <ArrowLeft class="w-4 h-4" />
       </a>
@@ -330,7 +345,7 @@
   </header>
 
   <!-- BODY CONTENT -->
-  <main class="flex-1 p-4 space-y-4 pb-28 overflow-y-auto">
+  <main class="flex-1 p-4 space-y-4 pb-28 overflow-y-auto no-scrollbar">
     <!-- SEARCH & CAMERA TRIGGER STRIP -->
     <div class="bg-slate-800 border border-slate-700/80 rounded-2xl p-3 shadow-lg space-y-3">
       <form

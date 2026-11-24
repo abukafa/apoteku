@@ -222,7 +222,7 @@
         class="px-3.5 py-1.5 rounded-lg flex items-center gap-2 transition-all cursor-pointer {opnameSubTab === 'pending' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'}"
       >
         <Clock class="w-4 h-4 text-amber-500" />
-        <span>Menunggu Persetujuan (SO Kilat)</span>
+        <span>Stok Opname</span>
         {#if pendingOpnameDocs.length > 0}
           <span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-500 text-white font-black animate-pulse">
             {pendingOpnameDocs.length}
@@ -236,14 +236,14 @@
         class="px-3.5 py-1.5 rounded-lg flex items-center gap-2 transition-all cursor-pointer {opnameSubTab === 'committed' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'}"
       >
         <CheckCircle2 class="w-4 h-4 text-emerald-600" />
-        <span>Riwayat Penyesuaian (Tersinkron)</span>
+        <span>Penyesuaian</span>
         <span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-200 text-slate-700">
           {opnameHistory.length}
         </span>
       </button>
     </div>
 
-    <div class="flex items-center gap-2">
+    <div class="hidden md:flex items-center gap-2">
       <button
         type="button"
         onclick={onOpenQrModal}
@@ -319,7 +319,7 @@
     <!-- Opname Discrepancy Table -->
     <DataTable
       title="Hasil Stok Opname"
-      subtitle="Riwayat audit fisik stok, penyesuaian selisih batch, dan rekonsiliasi nilai inventaris"
+      subtitle="Riwayat audit fisik stok dan penyesuaian"
       searchPlaceholder="Cari nama obat, No. Dokumen RJK, atau nomor batch..."
       bind:searchValue={opnameSearchQuery}
       totalCount={sortedOpnameHistory.length}
@@ -342,7 +342,7 @@
                 {sortedOpnameHistory.length} Riwayat Opname
               </span>
             </h3>
-            <p class="text-[11px] text-slate-500 font-medium">Riwayat audit fisik stok, penyesuaian selisih batch, dan rekonsiliasi nilai inventaris</p>
+            <p class="text-[11px] text-slate-500 font-medium">Riwayat audit fisik stok dan penyesuaian</p>
           </div>
         </div>
       {/snippet}
@@ -354,11 +354,11 @@
           size="sm"
           align="right"
           options={[
-            { value: "DIFF_ONLY", label: "Hanya yang Selisih (Delta != 0)" },
+            { value: "DIFF_ONLY", label: "Hanya yang Selisih" },
             { value: "ALL", label: "Semua Hasil Opname" },
             { value: "LOSS", label: "Selisih Kurang / Hilang (-)" },
             { value: "GAIN", label: "Selisih Lebih (+)" },
-            { value: "MATCH", label: "Cocok / Sesuai (Delta = 0)" }
+            { value: "MATCH", label: "Cocok / Sesuai" }
           ]}
         />
       {/snippet}

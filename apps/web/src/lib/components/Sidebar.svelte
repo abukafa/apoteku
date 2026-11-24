@@ -83,11 +83,11 @@
       typeLabel: "OFFLINE-FIRST",
       items: [
         {
-          name: "Kasir POS (Kiosk)",
+          name: "Terminal Kasir",
           href: "/pos",
           permission: "pos:access",
           icon: Monitor,
-          badge: "Kiosk",
+          badge: "POS",
           badgeVariant: "kiosk"
         },
         {

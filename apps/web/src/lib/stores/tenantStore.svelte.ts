@@ -40,6 +40,8 @@ export interface TenantProfile {
   taxPercent: number;
   defaultTuslah: number;
   defaultEmbalase: number;
+  allowZeroStockNonSipnap: boolean;
+  allowZeroStockSipnap: boolean;
   isActive: boolean;
   createdAt?: string;
 }
@@ -80,6 +82,8 @@ const DEFAULT_TENANT_PROFILE: TenantProfile = {
   taxPercent: 11,
   defaultTuslah: 1000,
   defaultEmbalase: 500,
+  allowZeroStockNonSipnap: false,
+  allowZeroStockSipnap: false,
   isActive: true
 };
 
@@ -172,6 +176,8 @@ class TenantStore {
           taxPercent: Number(d.taxPercent ?? this.current.taxPercent),
           defaultTuslah: Number(d.defaultTuslah ?? this.current.defaultTuslah ?? 1000),
           defaultEmbalase: Number(d.defaultEmbalase ?? this.current.defaultEmbalase ?? 500),
+          allowZeroStockNonSipnap: Boolean(d.allowZeroStockNonSipnap ?? this.current.allowZeroStockNonSipnap ?? false),
+          allowZeroStockSipnap: Boolean(d.allowZeroStockSipnap ?? this.current.allowZeroStockSipnap ?? false),
           isActive: d.isActive !== false,
           createdAt: d.createdAt
         };

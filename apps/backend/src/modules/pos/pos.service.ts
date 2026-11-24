@@ -170,10 +170,15 @@ export class PosService {
           activeShift.length > 0
             ? {
                 id: activeShift[0].id,
+                branchId: activeShift[0].branchId,
+                userId: activeShift[0].userId,
                 shiftNumber: activeShift[0].shiftNumber,
+                shiftName: resolveShiftName(activeShift[0].shiftNumber, activeShift[0].notes),
                 startTime: activeShift[0].startTime.toISOString(),
                 initialCash: Number(activeShift[0].initialCash),
-                isOpen: activeShift[0].isOpen
+                startingCash: Number(activeShift[0].initialCash),
+                isOpen: activeShift[0].isOpen,
+                status: "OPEN" as const
               }
             : null;
 
@@ -488,7 +493,7 @@ export class PosService {
     let duplicateCount = 0;
     let failedCount = 0;
 
-    const isValidUuid = (str: string | null | undefined): boolean =>
+    const isValidUuid = (str: string | null | undefined): str is string =>
       Boolean(str && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str));
 
     // Validasi shift kasir aktif
@@ -672,20 +677,37 @@ export class PosService {
         const voidedAtVal = null;
         const voidedByVal = null;
 
+        const rawType = String(trx.customerType || "UMUM").toUpperCase();
+        const normalizedCustomerType =
+          rawType.includes("RESEP") || rawType.includes("PRESCRIPTION") ? "RESEP" :
+          rawType.includes("GROSIR") || rawType.includes("WHOLESALE") ? "GROSIR" :
+          rawType.includes("MEMBER") ? "MEMBER" :
+          rawType.includes("DELIVERY") || rawType.includes("ANTAR") ? "DELIVERY" :
+          "UMUM";
+
+        const rawPayment = String(trx.paymentMethod || "CASH").toUpperCase();
+        const normalizedPaymentMethod =
+          rawPayment === "DEBIT" || rawPayment === "EDC_DEBIT" ? "EDC_DEBIT" :
+          rawPayment === "CREDIT" || rawPayment === "EDC_CREDIT" ? "EDC_CREDIT" :
+          rawPayment === "QRIS" ? "QRIS" :
+          rawPayment === "TRANSFER" ? "TRANSFER" :
+          rawPayment === "TEMPO" ? "TEMPO" :
+          "CASH";
+
         try {
           if (existingTrx.length > 0) {
             // Update transaksi draft/parkir yang sudah ada sebelumnya
             await db
               .update(schema.salesTransactions)
               .set({
-                customerType: trx.customerType,
+                customerType: normalizedCustomerType,
                 customerId: validCustomerId,
                 patientName: trx.patientName,
                 doctorName: trx.doctorName,
                 deliveryAddress: trx.deliveryAddress || null,
                 deliveryPhone: trx.deliveryPhone || null,
                 notes: trx.notes || null,
-                paymentMethod: trx.paymentMethod,
+                paymentMethod: normalizedPaymentMethod,
                 subtotal: String(trx.subtotal),
                 discountPercent: String(trx.discountPercent),
                 discountAmount: String(trx.discountAmount),
@@ -721,14 +743,14 @@ export class PosService {
               cashierShiftId: validShiftId,
               invoiceNo: trx.invoiceNo,
               cashierUserId: validCashierUserId,
-              customerType: trx.customerType,
+              customerType: normalizedCustomerType,
               customerId: validCustomerId,
               patientName: trx.patientName,
               doctorName: trx.doctorName,
               deliveryAddress: trx.deliveryAddress || null,
               deliveryPhone: trx.deliveryPhone || null,
               notes: trx.notes || null,
-              paymentMethod: trx.paymentMethod,
+              paymentMethod: normalizedPaymentMethod,
               subtotal: String(trx.subtotal),
               discountPercent: String(trx.discountPercent),
               discountAmount: String(trx.discountAmount),
@@ -1047,20 +1069,53 @@ export class PosService {
                 }
               }
             } else if (itemLocationId) {
-              // Pemotongan jika tidak ada batchId spesifik (unbatched deduction)
-              await db
-                .update(schema.branchStocks)
-                .set({
-                  totalQtyBase: sql`${schema.branchStocks.totalQtyBase} - ${item.qtyBase}`,
-                  updatedAt: new Date()
-                })
+              // Pemotongan jika tidak ada batchId spesifik (unbatched deduction & tunggakan stok 0)
+              const [existingBranchStock] = await db
+                .select({ id: schema.branchStocks.id, totalQtyBase: schema.branchStocks.totalQtyBase })
+                .from(schema.branchStocks)
                 .where(
                   and(
                     eq(schema.branchStocks.branchId, payload.branchId),
                     eq(schema.branchStocks.productId, validProductId),
                     eq(schema.branchStocks.locationId, itemLocationId)
                   )
-                );
+                )
+                .limit(1);
+
+              const isZeroStockItem =
+                item.batchId === "PENDING-RECON" ||
+                !existingBranchStock ||
+                Number(existingBranchStock.totalQtyBase || 0) < Number(item.qtyBase || 0);
+
+              if (existingBranchStock) {
+                await db
+                  .update(schema.branchStocks)
+                  .set({
+                    totalQtyBase: sql`${schema.branchStocks.totalQtyBase} - ${item.qtyBase}`,
+                    unbatchedQtyBase: isZeroStockItem
+                      ? sql`${schema.branchStocks.unbatchedQtyBase} + ${item.qtyBase}`
+                      : schema.branchStocks.unbatchedQtyBase,
+                    updatedAt: new Date()
+                  })
+                  .where(eq(schema.branchStocks.id, existingBranchStock.id));
+              } else {
+                await db.insert(schema.branchStocks).values({
+                  tenantId,
+                  branchId: payload.branchId,
+                  locationId: itemLocationId,
+                  productId: validProductId,
+                  totalQtyBase: String(-Number(item.qtyBase || 0)),
+                  unbatchedQtyBase: String(Number(item.qtyBase || 0)),
+                  updatedAt: new Date()
+                });
+              }
+
+              const mutation = isZeroStockItem ? "DEFICIT_OVERSELL" : "POS_SALE";
+              const noteText = item.batchId === "PENDING-RECON"
+                ? `Tunggakan faktur: penjualan saat stok 0 nota ${trx.invoiceNo}`
+                : isZeroStockItem
+                ? `Defisit stok kasir: penjualan nota ${trx.invoiceNo} melebihi saldo`
+                : `Penjualan POS nota ${trx.invoiceNo} (unbatched)`;
 
               await db.insert(schema.stockLedger).values({
                 tenantId,
@@ -1068,13 +1123,24 @@ export class PosService {
                 locationId: itemLocationId,
                 productId: validProductId,
                 batchId: null,
-                mutationType: "POS_SALE",
+                mutationType: mutation,
                 quantityBase: String(-item.qtyBase),
                 costPerUnit: "0",
                 referenceId: trx.id,
-                notes: `Penjualan POS nota ${trx.invoiceNo} (unbatched)`,
+                notes: noteText,
                 createdBy: cashierAuditUserId
               });
+
+              if (isZeroStockItem) {
+                inventoryAlerts.push({
+                  productId: validProductId,
+                  locationId: itemLocationId,
+                  batchId: null,
+                  remainingStock: 0,
+                  isDeficit: true,
+                  message: `Tunggakan input faktur: Produk ${validProductId} terjual ${item.qtyBase} unit saat stok 0 pada nota ${trx.invoiceNo}. Segera input faktur pembelian PBF.`
+                });
+              }
             }
           }
         }

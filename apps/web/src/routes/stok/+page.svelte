@@ -5,7 +5,8 @@
     ArrowUpDown,
     Package,
     AlertTriangle,
-    ClipboardCheck
+    ClipboardCheck,
+    Boxes
   } from "lucide-svelte";
   import { api } from "$lib/services/api";
   import { mockApi } from "$lib/services/mock-api";
@@ -26,6 +27,7 @@
   import TabPaketBundling from "./tabs/TabPaketBundling.svelte";
   import TabDefektaEd from "./tabs/TabDefektaEd.svelte";
   import TabOpnameRekonsiliasi from "./tabs/TabOpnameRekonsiliasi.svelte";
+  import TabTunggakanFaktur from "./tabs/TabTunggakanFaktur.svelte";
 
   let products = $state<any[]>([]);
   let categories = $state<any[]>([
@@ -42,7 +44,7 @@
   let opnameHistory = $state<OpnameAdjustmentRecord[]>([]);
   let pendingOpnameDocs = $state<any[]>([]);
 
-  let activeTab = $state<"katalog" | "kartu_stok" | "riwayat_opname" | "ed_defekta" | "paket">("katalog");
+  let activeTab = $state<"katalog" | "kartu_stok" | "riwayat_opname" | "ed_defekta" | "paket" | "tunggakan_faktur">("katalog");
   let selectedBranchId = $state(
     authStore.user?.branchId && authStore.user.branchId !== "ALL"
       ? authStore.user.branchId
@@ -50,6 +52,8 @@
   );
   let selectedProductIdForCard = $state<string>("");
   let expiryWarningDays = $state<number>(90);
+  let pendingReconItems = $state<any[]>([]);
+  let isLoadingPendingRecon = $state(false);
 
   const canPerformOpname = $derived(authStore.can("inventory:opname"));
   const canAdjust = $derived(authStore.can("inventory:adjust"));
@@ -60,6 +64,22 @@
       activeTab = "katalog";
     }
   });
+
+  async function loadPendingReconciliation() {
+    isLoadingPendingRecon = true;
+    try {
+      const res = await api.inventory.getPendingReconciliation(selectedBranchId);
+      if (res?.success && Array.isArray(res.data)) {
+        pendingReconItems = res.data;
+      } else {
+        pendingReconItems = [];
+      }
+    } catch (_) {
+      pendingReconItems = [];
+    } finally {
+      isLoadingPendingRecon = false;
+    }
+  }
 
   // Modal triggers
   let isProductModalOpen = $state(false);
@@ -150,7 +170,8 @@
     await Promise.all([
       loadOpnameHistory(),
       loadStockLedger(),
-      loadBundles()
+      loadBundles(),
+      loadPendingReconciliation()
     ]);
   }
 
@@ -162,7 +183,8 @@
     await Promise.all([
       loadOpnameHistory(),
       loadStockLedger(),
-      loadBundles()
+      loadBundles(),
+      loadPendingReconciliation()
     ]);
   });
 
@@ -300,6 +322,44 @@
     onAlertClick={() => (activeTab = "ed_defekta")}
   />
 
+  <!-- BANNER PERINGATAN GUDANG: TUNGGAKAN INPUT FAKTUR (STOK 0) -->
+  {#if pendingReconItems.length > 0}
+    <div class="p-3.5 sm:p-4 bg-amber-50 border-2 border-amber-300 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+      <div class="flex items-start gap-3">
+        <div class="p-2 bg-amber-100 rounded-xl text-amber-800 shrink-0 mt-0.5">
+          <AlertTriangle class="w-5 h-5 animate-pulse text-amber-600" />
+        </div>
+        <div>
+          <h4 class="text-xs font-black uppercase tracking-wide text-amber-900 flex items-center gap-2 flex-wrap">
+            <span>Perhatian: Terdapat {pendingReconItems.length} Obat Terjual Saat Stok 0</span>
+            <span class="px-2 py-0.5 rounded-full text-[9px] bg-amber-200 text-amber-900 font-black border border-amber-300">
+              TUNGGAKAN FAKTUR
+            </span>
+          </h4>
+          <p class="text-xs text-amber-800 mt-0.5 leading-relaxed">
+            Fisik barang telah dikeluarkan kasir saat transaksi, namun faktur pembelian dari distributor PBF belum diinput ke sistem. <br/> Sistem akan secara otomatis melunasi saldo defisit ini begitu faktur pembelian disimpan.
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+        <button
+          type="button"
+          onclick={() => (activeTab = "tunggakan_faktur")}
+          class="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors shadow-xs cursor-pointer"
+        >
+          Lihat Daftar ({pendingReconItems.length})
+        </button>
+        <a
+          href="/pembelian"
+          class="px-3.5 py-1.5 rounded-xl border border-amber-400 bg-white hover:bg-amber-100 text-amber-900 text-xs font-bold transition-colors cursor-pointer"
+        >
+          Input Faktur PBF
+        </a>
+      </div>
+    </div>
+  {/if}
+
   <!-- TAB NAVIGATION -->
   <div class="flex items-center gap-2 border-b border-slate-200 text-xs font-bold overflow-x-auto no-scrollbar">
     <button
@@ -391,6 +451,29 @@
         {/if}
       </button>
     {/if}
+
+    <button
+      type="button"
+      onclick={() => (activeTab = "tunggakan_faktur")}
+      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'tunggakan_faktur' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
+    >
+      <div class="flex items-center gap-2">
+        <Boxes class="w-4 h-4 text-amber-600" />
+        <span>Tunggakan Faktur</span>
+        {#if pendingReconItems.length > 0}
+          <span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-500 text-white font-black animate-pulse">
+            {pendingReconItems.length} Minus
+          </span>
+        {:else}
+          <span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-500 font-bold">
+            0
+          </span>
+        {/if}
+      </div>
+      {#if activeTab === "tunggakan_faktur"}
+        <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
+      {/if}
+    </button>
   </div>
 
   <!-- TAB BODIES -->
@@ -448,6 +531,16 @@
           loadOpnameHistory(),
           loadStockLedger()
         ]);
+      }}
+    />
+  {:else if activeTab === "tunggakan_faktur"}
+    <TabTunggakanFaktur
+      items={pendingReconItems}
+      isLoading={isLoadingPendingRecon}
+      onRefresh={loadPendingReconciliation}
+      onViewStockCard={(id) => {
+        selectedProductIdForCard = id;
+        activeTab = "kartu_stok";
       }}
     />
   {/if}

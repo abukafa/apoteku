@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { Search, X, PackageSearch, ShoppingCart } from "lucide-svelte";
+  import { Search, X, PackageSearch, ShoppingCart, AlertCircle } from "lucide-svelte";
   import { portal } from "$lib/actions/portal";
+  import { classifySipnapCategory } from "@apoteku/core";
+  import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import type { Product, PriceTier } from "../types";
   import { getAvailableStock } from "../utils";
 
@@ -72,6 +74,35 @@
     if (priceCheckPage < priceCheckTotalPages) {
       priceCheckPage++;
       selectedPriceCheckIndex = 0;
+    }
+  }
+
+  function canSelectZeroStock(product: Product): { allowed: boolean; isSipnap: boolean; label: string } {
+    const sipnapCat = classifySipnapCategory({
+      drugClass: product.drugClass,
+      activeSubstance: product.genericName,
+      name: product.name
+    });
+    const isSipnap = sipnapCat !== null;
+
+    if (isSipnap) {
+      const allowed = Boolean(tenantStore.current.allowZeroStockSipnap);
+      return {
+        allowed,
+        isSipnap: true,
+        label: allowed
+          ? `Pilih (${sipnapCat} - Tunggakan Faktur)`
+          : `Stok Kosong (${sipnapCat} Terkunci)`
+      };
+    } else {
+      const allowed = Boolean(tenantStore.current.allowZeroStockNonSipnap);
+      return {
+        allowed,
+        isSipnap: false,
+        label: allowed
+          ? "Pilih (Tunggakan Faktur)"
+          : "Stok Kosong di Cabang"
+      };
     }
   }
 
@@ -214,6 +245,7 @@
               {@const primaryUnit = product.units[0]}
               {@const isSelected = selectedPriceCheckIndex === pIdx}
               {@const earliestBatch = product.batches.find((b) => b.stock > 0) || product.batches[0]}
+              {@const zeroStockInfo = canSelectZeroStock(product)}
               <div class="bg-white rounded-xl border transition-all p-3 flex flex-col justify-between {isSelected ? 'border-blue-500 ring-2 ring-blue-500/40 shadow-md scale-[1.01]' : 'border-slate-200/90 shadow-2xs hover:shadow-md hover:border-blue-300'}">
                 <div class="space-y-2">
                   <!-- Header: Badge & Nama Produk -->
@@ -232,16 +264,25 @@
                   </div>
 
                   <!-- Status Stok & ED -->
-                  <div class="flex items-center justify-between text-xs px-2 py-1 rounded-lg {stock > 0 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/70' : 'bg-rose-50 text-rose-700 border border-rose-200/70'}">
-                    <div class="flex items-center gap-1.5">
-                      <span class="w-2 h-2 rounded-full {stock > 0 ? 'bg-emerald-500' : 'bg-rose-500'}"></span>
+                  <div class="flex items-center justify-between text-xs px-2 py-1 rounded-lg {stock > 0 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/70' : zeroStockInfo.allowed ? 'bg-amber-50 text-amber-800 border border-amber-200/80' : 'bg-rose-50 text-rose-700 border border-rose-200/70'}">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="w-2 h-2 rounded-full {stock > 0 ? 'bg-emerald-500' : zeroStockInfo.allowed ? 'bg-amber-500' : 'bg-rose-500'}"></span>
                       <span class="font-bold text-[11px]">
-                        {stock > 0 ? `${stock} ${product.baseUnit}` : 'Stok Habis (0)'}
+                        {stock > 0 ? `${stock} ${product.baseUnit}` : 'Stok 0'}
                       </span>
+                      {#if stock <= 0 && zeroStockInfo.allowed}
+                        <span class="px-1.5 py-0.2 rounded text-[9px] bg-amber-200/80 text-amber-900 font-bold border border-amber-300">
+                          TUNGGAKAN FAKTUR
+                        </span>
+                      {/if}
                     </div>
                     {#if stock > 0 && earliestBatch}
                       <span class="text-[10px] font-mono text-slate-500">
                         ED: {earliestBatch.expiryDate}
+                      </span>
+                    {:else if stock <= 0 && zeroStockInfo.allowed}
+                      <span class="text-[10px] font-mono text-amber-700 font-semibold">
+                        (Batch Pending)
                       </span>
                     {/if}
                   </div>
@@ -283,13 +324,24 @@
                       <ShoppingCart class="w-3.5 h-3.5" />
                       <span>Pilih ke Keranjang</span>
                     </button>
+                  {:else if zeroStockInfo.allowed}
+                    <button
+                      type="button"
+                      onclick={() => onSelectProduct(product)}
+                      class="w-full py-1.5 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                      title="Fisik barang ada di apotek namun faktur belum diinput. Transaksi akan mencatat tunggakan faktur."
+                    >
+                      <AlertCircle class="w-3.5 h-3.5" />
+                      <span>{zeroStockInfo.label}</span>
+                    </button>
                   {:else}
                     <button
                       type="button"
                       disabled
                       class="w-full py-1.5 px-3 rounded-lg bg-slate-100 text-slate-400 font-bold text-xs flex items-center justify-center cursor-not-allowed border border-slate-200"
+                      title={zeroStockInfo.label}
                     >
-                      Stok Kosong di Cabang
+                      {zeroStockInfo.label}
                     </button>
                   {/if}
                 </div>

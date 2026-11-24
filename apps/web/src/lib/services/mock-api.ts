@@ -110,10 +110,13 @@ export interface CashierShift {
   id: string;
   branchId: string;
   shiftName: string;
+  shiftNumber?: number;
   cashierId: string;
   cashierName: string;
   startTime: string;
   startingCash: number;
+  initialCash?: number;
+  isOpen?: boolean;
   status: 'OPEN' | 'CLOSED';
 }
 
@@ -141,6 +144,7 @@ export interface CartItem {
   batches: CartItemBatchAllocation[];
   isPrescription?: boolean;
   isConsignment?: boolean;
+  isZeroStockPending?: boolean;
   dosageInstruction?: string;
   dosageRules?: string;
   selectedBatchNo?: string;
@@ -156,6 +160,7 @@ export interface CheckoutPayload {
   branchId: string;
   cashierId: string;
   cashierName: string;
+  cashierShiftId?: string;
   customerId?: string;
   customerName?: string;
   customerType?: string;
@@ -170,11 +175,12 @@ export interface CheckoutPayload {
   shippingCourier?: string;
   serviceFee?: number;
   serviceFeeNote?: string;
-  paymentMethod: 'CASH' | 'QRIS' | 'DEBIT' | 'TRANSFER' | 'TEMPO';
+  paymentMethod: 'CASH' | 'QRIS' | 'DEBIT' | 'EDC_DEBIT' | 'EDC_CREDIT' | 'TRANSFER' | 'TEMPO';
   items: CartItem[];
   subtotal: number;
   invoiceDiscount: number;
   taxAmount: number;
+  taxPercent?: number;
   tuslahAmount?: number;
   embalaseAmount?: number;
   roundingAmount: number;

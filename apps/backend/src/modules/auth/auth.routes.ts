@@ -951,6 +951,8 @@ export const authRoutes = new Elysia({ prefix: "/api" })
             taxPercent: Number(tenantRow.taxPercent || 11),
             defaultTuslah: Number(tenantRow.defaultTuslah || 1000),
             defaultEmbalase: Number(tenantRow.defaultEmbalase || 500),
+            allowZeroStockNonSipnap: Boolean(tenantRow.allowZeroStockNonSipnap ?? false),
+            allowZeroStockSipnap: Boolean(tenantRow.allowZeroStockSipnap ?? false),
             isActive: tenantRow.isActive,
             createdAt: tenantRow.createdAt
           }
@@ -1012,6 +1014,8 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         if (body.taxPercent !== undefined) updatePayload.taxPercent = String(Number(body.taxPercent));
         if (body.defaultTuslah !== undefined) updatePayload.defaultTuslah = String(Number(body.defaultTuslah));
         if (body.defaultEmbalase !== undefined) updatePayload.defaultEmbalase = String(Number(body.defaultEmbalase));
+        if (body.allowZeroStockNonSipnap !== undefined) updatePayload.allowZeroStockNonSipnap = Boolean(body.allowZeroStockNonSipnap);
+        if (body.allowZeroStockSipnap !== undefined) updatePayload.allowZeroStockSipnap = Boolean(body.allowZeroStockSipnap);
         if (body.isActive !== undefined) updatePayload.isActive = Boolean(body.isActive);
 
         const [updated] = await db
@@ -1071,6 +1075,8 @@ export const authRoutes = new Elysia({ prefix: "/api" })
             taxPercent: Number(updated.taxPercent || 11),
             defaultTuslah: Number(updated.defaultTuslah || 1000),
             defaultEmbalase: Number(updated.defaultEmbalase || 500),
+            allowZeroStockNonSipnap: Boolean(updated.allowZeroStockNonSipnap ?? false),
+            allowZeroStockSipnap: Boolean(updated.allowZeroStockSipnap ?? false),
             isActive: updated.isActive,
             createdAt: updated.createdAt
           }
@@ -1114,6 +1120,8 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         taxPercent: t.Optional(t.Union([t.Number(), t.String()])),
         defaultTuslah: t.Optional(t.Union([t.Number(), t.String()])),
         defaultEmbalase: t.Optional(t.Union([t.Number(), t.String()])),
+        allowZeroStockNonSipnap: t.Optional(t.Boolean()),
+        allowZeroStockSipnap: t.Optional(t.Boolean()),
         isActive: t.Optional(t.Boolean())
       }),
       detail: {

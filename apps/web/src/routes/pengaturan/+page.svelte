@@ -132,10 +132,13 @@
     taxPercent: 11,
     defaultTuslah: 1000,
     defaultEmbalase: 500,
+    allowZeroStockNonSipnap: false,
+    allowZeroStockSipnap: false,
     isActive: true
   });
   let isSavingTenant = $state(false);
   let tenantError = $state("");
+  let isConfirmingSipnapModal = $state(false);
 
   // Multi-Bank Accounts Management State & Modal
   let isBankModalOpen = $state(false);
@@ -878,6 +881,8 @@
       if (tenantStore.current) {
         tenantForm = {
           ...tenantStore.current,
+          allowZeroStockNonSipnap: Boolean(tenantStore.current.allowZeroStockNonSipnap),
+          allowZeroStockSipnap: Boolean(tenantStore.current.allowZeroStockSipnap),
           bankAccounts: Array.isArray(tenantStore.current.bankAccounts) && tenantStore.current.bankAccounts.length > 0
             ? JSON.parse(JSON.stringify(tenantStore.current.bankAccounts))
             : [
@@ -952,6 +957,8 @@
       if (res?.success && res.data) {
         tenantForm = {
           ...res.data,
+          allowZeroStockNonSipnap: Boolean(res.data.allowZeroStockNonSipnap),
+          allowZeroStockSipnap: Boolean(res.data.allowZeroStockSipnap),
           bankAccounts: Array.isArray(res.data.bankAccounts) && res.data.bankAccounts.length > 0
             ? JSON.parse(JSON.stringify(res.data.bankAccounts))
             : tenantForm.bankAccounts
@@ -2550,6 +2557,165 @@
           </label>
         </div>
       </div>
+
+      <!-- KARTU KEBIJAKAN TRANSAKSI KASIR SAAT STOK 0 (CONTROLLED NEGATIVE STOCK) -->
+      <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 sm:p-6 space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div class="flex items-start sm:items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+              <ShieldAlert class="w-5 h-5" />
+            </div>
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h3 class="text-sm font-bold text-slate-800">Kebijakan Transaksi Penjualan Kasir Saat Stok 0 (Stok Minus)</h3>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 uppercase tracking-wide">
+                  Superadmin & Owner
+                </span>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Mengontrol perizinan kasir memasukkan obat yang stok sistemnya tercatat 0 melalui <strong>Menu F3 (Cek Katalog & Harga Obat)</strong>
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onclick={handleSaveTenant}
+            disabled={isSavingTenant}
+            class="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-sm disabled:opacity-50 cursor-pointer shrink-0"
+          >
+            {#if isSavingTenant}
+              <div class="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+              <span>Menyimpan...</span>
+            {:else}
+              <Save class="w-3.5 h-3.5" />
+              <span>Simpan Kebijakan Stok</span>
+            {/if}
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- TOGGLE 1: NON-SIPNAP -->
+          <div class="p-4 rounded-xl border transition-all {tenantForm.allowZeroStockNonSipnap ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-400/30' : 'bg-slate-50 border-slate-200'}">
+            <div class="flex items-start justify-between gap-3">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-bold text-slate-900">Izinkan Stok 0 untuk Obat Bebas & Non-SIPNAP</span>
+                  <span class="px-2 py-0.5 rounded-full text-[9px] font-black {tenantForm.allowZeroStockNonSipnap ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">
+                    {tenantForm.allowZeroStockNonSipnap ? 'AKTIF' : 'NONAKTIF'}
+                  </span>
+                </div>
+                <p class="text-[11px] text-slate-600 leading-relaxed">
+                  Mencakup: <strong>Obat Bebas (Hijau), Bebas Terbatas (Biru), Obat Keras Non-SIPNAP, Jamu / Herbal, Kosmetik, & Alkes</strong>.
+                  Kasir dapat memilih obat melalui menu F3 meskipun stok 0. Transaksi akan mencatat tunggakan faktur dan otomatis direkonsiliasi saat faktur Pembelian dari PBF diinput.
+                </p>
+              </div>
+
+              <!-- Switch Toggle Button -->
+              <button
+                type="button"
+                role="switch"
+                aria-label="Izinkan Transaksi Stok 0 Non-SIPNAP"
+                aria-checked={tenantForm.allowZeroStockNonSipnap}
+                onclick={() => { tenantForm.allowZeroStockNonSipnap = !tenantForm.allowZeroStockNonSipnap; }}
+                class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden {tenantForm.allowZeroStockNonSipnap ? 'bg-emerald-600' : 'bg-slate-300'}"
+              >
+                <span
+                  class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out {tenantForm.allowZeroStockNonSipnap ? 'translate-x-5' : 'translate-x-0'}"
+                ></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- TOGGLE 2: SIPNAP -->
+          <div class="p-4 rounded-xl border transition-all {tenantForm.allowZeroStockSipnap ? 'bg-red-50/70 border-red-300 ring-1 ring-red-400/30' : 'bg-slate-50 border-slate-200'}">
+            <div class="flex items-start justify-between gap-3">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-bold text-slate-900">Izinkan Stok 0 untuk Golongan SIPNAP</span>
+                  <span class="px-2 py-0.5 rounded-full text-[9px] font-black {tenantForm.allowZeroStockSipnap ? 'bg-red-100 text-red-800' : 'bg-slate-200 text-slate-600'}">
+                    {tenantForm.allowZeroStockSipnap ? 'AKTIF (PERINGATAN)' : 'NONAKTIF (DIANJURKAN)'}
+                  </span>
+                </div>
+                <p class="text-[11px] text-slate-600 leading-relaxed">
+                  Mencakup: <strong>Narkotika, Psikotropika, & Prekursor Farmasi</strong>.
+                </p>
+                <div class="p-2 bg-amber-50 rounded-lg border border-amber-200 text-[10px] text-amber-900 flex items-start gap-1.5 mt-1.5">
+                  <ShieldAlert class="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                  <span><strong>Peringatan Regulasi BPOM:</strong> Stok minus pada obat SIPNAP dapat memicu selisih kartu stok pada saat pelaporan SIPNAP berkala. Aktifkan hanya jika benar-benar darurat dan faktur akan segera diinput hari yang sama.</span>
+                </div>
+              </div>
+
+              <!-- Switch Toggle Button -->
+              <button
+                type="button"
+                role="switch"
+                aria-label="Izinkan Transaksi Stok 0 SIPNAP"
+                aria-checked={tenantForm.allowZeroStockSipnap}
+                onclick={() => {
+                  if (!tenantForm.allowZeroStockSipnap) {
+                    isConfirmingSipnapModal = true;
+                  } else {
+                    tenantForm.allowZeroStockSipnap = false;
+                  }
+                }}
+                class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden {tenantForm.allowZeroStockSipnap ? 'bg-red-600' : 'bg-slate-300'}"
+              >
+                <span
+                  class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out {tenantForm.allowZeroStockSipnap ? 'translate-x-5' : 'translate-x-0'}"
+                ></span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MODAL KONFIRMASI GANDA SIPNAP -->
+      {#if isConfirmingSipnapModal}
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-red-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div class="flex items-start gap-3">
+              <div class="p-3 bg-red-100 text-red-600 rounded-xl shrink-0">
+                <ShieldAlert class="w-6 h-6" />
+              </div>
+              <div>
+                <h4 class="text-sm font-bold text-slate-900">Konfirmasi Izin Stok 0 Golongan SIPNAP</h4>
+                <p class="text-xs text-slate-500 mt-0.5">Narkotika, Psikotropika, & Prekursor Farmasi</p>
+              </div>
+            </div>
+
+            <div class="p-3.5 bg-red-50 rounded-xl border border-red-200 text-xs text-red-900 space-y-2 leading-relaxed">
+              <p>
+                <strong>PERHATIAN KEPATUHAN HUKUM:</strong>
+                Sesuai Permenkes & standar BPOM, mutasi obat golongan Narkotika, Psikotropika, dan Prekursor Farmasi wajib sinkron antara stok fisik dan kartu stok sistem untuk pelaporan SIPNAP.
+              </p>
+              <p class="text-[11px] text-red-800">
+                Dengan mengaktifkan toggle ini, Anda selaku <strong>Superadmin / Owner</strong> mengizinkan kasir meloloskan penjualan saat stok tercatat 0, dan bertanggung jawab penuh untuk segera memasukkan faktur distributor PBF agar stok kembali normal.
+              </p>
+            </div>
+
+            <div class="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onclick={() => { isConfirmingSipnapModal = false; }}
+                class="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50 transition-colors cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onclick={() => {
+                  tenantForm.allowZeroStockSipnap = true;
+                  isConfirmingSipnapModal = false;
+                }}
+                class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors shadow-sm cursor-pointer"
+              >
+                Saya Paham & Tetap Aktifkan
+              </button>
+            </div>
+          </div>
+        </div>
+      {/if}
 
       <!-- BAGIAN BAWAH: TABEL CABANG (branches) & LOKASI PENYIMPANAN (inventory_locations) -->
       <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 sm:p-6 space-y-5">

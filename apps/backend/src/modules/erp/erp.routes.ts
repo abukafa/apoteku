@@ -1,6 +1,6 @@
 import { Elysia, t } from "elysia";
 import { db, schema } from "@apoteku/db";
-import { desc, count, sql, eq, and, ne, inArray } from "drizzle-orm";
+import { desc, count, sql, eq, and, ne, inArray, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { generateOrderNumber, inferPurchaseOrderType, calculateDebtSettlement } from "@apoteku/core";
 import { consignmentService } from "./consignment.service.js";
@@ -2462,8 +2462,13 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           }
 
           // E. Update or Insert ke branch_stocks (Saldo Total Stok per Produk di Lokasi)
+          // E. Update or Insert ke branch_stocks (Saldo Total Stok per Produk di Lokasi) & Auto-Rekonsiliasi Tunggakan
           const [existingBranchStock] = await tx
-            .select({ id: schema.branchStocks.id, totalQtyBase: schema.branchStocks.totalQtyBase })
+            .select({
+              id: schema.branchStocks.id,
+              totalQtyBase: schema.branchStocks.totalQtyBase,
+              unbatchedQtyBase: schema.branchStocks.unbatchedQtyBase
+            })
             .from(schema.branchStocks)
             .where(
               and(
@@ -2473,12 +2478,20 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             )
             .limit(1);
 
+          let reconciledOffset = 0;
           if (existingBranchStock) {
+            const currentUnbatched = Math.max(0, Number(existingBranchStock.unbatchedQtyBase || 0));
+            if (currentUnbatched > 0) {
+              reconciledOffset = Math.min(currentUnbatched, qtyBase);
+            }
             const newTotalQty = Number(existingBranchStock.totalQtyBase || 0) + qtyBase;
+            const newUnbatched = Math.max(0, currentUnbatched - reconciledOffset);
+
             await tx
               .update(schema.branchStocks)
               .set({
                 totalQtyBase: String(newTotalQty),
+                unbatchedQtyBase: String(newUnbatched),
                 updatedAt: new Date()
               })
               .where(eq(schema.branchStocks.id, existingBranchStock.id));
@@ -2511,6 +2524,45 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             createdBy: receivedBy,
             createdAt: now
           });
+
+          // F.1. Jika ada tunggakan faktur kasir (reconciledOffset > 0): potong batch fisik baru & catat RECONCILIATION_OFFSET
+          if (reconciledOffset > 0 && batchId) {
+            const [batchStockRow] = await tx
+              .select({ id: schema.branchBatchStocks.id, qtyBase: schema.branchBatchStocks.qtyBase })
+              .from(schema.branchBatchStocks)
+              .where(
+                and(
+                  eq(schema.branchBatchStocks.locationId, locationId),
+                  eq(schema.branchBatchStocks.productId, productId),
+                  eq(schema.branchBatchStocks.batchId, batchId)
+                )
+              )
+              .limit(1);
+
+            if (batchStockRow) {
+              const adjustedBatchQty = Math.max(0, Number(batchStockRow.qtyBase || 0) - reconciledOffset);
+              await tx
+                .update(schema.branchBatchStocks)
+                .set({ qtyBase: String(adjustedBatchQty), updatedAt: new Date() })
+                .where(eq(schema.branchBatchStocks.id, batchStockRow.id));
+            }
+
+            await tx.insert(schema.stockLedger).values({
+              id: crypto.randomUUID(),
+              tenantId,
+              branchId,
+              locationId,
+              productId,
+              batchId,
+              mutationType: "RECONCILIATION_OFFSET",
+              quantityBase: String(-reconciledOffset),
+              costPerUnit: String(costPerBase),
+              referenceId: invoiceId,
+              notes: `Auto-rekonsiliasi pelunasan tunggakan faktur kasir stok 0: menutup ${reconciledOffset} unit dari faktur ${invoiceNumber} batch ${batchNo}`,
+              createdBy: receivedBy,
+              createdAt: new Date()
+            });
+          }
 
           // G. Auto-update Master Produk
           await tx
@@ -2897,7 +2949,13 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
       const rawItems = Array.isArray(body.items) ? body.items : [];
 
       const totalAmount = rawItems.reduce(
-        (sum: number, it: any) => sum + (Number(it.qty || 1) * Number(it.estimatedHna || it.buyPrice || 0)),
+        (sum: number, it: any) => {
+          const itemSubtotal = Number(it.subtotal || 0);
+          if (itemSubtotal > 0) return sum + itemSubtotal;
+          const qty = Number(it.qtyOrdered || it.qty || 1);
+          const price = Number(it.estimatedPrice || it.estimatedHna || it.buyPrice || 0);
+          return sum + (qty * price);
+        },
         0
       );
 
@@ -3510,5 +3568,73 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
       };
     } catch (err: any) {
       return { success: false, error: err.message };
+    }
+  })
+
+  // 14. AUDIT TUNGGAKAN INPUT FAKTUR (TRANSAKSI KASIR SAAT STOK 0)
+  .get("/inventory/pending-reconciliation", async ({ headers, query }: { headers: Record<string, any>; query: Record<string, any> }) => {
+    try {
+      const activeTenant = headers["x-tenant-id"] || "bdc6fb84-837c-4c51-9744-b503b212c1fc";
+      const branchFilter = query.branchId;
+
+      const conditions = [
+        or(
+          sql`CAST(${schema.branchStocks.unbatchedQtyBase} AS numeric) > 0`,
+          sql`CAST(${schema.branchStocks.totalQtyBase} AS numeric) < 0`
+        )
+      ];
+
+      if (branchFilter && /^[0-9a-fA-F-]{36}$/.test(branchFilter)) {
+        conditions.push(eq(schema.branchStocks.branchId, branchFilter));
+      }
+
+      const rows = await db
+        .select({
+          id: schema.branchStocks.id,
+          branchId: schema.branchStocks.branchId,
+          locationId: schema.branchStocks.locationId,
+          productId: schema.branchStocks.productId,
+          productName: schema.products.name,
+          sku: schema.products.sku,
+          barcode: schema.products.barcode,
+          drugClass: schema.products.drugClass,
+          baseUnit: schema.products.baseUnit,
+          totalQtyBase: schema.branchStocks.totalQtyBase,
+          unbatchedQtyBase: schema.branchStocks.unbatchedQtyBase,
+          updatedAt: schema.branchStocks.updatedAt
+        })
+        .from(schema.branchStocks)
+        .innerJoin(schema.products, eq(schema.branchStocks.productId, schema.products.id))
+        .where(and(...conditions))
+        .orderBy(desc(schema.branchStocks.updatedAt));
+
+      const formatted = rows.map((r) => {
+        const total = Number(r.totalQtyBase || 0);
+        const unbatched = Number(r.unbatchedQtyBase || 0);
+        const deficit = Math.max(unbatched, total < 0 ? Math.abs(total) : 0);
+
+        return {
+          id: r.id,
+          branchId: r.branchId,
+          locationId: r.locationId,
+          productId: r.productId,
+          productName: r.productName,
+          sku: r.sku,
+          barcode: r.barcode,
+          drugClass: r.drugClass,
+          baseUnit: r.baseUnit,
+          totalStock: total,
+          deficitQty: deficit,
+          updatedAt: r.updatedAt
+        };
+      });
+
+      return {
+        success: true,
+        data: formatted,
+        totalCount: formatted.length
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message, data: [], totalCount: 0 };
     }
   });

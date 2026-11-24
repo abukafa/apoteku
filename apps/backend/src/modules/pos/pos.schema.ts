@@ -7,23 +7,17 @@ export const BootstrapQuerySchema = t.Object({
 
 export const SyncSalesBodySchema = t.Object({
   branchId: t.String(),
-  cashierShiftId: t.Nullable(t.String()),
+  cashierShiftId: t.Optional(t.Nullable(t.String())),
   cashierUserId: t.Optional(t.Nullable(t.String())),
   transactions: t.Array(
     t.Object({
       id: t.String({ description: "Offline Client Transaction UUIDv7" }),
       invoiceNo: t.String(),
-      cashierUserId: t.Nullable(t.String()),
-      customerType: t.Union([
-        t.Literal("UMUM"),
-        t.Literal("RESEP"),
-        t.Literal("GROSIR"),
-        t.Literal("MEMBER"),
-        t.Literal("DELIVERY")
-      ]),
-      customerId: t.Nullable(t.String()),
-      patientName: t.Nullable(t.String()),
-      doctorName: t.Nullable(t.String()),
+      cashierUserId: t.Optional(t.Nullable(t.String())),
+      customerType: t.String({ description: "UMUM | RESEP | GROSIR | MEMBER | DELIVERY atau varian string" }),
+      customerId: t.Optional(t.Nullable(t.String())),
+      patientName: t.Optional(t.Nullable(t.String())),
+      doctorName: t.Optional(t.Nullable(t.String())),
       deliveryAddress: t.Optional(t.Nullable(t.String())),
       deliveryPhone: t.Optional(t.Nullable(t.String())),
       notes: t.Optional(t.Nullable(t.String())),
@@ -31,14 +25,7 @@ export const SyncSalesBodySchema = t.Object({
       shippingCourier: t.Optional(t.Nullable(t.String())),
       serviceFee: t.Optional(t.Number()),
       serviceFeeNote: t.Optional(t.Nullable(t.String())),
-      paymentMethod: t.Union([
-        t.Literal("CASH"),
-        t.Literal("QRIS"),
-        t.Literal("EDC_DEBIT"),
-        t.Literal("EDC_CREDIT"),
-        t.Literal("TRANSFER"),
-        t.Literal("TEMPO")
-      ]),
+      paymentMethod: t.String({ description: "CASH | QRIS | EDC_DEBIT | EDC_CREDIT | DEBIT | TRANSFER | TEMPO" }),
       subtotal: t.Number(),
       discountPercent: t.Number(),
       discountAmount: t.Number(),
@@ -49,23 +36,14 @@ export const SyncSalesBodySchema = t.Object({
       grandTotal: t.Number(),
       paidAmount: t.Number(),
       changeAmount: t.Number(),
-      status: t.Optional(
-        t.Union([
-          t.Literal("COMPLETED"),
-          t.Literal("VOID"),
-          t.Literal("HOLD"),
-          t.Literal("DRAFT"),
-          t.Literal("PARKED"),
-          t.Literal("CANCELLED")
-        ])
-      ),
+      status: t.Optional(t.String()),
       createdAt: t.String(),
       items: t.Array(
         t.Object({
           id: t.String({ description: "Transaction Item UUIDv7" }),
           productId: t.String(),
-          batchId: t.Nullable(t.String()),
-          locationId: t.Nullable(t.String()),
+          batchId: t.Optional(t.Nullable(t.String())),
+          locationId: t.Optional(t.Nullable(t.String())),
           unitName: t.String(),
           conversionFactor: t.Number(),
           qty: t.Number(),
@@ -74,7 +52,7 @@ export const SyncSalesBodySchema = t.Object({
           discountPercent: t.Number(),
           discountAmount: t.Number(),
           subtotal: t.Number(),
-          dosageRules: t.Nullable(t.String()),
+          dosageRules: t.Optional(t.Nullable(t.String())),
           isVoided: t.Optional(t.Boolean()),
           originalQty: t.Optional(t.Nullable(t.Number())),
           voidReason: t.Optional(t.Nullable(t.String()))

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
+  import { api } from "$lib/services/api";
   import ThermalReceiptSheet, { triggerThermalPrint } from "$lib/components/ui/ThermalReceiptSheet.svelte";
   import { toValidPriceTier } from "../utils";
   import { saveStoredHeldCarts } from "../cartOperations";
@@ -23,6 +24,12 @@
   import ModalLockScreen from "../modals/ModalLockScreen.svelte";
 
   let { pos }: { pos: PosState } = $props();
+
+  $effect(() => {
+    if (pos.isShiftModalOpen && pos.activeShift) {
+      pos.refreshShiftSummary();
+    }
+  });
 </script>
 
 <!-- 1. MODAL STRUK RECEIPT PREVIEW -->
@@ -98,12 +105,30 @@
   bind:pettyCashReason={pos.pettyCashReason}
   isSubmittingPettyCash={pos.isSubmittingPettyCash}
   selectedBranch={pos.selectedBranch}
-  onSave={() => {
+  onSave={async () => {
     if (pos.pettyCashAmount <= 0) return;
-    pos.shiftPettyCashOut += pos.pettyCashAmount;
+    const amount = pos.pettyCashAmount;
+    const category = pos.pettyCashCategory;
+    const reason = pos.pettyCashReason;
+
+    pos.shiftPettyCashOut += amount;
     pos.showPettyCashModal = false;
     pos.pettyCashAmount = 0;
     pos.pettyCashReason = "";
+
+    try {
+      await api.finance.recordCashMutation({
+        branchId: pos.selectedBranchId,
+        type: "OUT",
+        category,
+        account: "KAS_LACI",
+        amount,
+        description: reason || "Pengeluaran Kas Kecil Kasir"
+      });
+    } catch (e) {
+      console.warn("[POS] Gagal catat petty cash ke server:", e);
+    }
+
     alertStore.toast("Kas keluar berhasil dicatat ke buku kas.", "success", "Kas Keluar");
     pos.focusSearchInput();
   }}
@@ -170,28 +195,10 @@
   shiftExpectedCash={pos.shiftExpectedCash}
   shiftDiscrepancy={pos.shiftDiscrepancy}
   onOpenShift={() => {
-    pos.activeShift = {
-      id: "shift-" + Date.now(),
-      branchId: pos.selectedBranchId,
-      cashierId: authStore.user?.id || "usr-1",
-      cashierName: authStore.user?.fullName || "Kasir",
-      shiftName: pos.selectedShiftValue === "SHIFT_PAGI" ? "Shift Pagi" : pos.selectedShiftValue === "SHIFT_SIANG" ? "Shift Siang" : "Shift Malam",
-      startTime: new Date().toISOString(),
-      startingCash: pos.shiftInitialCash,
-      status: "OPEN"
-    };
-    pos.isShiftModalOpen = false;
-    alertStore.toast("Shift kasir berhasil dibuka.", "success", "Shift Dibuka");
-    pos.focusSearchInput();
+    pos.openCashierShift();
   }}
   onCloseShift={() => {
-    pos.activeShift = null;
-    pos.shiftClosureSuccess = `Shift kasir resmi ditutup dengan selisih Rp ${pos.shiftDiscrepancy.toLocaleString("id-ID")}.`;
-    setTimeout(() => {
-      pos.isShiftModalOpen = false;
-      pos.shiftClosureSuccess = "";
-      pos.focusSearchInput();
-    }, 1500);
+    pos.closeCashierShift();
   }}
 />
 

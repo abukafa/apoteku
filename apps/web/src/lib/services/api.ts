@@ -780,6 +780,28 @@ export const api = {
       if (params.limit) sp.append("limit", String(params.limit));
       const qs = sp.toString() ? `?${sp.toString()}` : "";
       return await apiFetch<any>(`/api/inventory/ledger${qs}`);
+    },
+    async getPendingReconciliation(branchId?: string) {
+      const qs = branchId ? `?branchId=${branchId}` : "";
+      return await apiFetch<{
+        success: boolean;
+        data: Array<{
+          id: string;
+          branchId: string;
+          locationId: string;
+          productId: string;
+          productName: string;
+          sku: string;
+          barcode: string;
+          drugClass: string;
+          baseUnit: string;
+          totalStock: number;
+          deficitQty: number;
+          updatedAt: string;
+        }>;
+        totalCount: number;
+        error?: string;
+      }>(`/api/inventory/pending-reconciliation${qs}`);
     }
   },
   finance: {

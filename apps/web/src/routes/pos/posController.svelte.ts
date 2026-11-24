@@ -2,6 +2,8 @@ import { calculateCartTotals } from "@apoteku/core";
 import { authStore } from "$lib/stores/authStore.svelte";
 import { alertStore } from "$lib/stores/alertStore.svelte";
 import { tenantStore } from "$lib/stores/tenantStore.svelte";
+import { networkStore } from "$lib/stores/networkStore.svelte";
+import { api } from "$lib/services/api";
 import { mapCheckoutToThermalReceipt, triggerThermalPrint, type ThermalReceiptData } from "$lib/components/ui/ThermalReceiptSheet.svelte";
 import type {
   Product,
@@ -35,6 +37,8 @@ import {
   saveStoredHeldCarts,
   POS_ACTIVE_WORKSPACE_KEY
 } from "./cartOperations";
+
+export const POS_ACTIVE_SHIFT_KEY = "apoteku_active_cashier_shift";
 
 export class PosState {
   // Master Data
@@ -271,6 +275,7 @@ export class PosState {
   }
 
   restoreWorkspace() {
+    this.restoreShiftFromStorage();
     if (typeof window === "undefined") return;
     try {
       const raw = localStorage.getItem(POS_ACTIVE_WORKSPACE_KEY);
@@ -424,11 +429,12 @@ export class PosState {
         message: "Transaksi berhasil diproses",
         payload: {
           branchId: this.selectedBranchId,
-          cashierId: authStore.user?.id || "user-1",
+          cashierId: authStore.user?.id || "01931818-8000-7000-8000-000000000003",
           cashierName: authStore.user?.fullName || "Kasir Bertugas",
+          cashierShiftId: this.activeShift?.id || "01931818-8000-7000-8000-000000000005",
           customerId: this.selectedCustomerId || undefined,
           customerName: this.selectedCustomer?.name || this.patientName,
-          customerType: MODE_CONFIG[this.customerTypeDropdown].name,
+          customerType: this.customerTypeDropdown === "prescription" ? "RESEP" : this.customerTypeDropdown === "wholesale" ? "GROSIR" : this.customerTypeDropdown === "member" ? "MEMBER" : this.customerTypeDropdown === "delivery" ? "DELIVERY" : "UMUM",
           patientName: this.patientName,
           doctorId: this.doctors.find((d) => d.name === this.doctorName)?.id,
           doctorName: this.doctorName,
@@ -439,11 +445,12 @@ export class PosState {
           shippingCourier: this.courierName,
           serviceFee: this.serviceFee,
           serviceFeeNote: this.serviceFeeNote,
-          paymentMethod: this.selectedPaymentMethod,
+          paymentMethod: this.selectedPaymentMethod === "DEBIT" ? "EDC_DEBIT" : this.selectedPaymentMethod,
           items: this.cart.filter((i) => !i.isVoided),
           subtotal: this.totals.subtotal,
           invoiceDiscount: this.totals.totalDiscount,
           taxAmount: this.totals.taxAmount,
+          taxPercent: this.isTaxApplied ? 11 : 0,
           tuslahAmount: this.totalTuslah,
           embalaseAmount: this.totalEmbalase,
           roundingAmount: this.totals.roundingDifference,
@@ -452,6 +459,17 @@ export class PosState {
           changeAmount: this.changeAmount
         }
       };
+
+      // Simpan transaksi ke Dexie pendingSales (offline-first) dan sinkronkan ke server jika online
+      await networkStore.queueSale({
+        id: this.currentTransactionId,
+        invoiceNo: result.invoiceNumber,
+        payload: result.payload
+      });
+
+      if (networkStore.effectiveOnline) {
+        networkStore.syncPendingSales().catch((e) => console.warn("[POS] Sync sales error:", e));
+      }
 
       this.lastCheckoutResult = result;
       this.activeThermalReceipt = mapCheckoutToThermalReceipt(result);
@@ -468,6 +486,108 @@ export class PosState {
     }
   }
 
+  restoreShiftFromStorage() {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = localStorage.getItem(POS_ACTIVE_SHIFT_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && (parsed.status === "OPEN" || parsed.isOpen)) {
+        this.activeShift = parsed;
+        const initCash = Number(parsed.startingCash ?? parsed.initialCash ?? 0);
+        this.shiftInitialCash = initCash;
+        this.shiftActualCash = initCash;
+      }
+    } catch (_) {}
+  }
+
+  async openCashierShift() {
+    const shiftNum = this.selectedShiftValue === "SHIFT_PAGI" ? 1 : this.selectedShiftValue === "SHIFT_SIANG" ? 2 : 3;
+    const shiftName = this.selectedShiftValue === "SHIFT_PAGI" ? "Shift Pagi" : this.selectedShiftValue === "SHIFT_SIANG" ? "Shift Siang" : "Shift Malam";
+
+    let createdShift: CashierShift = {
+      id: "shift-" + Date.now(),
+      branchId: this.selectedBranchId,
+      cashierId: authStore.user?.id || "usr-1",
+      cashierName: authStore.user?.fullName || "Kasir",
+      shiftName,
+      startTime: new Date().toISOString(),
+      startingCash: Number(this.shiftInitialCash) || 0,
+      status: "OPEN"
+    };
+
+    try {
+      const res = await api.pos.openShift({
+        branchId: this.selectedBranchId,
+        initialCash: Number(this.shiftInitialCash) || 0,
+        shiftNumber: shiftNum,
+        notes: this.shiftNotes || shiftName
+      });
+      if (res?.shift) {
+        createdShift = {
+          id: res.shift.id,
+          branchId: res.shift.branchId || this.selectedBranchId,
+          cashierId: res.shift.userId || authStore.user?.id || "usr-1",
+          cashierName: authStore.user?.fullName || "Kasir",
+          shiftName: res.shift.shiftName || shiftName,
+          startTime: res.shift.startTime || new Date().toISOString(),
+          startingCash: Number(res.shift.startingCash ?? res.shift.initialCash ?? this.shiftInitialCash),
+          status: "OPEN"
+        };
+      }
+    } catch (err) {
+      console.warn("[POS] Gagal buka shift ke server (menggunakan fallback offline):", err);
+    }
+
+    this.activeShift = createdShift;
+    this.shiftInitialCash = createdShift.startingCash;
+    this.shiftActualCash = createdShift.startingCash;
+    if (typeof window !== "undefined") {
+      localStorage.setItem(POS_ACTIVE_SHIFT_KEY, JSON.stringify(createdShift));
+    }
+    this.isShiftModalOpen = false;
+    alertStore.toast("Shift kasir berhasil dibuka.", "success", "Shift Dibuka");
+    this.focusSearchInput();
+  }
+
+  async closeCashierShift() {
+    const shiftToClose = this.activeShift;
+    if (shiftToClose && shiftToClose.id && !shiftToClose.id.startsWith("shift-")) {
+      try {
+        await api.pos.closeShift(shiftToClose.id, {
+          actualCash: Number(this.shiftActualCash) || 0,
+          notes: `Tutup shift kasir. Selisih kas: Rp ${this.shiftDiscrepancy.toLocaleString("id-ID")}`
+        });
+      } catch (err) {
+        console.warn("[POS] Gagal tutup shift ke server:", err);
+      }
+    }
+
+    this.activeShift = null;
+    if (typeof window !== "undefined") {
+      localStorage.removeItem(POS_ACTIVE_SHIFT_KEY);
+    }
+    this.shiftClosureSuccess = `Shift kasir resmi ditutup dengan selisih Rp ${this.shiftDiscrepancy.toLocaleString("id-ID")}.`;
+    setTimeout(() => {
+      this.isShiftModalOpen = false;
+      this.shiftClosureSuccess = "";
+      this.focusSearchInput();
+    }, 1500);
+  }
+
+  async refreshShiftSummary() {
+    if (!this.activeShift) return;
+    try {
+      const res = await api.pos.getActiveShift(this.selectedBranchId);
+      if (res?.success && res.shift) {
+        this.shiftCashSales = Number(res.shift.cashSales ?? res.shift.currentCashSales ?? this.shiftCashSales);
+        this.shiftPettyCashOut = Number(res.shift.pettyCashOut || 0);
+        this.shiftPettyCashIn = Number(res.shift.pettyCashIn || 0);
+        this.shiftCashRefunds = Number(res.shift.cashRefunds ?? res.shift.currentCashRefunds ?? 0);
+      }
+    } catch (_) {}
+  }
+
   async syncBootstrap(targetBranchId: string) {
     this.isSyncingCatalog = true;
     try {
@@ -477,9 +597,24 @@ export class PosState {
         if (d.branch?.id) this.selectedBranchId = d.branch.id;
         if (d.customers && d.customers.length > 0) this.customers = d.customers;
         if (d.cashierShifts) {
-          this.activeShift = d.cashierShifts;
-          this.shiftInitialCash = d.cashierShifts.startingCash || 0;
-          this.shiftActualCash = d.cashierShifts.startingCash || 0;
+          const shiftData: CashierShift = {
+            id: d.cashierShifts.id,
+            branchId: (d.cashierShifts as any).branchId || targetBranchId,
+            cashierId: authStore.user?.id || "usr-1",
+            cashierName: authStore.user?.fullName || "Kasir",
+            shiftName: (d.cashierShifts as any).shiftName || ((d.cashierShifts as any).shiftNumber === 1 ? "Shift Pagi" : (d.cashierShifts as any).shiftNumber === 2 ? "Shift Siang" : "Shift Malam"),
+            startTime: d.cashierShifts.startTime,
+            startingCash: Number(d.cashierShifts.startingCash ?? (d.cashierShifts as any).initialCash ?? 0),
+            status: "OPEN"
+          };
+          this.activeShift = shiftData;
+          this.shiftInitialCash = shiftData.startingCash;
+          this.shiftActualCash = shiftData.startingCash;
+          if (typeof window !== "undefined") {
+            localStorage.setItem(POS_ACTIVE_SHIFT_KEY, JSON.stringify(shiftData));
+          }
+        } else if (!this.activeShift) {
+          this.restoreShiftFromStorage();
         }
         if (d.locations && d.locations.length > 0) {
           this.branchLocations = d.locations.map((l) => ({ id: l.id, name: l.name }));

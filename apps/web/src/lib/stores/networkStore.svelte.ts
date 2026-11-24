@@ -3,6 +3,27 @@ import { localDb, type LocalPendingSale } from "@apoteku/db/client-indexeddb";
 import { api } from "../services/api.js";
 import { alertStore } from "./alertStore.svelte.js";
 
+function normalizeCustomerType(raw: any): "UMUM" | "RESEP" | "GROSIR" | "MEMBER" | "DELIVERY" {
+  if (!raw || typeof raw !== "string") return "UMUM";
+  const s = raw.toUpperCase().trim();
+  if (s.includes("RESEP") || s.includes("PRESCRIPTION")) return "RESEP";
+  if (s.includes("GROSIR") || s.includes("WHOLESALE")) return "GROSIR";
+  if (s.includes("MEMBER")) return "MEMBER";
+  if (s.includes("DELIVERY") || s.includes("ANTAR")) return "DELIVERY";
+  return "UMUM";
+}
+
+function normalizePaymentMethod(raw: any): "CASH" | "QRIS" | "EDC_DEBIT" | "EDC_CREDIT" | "TRANSFER" | "TEMPO" {
+  if (!raw || typeof raw !== "string") return "CASH";
+  const s = raw.toUpperCase().trim();
+  if (s === "QRIS") return "QRIS";
+  if (s === "DEBIT" || s === "EDC_DEBIT") return "EDC_DEBIT";
+  if (s === "CREDIT" || s === "EDC_CREDIT") return "EDC_CREDIT";
+  if (s === "TRANSFER") return "TRANSFER";
+  if (s === "TEMPO") return "TEMPO";
+  return "CASH";
+}
+
 export class NetworkState {
   isOnline = $state(true);
   isSimulatedOffline = $state(false);
@@ -95,7 +116,7 @@ export class NetworkState {
           // 1. Potong batch lokal yang dialokasikan FEFO
           if (item.batches && Array.isArray(item.batches)) {
             for (const b of item.batches) {
-              if (b.batchId && b.batchId !== "batch-local-01") {
+              if (b.batchId && b.batchId !== "batch-local-01" && b.batchId !== "PENDING-RECON" && !b.batchId.startsWith("service-")) {
                 const batchRecord = await localDb.batchStocks.where("batchId").equals(b.batchId).first();
                 if (batchRecord) {
                   const newQty = Math.max(0, batchRecord.qtyBase - (b.quantity || 0));
@@ -350,12 +371,7 @@ export class NetworkState {
             | "CANCELLED",
           cashierUserId:
             p.cashierId || "01931818-8000-7000-8000-000000000003",
-          customerType: (p.customerType || "UMUM") as
-            | "UMUM"
-            | "RESEP"
-            | "GROSIR"
-            | "MEMBER"
-            | "DELIVERY",
+          customerType: normalizeCustomerType(p.customerType),
           customerId: p.customerId || null,
           patientName: p.patientName || p.customerName || null,
           doctorName: p.doctorName || null,
@@ -366,13 +382,7 @@ export class NetworkState {
           shippingCourier: p.shippingCourier || p.deliveryCourier || null,
           serviceFee: Number(p.serviceFee || 0),
           serviceFeeNote: p.serviceFeeNote || null,
-          paymentMethod: (p.paymentMethod || "CASH") as
-            | "CASH"
-            | "QRIS"
-            | "EDC_DEBIT"
-            | "EDC_CREDIT"
-            | "TRANSFER"
-            | "TEMPO",
+          paymentMethod: normalizePaymentMethod(p.paymentMethod),
           subtotal: Number(p.subtotal || 0),
           discountPercent: Number(p.discountPercent || 0),
           discountAmount: Number(p.invoiceDiscount || p.discountAmount || 0),

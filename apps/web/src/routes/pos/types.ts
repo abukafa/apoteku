@@ -44,4 +44,4 @@ export interface Courier {
   defaultCost?: number;
 }
 
-export type PaymentMethod = "CASH" | "QRIS" | "DEBIT" | "TRANSFER" | "TEMPO";
+export type PaymentMethod = "CASH" | "QRIS" | "DEBIT" | "EDC_DEBIT" | "EDC_CREDIT" | "TRANSFER" | "TEMPO";

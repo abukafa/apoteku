@@ -22,6 +22,18 @@ export function allocateBatches(product: Product, requiredUnits: number) {
     ];
   }
 
+  // Transaksi saat stok 0: gunakan batch penampung PENDING-RECON
+  if (getAvailableStock(product) <= 0) {
+    return [
+      {
+        batchId: "PENDING-RECON",
+        batchNumber: "PENDING-RECON",
+        expiryDate: "(Pending)",
+        quantity: requiredUnits
+      }
+    ];
+  }
+
   const candidates = [...product.batches]
     .sort((a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime())
     .map((b) => ({
@@ -41,9 +53,9 @@ export function allocateBatches(product: Product, requiredUnits: number) {
 
   if (result.remainingRequiredBase > 0) {
     allocated.push({
-      batchId: "batch-local-01",
-      batchNumber: "UNBATCHED",
-      expiryDate: "-",
+      batchId: "PENDING-RECON",
+      batchNumber: "PENDING-RECON",
+      expiryDate: "(Pending)",
       quantity: result.remainingRequiredBase
     });
   }
@@ -59,6 +71,7 @@ export function buildNewCartItem(
   defaultTuslah = 1000,
   defaultEmbalase = 500
 ): CartItem {
+  const isZeroStock = getAvailableStock(product) <= 0;
   const selectedUnitObj = product.units[unitIndex] || product.units[0];
   const unitPrice = Math.round(selectedUnitObj.prices[currentPriceTier] || selectedUnitObj.prices.general || 0);
   const batchAllocations = allocateBatches(product, selectedUnitObj.multiplier);
@@ -79,9 +92,10 @@ export function buildNewCartItem(
     subtotal: unitPrice,
     batches: batchAllocations,
     isPrescription: isAutoResep,
+    isZeroStockPending: isZeroStock,
     dosageInstruction: product.dosage || "3 x 1 sehari sesudah makan",
-    selectedBatchNo: primaryBatch?.batchNumber || "BATCH-REG",
-    selectedBatchExp: primaryBatch?.expiryDate || "12/2027",
+    selectedBatchNo: isZeroStock ? "PENDING-RECON" : (primaryBatch?.batchNumber || "BATCH-REG"),
+    selectedBatchExp: isZeroStock ? "(Pending)" : (primaryBatch?.expiryDate || "12/2027"),
     tuslahAmount: isAutoResep ? defaultTuslah : 0,
     embalaseAmount: isAutoResep ? defaultEmbalase : 0
   };

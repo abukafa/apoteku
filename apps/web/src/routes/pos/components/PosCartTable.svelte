@@ -78,7 +78,7 @@
         {#each cart as item, idx}
           {@const product = productMap.get(item.productId) || allCatalogProducts.find((p) => p.id === item.productId)}
           {@const itemRowTotal = item.isVoided ? 0 : (item.quantity * item.unitPrice) - (item.discountAmount || 0) + (item.tuslahAmount || 0) + (item.embalaseAmount || 0)}
-          <tr class="transition-colors border-b border-slate-200 {item.isVoided ? 'bg-rose-50/50 text-slate-400 opacity-75' : 'hover:bg-blue-50/20 focus-within:bg-blue-50/30'}">
+          <tr class="transition-colors border-b border-slate-200 {item.isVoided ? 'bg-rose-50/50 text-slate-400 opacity-75' : item.isZeroStockPending ? 'bg-amber-50/50 hover:bg-amber-50/70 focus-within:bg-amber-50/80' : 'hover:bg-blue-50/20 focus-within:bg-blue-50/30'}">
             <!-- 1. Rsp Checkbox Cell -->
             <td class="p-0 h-9 w-10 text-center border-r border-slate-200 align-middle">
               <input
@@ -95,7 +95,9 @@
             <td class="p-0 h-9 px-2 border-r border-slate-200 align-middle">
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-1.5 truncate">
-                  {#if item.sku === 'SYS-JASA'}
+                  {#if item.isZeroStockPending}
+                    <span class="flex-shrink-0 animate-pulse">⚠️</span>
+                  {:else if item.sku === 'SYS-JASA'}
                     <span class="px-1.5 py-0.2 rounded text-[9px] bg-emerald-100 text-emerald-800 font-bold border border-emerald-200 flex-shrink-0">JASA</span>
                   {:else if item.sku === 'SYS-ONGKIR'}
                     <span class="px-1.5 py-0.2 rounded text-[9px] bg-orange-100 text-orange-800 font-bold border border-orange-200 flex-shrink-0">ONGKIR</span>
@@ -138,12 +140,12 @@
             </td>
 
             <!-- 5. No. Batch Cell -->
-            <td class="p-0 h-9 w-24 px-2 border-r border-slate-200 align-middle font-mono text-[11px] text-slate-700 truncate">
+            <td class="p-0 h-9 w-24 px-2 border-r border-slate-200 align-middle font-mono text-[11px] {item.isZeroStockPending ? 'text-amber-700 font-bold' : 'text-slate-700'} truncate">
               {item.sku === 'SYS-JASA' || item.sku === 'SYS-ONGKIR' ? '-' : (item.selectedBatchNo || "REGULER")}
             </td>
 
             <!-- 6. Exp. Date Cell -->
-            <td class="p-0 h-9 w-24 px-2 border-r border-slate-200 align-middle font-mono text-[11px] text-slate-600">
+            <td class="p-0 h-9 w-24 px-2 border-r border-slate-200 align-middle font-mono text-[11px] {item.isZeroStockPending ? 'text-amber-700 font-semibold' : 'text-slate-600'}">
               {item.sku === 'SYS-JASA' || item.sku === 'SYS-ONGKIR' ? '-' : (item.selectedBatchExp || "-")}
             </td>
 

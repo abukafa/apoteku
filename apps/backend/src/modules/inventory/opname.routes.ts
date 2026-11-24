@@ -190,7 +190,7 @@ async function executeRecordOpname({
         }
 
         const systemQty = Number(item.systemQty || 0);
-        const actualQty = Math.max(0, Number(item.actualQty || 0));
+        const actualQty = Math.max(0, Number(item.actualQty ?? item.physicalQty ?? 0));
         const costPerUnit = Number(item.costPerUnit || 0);
         const discrepancy = calculateStockDifference(systemQty, actualQty, costPerUnit);
         const diffQty = discrepancy.differenceQty;

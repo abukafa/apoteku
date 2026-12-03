@@ -677,14 +677,33 @@
       alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang mengubah peran pengguna (settings:users:manage).");
       return;
     }
+    const existing = users.find((u) => u.id === userId);
+    if (existing && existing.role === newRole) return;
     try {
       const res = await api.users.update(userId, { role: newRole });
       if (res.success) {
-        users = users.map((u) => (u.id === userId ? { ...u, role: newRole } : u));
+        const updatedPerms = res.data?.permissions;
+        users = users.map((u) =>
+          u.id === userId
+            ? { ...u, role: newRole, ...(Array.isArray(updatedPerms) ? { permissions: updatedPerms } : {}) }
+            : u
+        );
+        if (authStore.user?.id === userId) {
+          authStore.setUserSession({
+            ...authStore.user,
+            role: newRole as any,
+            ...(Array.isArray(updatedPerms) ? { permissions: updatedPerms } : {})
+          });
+        }
         saveSuccessMessage = `Peran pengguna berhasil diubah ke ${newRole}`;
+        alertStore.toast(`Peran pengguna berhasil diubah ke ${newRole}`, "success");
         setTimeout(() => (saveSuccessMessage = ""), 3000);
+      } else {
+        users = users.map((u) => ({ ...u }));
+        alertStore.danger("Gagal Mengubah Peran", res.error || "Gagal menyimpan perubahan peran pengguna.");
       }
     } catch (e: any) {
+      users = users.map((u) => ({ ...u }));
       alertStore.danger("Gagal Mengubah Peran", e.message || "Terjadi kesalahan sistem saat mengubah peran.");
     }
   }
@@ -694,24 +713,48 @@
       alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang memindahkan cabang staf (settings:users:manage).");
       return;
     }
+    const normalizedBranchId = newBranchId && newBranchId !== "ALL" ? newBranchId : "ALL";
+    const existing = users.find((u) => u.id === userId);
+    const currentBranchId = existing?.branchId || "ALL";
+    if (existing && currentBranchId === normalizedBranchId) return;
     try {
-      const branchIdToSend = newBranchId === "ALL" ? null : newBranchId;
+      const branchIdToSend = normalizedBranchId === "ALL" ? null : normalizedBranchId;
       const res = await api.users.update(userId, { branchId: branchIdToSend as any });
       if (res.success) {
-        const br = branches.find((b) => b.id === newBranchId);
-        const branchName = newBranchId === "ALL" ? "Semua Cabang" : (br?.name || "Cabang Apotek");
-        users = users.map((u) => (u.id === userId ? { ...u, branchId: newBranchId, branchName } : u));
+        const br = branches.find((b) => b.id === normalizedBranchId);
+        const branchName =
+          normalizedBranchId === "ALL"
+            ? "Semua Cabang"
+            : (res.data?.branchName && res.data.branchName !== "Cabang Apotek"
+                ? res.data.branchName
+                : br?.name || "Cabang Apotek");
+        users = users.map((u) =>
+          u.id === userId
+            ? {
+                ...u,
+                branchId: normalizedBranchId,
+                assignedBranchId: normalizedBranchId,
+                branchName
+              }
+            : u
+        );
         if (authStore.user?.id === userId) {
           authStore.setUserSession({
             ...authStore.user,
-            branchId: newBranchId,
-            assignedBranchId: newBranchId,
+            branchId: normalizedBranchId,
+            assignedBranchId: normalizedBranchId,
             branchName
           });
         }
+        saveSuccessMessage = `Cabang penugasan berhasil diubah ke ${branchName}`;
         alertStore.toast(`Cabang penugasan berhasil diubah ke ${branchName}`, "success");
+        setTimeout(() => (saveSuccessMessage = ""), 3000);
+      } else {
+        users = users.map((u) => ({ ...u }));
+        alertStore.danger("Gagal Mengubah Cabang", res.error || "Gagal menyimpan perubahan cabang staf.");
       }
     } catch (e: any) {
+      users = users.map((u) => ({ ...u }));
       alertStore.danger("Gagal Mengubah Cabang", e.message || "Terjadi kesalahan sistem saat memindahkan cabang.");
     }
   }
@@ -3076,12 +3119,14 @@
               <td class="py-3.5 px-4 text-slate-600 font-semibold max-w-[180px]">
                 {#if canManageUsers && branches.length > 0}
                   <Select
+                    size="sm"
+                    minMenuWidth={230}
                     value={u.branchId || "ALL"}
-                    onchange={(e) => handleUpdateUserBranch(u.id, e.currentTarget.value)}
-                    class="max-w-[150px] text-slate-700 text-[11px] font-medium rounded-lg px-2 py-1 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue cursor-pointer"
+                    onchange={(newBranchId) => handleUpdateUserBranch(u.id, String(newBranchId))}
+                    class="w-44 [&>button]:!py-1 [&>button]:!px-2.5 [&>button]:!text-[11px] [&>button]:!font-medium [&>button]:!rounded-lg"
                     options={[
-                      { value: "ALL", label: "🌐 ALL (Semua Cabang)" },  
-                      ...branches.map(b => ({value:b.id, label: `${b.code} - ${b.name}`}))
+                      { value: "ALL", label: "🌐 ALL (Semua Cabang)" },
+                      ...branches.map((b) => ({ value: b.id, label: `${b.code} - ${b.name}` }))
                     ]}
                   />
                 {:else}
@@ -3940,6 +3985,7 @@
               id="nu-branch"
               bind:value={newUserForm.branchId}
               options={[
+                { value: "ALL", label: "🌐 ALL (Semua Cabang)" },
                 ...branches.map((b: any) => ({
                   value: b.id,
                   label: `${b.code} - ${b.name}`
@@ -4411,7 +4457,6 @@
           <Select
             id="service-form-category"
             bind:value={serviceForm.category}
-            // class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:ring-2 focus:ring-brand-blue"
             options={[
               { value: "PEMERIKSAAN", label: "PEMERIKSAAN (Tes Lab Sederhana / Gula / Asam Urat / Tensi)" },
               { value: "TINDAKAN", label: "TINDAKAN (Injeksi, Perawatan Luka, Nebulizer, dll.)" },

@@ -71,6 +71,20 @@ function humanizeApiError(status: number, statusText: string, errorText: string)
     }
   } catch (_) {}
 
+  // Tangani respons HTML dari gateway/proxy (ngrok ERR_NGROK_3004, 502/503/504)
+  const trimmed = (errorText || "").trim();
+  const isHtmlResponse = trimmed.startsWith("<!DOCTYPE") || trimmed.startsWith("<html");
+  if (isHtmlResponse || status === 502 || status === 503 || status === 504) {
+    if (trimmed.includes("ERR_NGROK_3004")) {
+      return new Error(
+        "Koneksi ke server sempat terputus di gateway ngrok (503). Silakan coba ulangi aksi Anda."
+      );
+    }
+    return new Error(
+      `Server sedang sibuk atau koneksi gateway terputus (${status}). Silakan coba beberapa saat lagi.`
+    );
+  }
+
   // Fallback pesan error jaringan umum
   return new Error(`API ${status} [${statusText}]: ${errorText}`);
 }
@@ -92,11 +106,22 @@ export async function apiFetch<T>(
   if (userId) reqHeaders["x-user-id"] = userId;
 
   const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+  const method = (rest.method || "GET").toUpperCase();
+  const canRetryTransient = method === "GET" || method === "PUT" || method === "HEAD" || method === "OPTIONS";
 
-  const res = await fetch(url, {
+  let res = await fetch(url, {
     ...rest,
     headers: reqHeaders
   });
+
+  // Auto-retry 1x untuk gangguan gateway sementara (502/503/504 seperti stale keep-alive / ERR_NGROK_3004)
+  if (!res.ok && canRetryTransient && (res.status === 502 || res.status === 503 || res.status === 504)) {
+    await new Promise((r) => setTimeout(r, 350));
+    res = await fetch(url, {
+      ...rest,
+      headers: reqHeaders
+    });
+  }
 
   if (!res.ok) {
     const errorText = await res.text().catch(() => "Unknown network error");

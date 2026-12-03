@@ -452,6 +452,7 @@ class TransferService {
         discrepancyQty: schema.stockTransferItems.discrepancyQtyBase,
         discrepancyReason: schema.stockTransferItems.discrepancyReason,
         costPerUnit: schema.stockTransferItems.costPerUnit,
+        referenceBuyPriceBase: schema.products.referenceBuyPriceBase,
         unit: schema.products.baseUnit
       })
       .from(schema.stockTransferItems)
@@ -499,6 +500,54 @@ class TransferService {
       const dateStr = t.transferDate ? new Date(t.transferDate).toISOString() : "";
       const recDateStr = t.receivedDate ? new Date(t.receivedDate).toISOString() : undefined;
 
+      const formattedItems = items.map((it) => {
+        const baseUnit = String(it.unit || "PCS").trim().toUpperCase();
+        const prodUnits = unitsByProduct.get(it.productId) || [
+          { unitName: baseUnit, conversionFactor: 1, isBaseUnit: true }
+        ];
+        const qty = Number(it.qty);
+        const receivedQty = it.receivedQty !== null ? Number(it.receivedQty) : undefined;
+        const costPerUnit =
+          Number(it.costPerUnit || 0) || Number(it.referenceBuyPriceBase || 0);
+        const subtotal = Math.round(qty * costPerUnit * 100) / 100;
+        const receivedSubtotal =
+          receivedQty !== undefined
+            ? Math.round(receivedQty * costPerUnit * 100) / 100
+            : undefined;
+        return {
+          lineNo: it.lineNo,
+          productId: it.productId,
+          productName: it.productName || "Obat",
+          sku: it.sku || "",
+          batchId: it.batchId,
+          batchNumber: it.batchNumber || "BATCH-REG",
+          expiryDate: it.expiryDate || null,
+          qty,
+          receivedQty,
+          discrepancyQty: Number(it.discrepancyQty || 0),
+          discrepancyReason: it.discrepancyReason || undefined,
+          costPerUnit,
+          subtotal,
+          receivedSubtotal,
+          unit: baseUnit,
+          units: prodUnits,
+          status: normalizedStatus
+        };
+      });
+
+      const totalValue =
+        Math.round(
+          formattedItems.reduce((sum, item) => sum + Number(item.subtotal || 0), 0) * 100
+        ) / 100;
+      const totalReceivedValue = isReceived
+        ? Math.round(
+            formattedItems.reduce(
+              (sum, item) => sum + Number(item.receivedSubtotal ?? item.subtotal ?? 0),
+              0
+            ) * 100
+          ) / 100
+        : undefined;
+
       return {
         id: t.id,
         transferNumber: t.transferNumber,
@@ -515,29 +564,9 @@ class TransferService {
         status: normalizedStatus,
         notes: t.notes || "",
         receiptNotes: t.receiptNotes || "",
-        items: items.map((it) => {
-          const baseUnit = String(it.unit || "PCS").trim().toUpperCase();
-          const prodUnits = unitsByProduct.get(it.productId) || [
-            { unitName: baseUnit, conversionFactor: 1, isBaseUnit: true }
-          ];
-          return {
-            lineNo: it.lineNo,
-            productId: it.productId,
-            productName: it.productName || "Obat",
-            sku: it.sku || "",
-            batchId: it.batchId,
-            batchNumber: it.batchNumber || "BATCH-REG",
-            expiryDate: it.expiryDate || null,
-            qty: Number(it.qty),
-            receivedQty: it.receivedQty !== null ? Number(it.receivedQty) : undefined,
-            discrepancyQty: Number(it.discrepancyQty || 0),
-            discrepancyReason: it.discrepancyReason || undefined,
-            costPerUnit: Number(it.costPerUnit || 0),
-            unit: baseUnit,
-            units: prodUnits,
-            status: normalizedStatus
-          };
-        })
+        totalValue,
+        totalReceivedValue,
+        items: formattedItems
       };
     });
   }

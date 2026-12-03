@@ -1,0 +1,25 @@
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	# Backend API, media uploads, healthcheck, and Swagger docs
+	handle /api/* {
+		reverse_proxy backend:3001
+	}
+
+	handle /uploads/* {
+		reverse_proxy backend:3001
+	}
+
+	handle /health {
+		reverse_proxy backend:3001
+	}
+
+	handle /swagger* {
+		reverse_proxy backend:3001
+	}
+
+	# Frontend SvelteKit (Node adapter)
+	handle {
+		reverse_proxy web:3000
+	}
+}

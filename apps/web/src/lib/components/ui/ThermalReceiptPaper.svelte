@@ -35,11 +35,6 @@
           SIA: {receipt.sia || tenantStore.current.siaNumber}
         </div>
       {/if}
-      {#if receipt.pharmacistName || tenantStore.current.pharmacistName}
-        <div class="text-[9.5px] text-slate-500 break-words">
-          Apoteker: {receipt.pharmacistName || tenantStore.current.pharmacistName}
-        </div>
-      {/if}
       {#if receipt.isReprint}
         <div class="text-[9px] font-black uppercase tracking-wider text-amber-800 bg-amber-50 py-0.5 px-1 rounded mt-1 border border-amber-200">
           ** CETAK ULANG / COPY STRUK **

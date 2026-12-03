@@ -4,6 +4,7 @@ import { eq, or, and, sql } from "drizzle-orm";
 import {
   ROLE_PERMISSIONS,
   resolveEffectivePermissions,
+  isValidRole,
   type UserRole,
   extractDomainFromUrl,
   validateUsername,
@@ -779,9 +780,33 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         }
 
         const updateData: Record<string, any> = {};
-        if (body.role !== undefined) updateData.role = body.role;
+        if (body.role !== undefined) {
+          const normalizedRole = body.role.trim().toUpperCase();
+          if (!isValidRole(normalizedRole)) {
+            set.status = 400;
+            return { success: false, error: `Peran pengguna tidak valid: ${body.role}` };
+          }
+          updateData.role = normalizedRole;
+        }
+        let resolvedBranchName: string | null = null;
         if (body.branchId !== undefined) {
-          updateData.branchId = (!body.branchId || body.branchId === "ALL") ? null : body.branchId;
+          const rawBranch = typeof body.branchId === "string" ? body.branchId.trim() : "";
+          if (!rawBranch || rawBranch.toUpperCase() === "ALL") {
+            updateData.branchId = null;
+            resolvedBranchName = "Semua Cabang";
+          } else {
+            const [targetBranch] = await db
+              .select({ id: schema.branches.id, name: schema.branches.name })
+              .from(schema.branches)
+              .where(eq(schema.branches.id, rawBranch))
+              .limit(1);
+            if (!targetBranch) {
+              set.status = 400;
+              return { success: false, error: "Cabang tujuan tidak ditemukan di database." };
+            }
+            updateData.branchId = targetBranch.id;
+            resolvedBranchName = targetBranch.name;
+          }
         }
         if (body.fullName !== undefined) updateData.fullName = body.fullName.trim();
         if (body.email !== undefined) updateData.email = body.email.trim();
@@ -792,6 +817,11 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         }
         if (body.isActive !== undefined) updateData.isActive = body.isActive;
         if (body.customPermissions !== undefined) updateData.customPermissions = body.customPermissions;
+
+        if (Object.keys(updateData).length === 0) {
+          set.status = 400;
+          return { success: false, error: "Tidak ada data perubahan yang dikirimkan." };
+        }
 
         const [updated] = await db
           .update(schema.users)
@@ -810,14 +840,26 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         const permissions = resolveEffectivePermissions(updated.role as UserRole, customUserPerms);
         const isAllAssigned = !updated.branchId || updated.branchId === "ALL";
 
+        if (!resolvedBranchName && !isAllAssigned && updated.branchId) {
+          const [br] = await db
+            .select({ name: schema.branches.name })
+            .from(schema.branches)
+            .where(eq(schema.branches.id, updated.branchId))
+            .limit(1);
+          resolvedBranchName = br?.name || "Cabang Apotek";
+        }
+
+        const { passwordHash: _passwordHash, pin: _pin, ...safeUser } = updated;
+
         return {
           success: true,
           message: `Hak akses / data pengguna ${updated.fullName} berhasil diperbarui`,
           data: {
-            ...updated,
+            ...safeUser,
+            hasPin: Boolean(_pin),
             branchId: isAllAssigned ? "ALL" : updated.branchId,
             assignedBranchId: isAllAssigned ? "ALL" : updated.branchId,
-            branchName: isAllAssigned ? "Semua Cabang" : (updated.branchId ? "Cabang Apotek" : "Semua Cabang"),
+            branchName: isAllAssigned ? "Semua Cabang" : (resolvedBranchName || "Cabang Apotek"),
             customPermissions: customUserPerms,
             permissions
           }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Clock, X, CheckCircle2, AlertCircle, Banknote, DollarSign } from "lucide-svelte";
   import { portal } from "$lib/actions/portal";
+  import Select from "$lib/components/ui/Select.svelte";
   import CashDenominationCounter from "$lib/components/pos/CashDenominationCounter.svelte";
   import type { CashierShift, DenominationCounts } from "../types";
 
@@ -139,15 +140,11 @@
 
           <div>
             <label for="pos-shift-select" class="font-bold text-slate-700 block mb-1">Pilihan Shift:</label>
-            <select
+            <Select
               id="pos-shift-select"
               bind:value={selectedShiftValue}
-              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-            >
-              {#each SHIFT_TEMPLATES as t}
-                <option value={t.value}>{t.label}</option>
-              {/each}
-            </select>
+              options={SHIFT_TEMPLATES}
+            />
           </div>
 
           <div>

@@ -25,6 +25,23 @@
 
   let { pos }: { pos: PosState } = $props();
 
+  let wasPostCheckoutModalOpen = $state(false);
+  $effect(() => {
+    const isAnyPostCheckoutOpen = Boolean(
+      pos.showReceiptModal ||
+      pos.showEtiketModal ||
+      pos.showDeliverySlipModal ||
+      pos.showB2bInvoiceModal
+    );
+    if (wasPostCheckoutModalOpen && !isAnyPostCheckoutOpen) {
+      // Transaksi baru setelah pembayaran selesai: otomatis fokus ke nama barang di mode umum
+      if (pos.customerTypeDropdown === "general" && !pos.isTerminalLocked) {
+        pos.focusSearchInput();
+      }
+    }
+    wasPostCheckoutModalOpen = isAnyPostCheckoutOpen;
+  });
+
   $effect(() => {
     if (pos.isShiftModalOpen && pos.activeShift) {
       pos.refreshShiftSummary();

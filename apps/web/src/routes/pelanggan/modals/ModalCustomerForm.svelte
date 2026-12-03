@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Users, X } from "lucide-svelte";
   import { portal } from "$lib/actions/portal";
+  import Select from "$lib/components/ui/Select.svelte";
   import type { CustomerState } from "../customerController.svelte";
 
   let { ctrl }: { ctrl: CustomerState } = $props();
@@ -73,16 +74,16 @@
 
         <div>
           <label for="cust-tier" class="font-bold text-slate-700 block mb-1">Kategori Tingkat Harga</label>
-          <select
+          <Select
             id="cust-tier"
             bind:value={ctrl.customerForm.customerType}
-            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-800 cursor-pointer"
-          >
-            <option value="UMUM">UMUM (Harga Reguler)</option>
-            <option value="MEMBER">MEMBER (Diskon Khusus Pelanggan Setia)</option>
-            <option value="RESEP">RESEP (Pasien Resep Dokter)</option>
-            <option value="GROSIR">GROSIR (Bidan / Klinik / Partai Besar)</option>
-          </select>
+            options={[
+              { value: "UMUM", label: "UMUM (Harga Reguler)" },
+              { value: "MEMBER", label: "MEMBER (Diskon Khusus Pelanggan Setia)" },
+              { value: "RESEP", label: "RESEP (Pasien Resep Dokter)" },
+              { value: "GROSIR", label: "GROSIR (Bidan / Klinik / Partai Besar)" },
+            ]}
+          />
         </div>
 
         <div>

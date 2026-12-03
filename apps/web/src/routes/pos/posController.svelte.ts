@@ -244,7 +244,14 @@ export class PosState {
   });
 
   focusSearchInput() {
+    if (typeof window === "undefined") return;
     this.fastSearchInputEl?.focus();
+    // Cadangan timeout kecil untuk menjamin fokus saat transisi modal atau render DOM
+    setTimeout(() => {
+      if (this.customerTypeDropdown === "general" && !this.isTerminalLocked) {
+        this.fastSearchInputEl?.focus();
+      }
+    }, 50);
   }
 
   changePriceTier(tier: PriceTier) {

@@ -1,5 +1,7 @@
 import { browser } from "$app/environment";
+import { goto } from "$app/navigation";
 import { api } from "../services/api";
+import { alertStore } from "./alertStore.svelte";
 import { tenantStore } from "./tenantStore.svelte";
 import {
   hasPermission,
@@ -39,6 +41,17 @@ const STORAGE_KEY_USER = "apoteku_session_user";
 const STORAGE_KEY_TOKEN = "apoteku_session_token";
 const STORAGE_KEY_LOCKED = "apoteku_pos_terminal_locked";
 
+interface AuthSyncMessage {
+  type: "AUTH_LOGIN" | "AUTH_LOGOUT" | "AUTH_BRANCH_CHANGED" | "AUTH_LOCK_STATE";
+  senderTabId: string;
+  timestamp: number;
+  user?: ActiveUser;
+  token?: string;
+  branchId?: string;
+  branchName?: string;
+  isLocked?: boolean;
+}
+
 const DEFAULT_SUPERADMIN: ActiveUser = {
   id: "3432e172-c93c-4bbf-b920-83235c2cad79",
   username: "superadmin",
@@ -60,6 +73,12 @@ export class AuthState {
   accessToken = $state<string | null>(null);
   refreshToken = $state<string | null>(null);
   isLockedOffline = $state<boolean>(false);
+
+  private tabId: string = typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : Math.random().toString(36).substring(2, 10);
+  private syncChannel: BroadcastChannel | null = null;
+  private isProcessingSync: boolean = false;
 
   isAuthenticated = $derived(this.user !== null);
   isAllBranches = $derived(
@@ -97,8 +116,166 @@ export class AuthState {
         console.error("Failed to restore auth session:", err);
         this.user = null;
       }
+
+      this.initMultiTabSync();
     } else {
       this.user = null;
+    }
+  }
+
+  private initMultiTabSync() {
+    if (!browser) return;
+
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        this.syncChannel = new BroadcastChannel("apoteku_auth_sync");
+        this.syncChannel.onmessage = (event) => {
+          if (event?.data && typeof event.data === "object" && event.data.senderTabId !== this.tabId) {
+            this.handleIncomingSync(event.data as AuthSyncMessage);
+          }
+        };
+      } catch (e) {
+        console.warn("BroadcastChannel failed to initialize:", e);
+      }
+    }
+
+    // Fallback native storage event (otomatis aktif di semua tab lain saat localStorage berubah)
+    window.addEventListener("storage", (event) => {
+      if (this.isProcessingSync) return;
+      if (event.key === STORAGE_KEY_USER) {
+        this.handleStorageUserChange(event.newValue);
+      } else if (event.key === STORAGE_KEY_LOCKED) {
+        this.isLockedOffline = event.newValue === "true";
+      }
+    });
+  }
+
+  private broadcast(payload: Omit<AuthSyncMessage, "senderTabId" | "timestamp">) {
+    if (!browser) return;
+    const msg: AuthSyncMessage = {
+      ...payload,
+      senderTabId: this.tabId,
+      timestamp: Date.now()
+    };
+    try {
+      this.syncChannel?.postMessage(msg);
+    } catch (e) {
+      console.warn("Failed to broadcast auth message:", e);
+    }
+  }
+
+  private handleIncomingSync(msg: AuthSyncMessage) {
+    this.isProcessingSync = true;
+    try {
+      switch (msg.type) {
+        case "AUTH_LOGIN":
+          if (msg.user) {
+            this.handleAccountSync(msg.user, msg.token || "jwt-session-access");
+          }
+          break;
+        case "AUTH_LOGOUT":
+          this.handleLogoutSync();
+          break;
+        case "AUTH_BRANCH_CHANGED":
+          if (this.user && msg.branchId) {
+            this.user.branchId = msg.branchId;
+            if (msg.branchName) this.user.branchName = msg.branchName;
+            alertStore.toast(`Cabang dialihkan ke ${msg.branchName || msg.branchId} dari tab lain.`, "info", "Cabang Diperbarui");
+          }
+          break;
+        case "AUTH_LOCK_STATE":
+          if (msg.isLocked !== undefined) {
+            this.isLockedOffline = msg.isLocked;
+          }
+          break;
+      }
+    } finally {
+      setTimeout(() => {
+        this.isProcessingSync = false;
+      }, 50);
+    }
+  }
+
+  private handleStorageUserChange(newValue: string | null) {
+    if (!newValue) {
+      this.handleLogoutSync();
+    } else {
+      try {
+        const parsed = JSON.parse(newValue);
+        const storedToken = localStorage.getItem(STORAGE_KEY_TOKEN) || "jwt-session-access";
+        this.handleAccountSync(parsed, storedToken);
+      } catch (err) {
+        console.warn("Failed to parse user from storage event:", err);
+      }
+    }
+  }
+
+  private handleAccountSync(newUser: ActiveUser, token: string) {
+    const previousUser = this.user;
+
+    // Skenario 1: Tab saat ini belum ada user yang login (misal tab terbuka di /login)
+    if (!previousUser) {
+      this.user = newUser;
+      this.accessToken = token;
+      this.refreshToken = "jwt-session-refresh";
+      this.isLockedOffline = false;
+      alertStore.toast(`Terhubung otomatis sebagai ${newUser.fullName} (${newUser.role}) dari tab lain.`, "success", "Sesi Aktif Terdeteksi");
+      if (typeof window !== "undefined" && (window.location.pathname.startsWith("/login") || window.location.pathname.startsWith("/register"))) {
+        goto(this.getDefaultRoute(), { replaceState: true });
+      }
+      return;
+    }
+
+    // Skenario 2: User yang sama (hanya update profile/permissions/cabang)
+    if (previousUser.id === newUser.id) {
+      this.user = newUser;
+      this.accessToken = token;
+      return;
+    }
+
+    // Skenario 3: KONFLIK SESI - Akun berbeda login di tab lain!
+    // Segera perbarui state in-memory agar konsisten dengan storage (mencegah split-brain token)
+    const prevName = previousUser.fullName;
+    const prevRole = previousUser.role;
+    const newName = newUser.fullName;
+    const newRole = newUser.role;
+
+    this.user = newUser;
+    this.accessToken = token;
+    this.refreshToken = "jwt-session-refresh";
+    this.isLockedOffline = false;
+
+    // Tampilkan modal peringatan darurat & blokir aksi sampai halaman dimuat ulang
+    alertStore.show({
+      type: "warning",
+      title: "Peringatan Sesi: Akun Berganti di Tab Lain",
+      message: `Sesi login pada browser ini telah dialihkan ke akun "${newName}" (${newRole}).`,
+      details: [
+        `Akun sebelumnya di tab ini: ${prevName} (${prevRole})`,
+        `Akun aktif saat ini: ${newName} (${newRole})`,
+        "Satu browser/terminal apotek hanya menggunakan 1 akun aktif pada satu waktu demi integritas kasir dan audit transaksi.",
+        "Halaman ini akan dimuat ulang untuk menyesuaikan hak akses dan data akun yang baru."
+      ],
+      confirmText: "Muat Ulang Halaman Sekarang",
+      showCloseButton: false,
+      autoClose: 6000
+    }).then(() => {
+      if (typeof window !== "undefined") {
+        window.location.reload();
+      }
+    });
+  }
+
+  private handleLogoutSync() {
+    if (!this.user) return;
+    this.user = null;
+    this.accessToken = null;
+    this.refreshToken = null;
+    this.isLockedOffline = false;
+
+    alertStore.toast("Sesi telah berakhir karena akun keluar di tab lain.", "info", "Logout Lintas Tab");
+    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+      goto("/login", { replaceState: true });
     }
   }
 
@@ -118,6 +295,12 @@ export class AuthState {
       localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(user));
       localStorage.setItem(STORAGE_KEY_TOKEN, tokens.access);
       localStorage.removeItem(STORAGE_KEY_LOCKED);
+
+      this.broadcast({
+        type: "AUTH_LOGIN",
+        user,
+        token: tokens.access
+      });
     }
   }
 
@@ -333,6 +516,11 @@ export class AuthState {
     };
     if (browser) {
       localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(this.user));
+      this.broadcast({
+        type: "AUTH_BRANCH_CHANGED",
+        branchId,
+        branchName: this.user.branchName
+      });
     }
   }
 
@@ -340,6 +528,10 @@ export class AuthState {
     this.isLockedOffline = true;
     if (browser) {
       localStorage.setItem(STORAGE_KEY_LOCKED, "true");
+      this.broadcast({
+        type: "AUTH_LOCK_STATE",
+        isLocked: true
+      });
     }
   }
 
@@ -359,6 +551,10 @@ export class AuthState {
         this.isLockedOffline = false;
         if (browser) {
           localStorage.removeItem(STORAGE_KEY_LOCKED);
+          this.broadcast({
+            type: "AUTH_LOCK_STATE",
+            isLocked: false
+          });
         }
         return { success: true };
       }
@@ -371,6 +567,10 @@ export class AuthState {
           this.isLockedOffline = false;
           if (browser) {
             localStorage.removeItem(STORAGE_KEY_LOCKED);
+            this.broadcast({
+              type: "AUTH_LOCK_STATE",
+              isLocked: false
+            });
           }
           return { success: true };
         }
@@ -385,6 +585,10 @@ export class AuthState {
       this.isLockedOffline = false;
       if (browser) {
         localStorage.removeItem(STORAGE_KEY_LOCKED);
+        this.broadcast({
+          type: "AUTH_LOCK_STATE",
+          isLocked: false
+        });
       }
       return true;
     }
@@ -401,6 +605,9 @@ export class AuthState {
       localStorage.removeItem(STORAGE_KEY_USER);
       localStorage.removeItem(STORAGE_KEY_TOKEN);
       localStorage.removeItem(STORAGE_KEY_LOCKED);
+      this.broadcast({
+        type: "AUTH_LOGOUT"
+      });
     }
   }
 

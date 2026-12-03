@@ -6,6 +6,7 @@
     Trash2,
     CheckCircle2
   } from "lucide-svelte";
+  import Select from "$lib/components/ui/Select.svelte";
   import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
   import { formatRupiah, calculateInvoiceLineNet } from "@apoteku/core";
   import { getSpCandidateUnits, resolvePurchaseUnitMeta } from "../utils";
@@ -185,23 +186,19 @@
                   {/if}
                 </div>
                 <div>
-                  <select
+                  <Select
                     aria-label="Satuan {item.productName}"
                     value={item.unit}
-                    onchange={(e) => {
-                      const selectedUnit = (e.currentTarget as HTMLSelectElement).value;
+                    onchange={(val: any) => {
+                      const selectedUnit = typeof val === "string" ? val : val?.currentTarget?.value || val;
                       item.unit = selectedUnit;
                       const m = resolveItemUnitMeta(item.productId || item.productName, selectedUnit);
                       item.conversionFactor = m.factor;
                       item.baseUnit = m.baseUnit;
                       item.hna = m.buyPrice;
                     }}
-                    class="w-20 flex-1 bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-40 disabled:bg-slate-100"
-                  >
-                    {#each rowUnitOptions as opt}
-                      <option value={opt.value}>{opt.label}</option>
-                    {/each}
-                  </select>
+                    options={rowUnitOptions}
+                  />
                   {#if poNumber !== "NONE" && item.qtyOrdered !== undefined}
                     {@const expectedTarget = item.qtyRemaining !== undefined ? item.qtyRemaining : item.qtyOrdered}
                     {#if item.qty === expectedTarget}

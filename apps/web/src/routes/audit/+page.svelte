@@ -1013,7 +1013,7 @@
   <!-- 1. HEADER HALAMAN -->
   <PageHeader
     title="Pusat Audit & Rekonsiliasi"
-    subtitle="Pencocokan mutasi stok, rekonsiliasi kasir, dan deteksi anomali fraud"
+    subtitle="Pencocokan mutasi stok, rekonsiliasi kasir, dan deteksi anomali & indikasi fraud"
   >
     {#snippet actions()}
       <div class="flex items-center gap-2.5">
@@ -1171,7 +1171,7 @@
     >
       <div class="flex items-center gap-2">
         <ShieldAlert class="w-4 h-4" />
-        <span>1. Temuan & Alur Audit</span>
+        <span>Temuan & Audit</span>
         {#if fraudCases.length > 0}
           <span class="px-2 py-0.5 rounded-full text-[10px] bg-purple-100 text-purple-700 font-bold">{fraudCases.length}</span>
         {/if}
@@ -1191,9 +1191,9 @@
     >
       <div class="flex items-center gap-2">
         <DollarSign class="w-4 h-4" />
-        <span>2. Rekonsiliasi Kasir</span>
+        <span>Rekonsiliasi</span>
         {#if totalCashDiscrepancy !== 0}
-          <span class="px-2 py-0.5 rounded-full text-[10px] bg-rose-100 text-rose-700 font-bold">Ada Selisih</span>
+          <span class="px-2 py-0.5 rounded-full text-[10px] bg-rose-100 text-rose-700 font-bold">selisih</span>
         {/if}
       </div>
       {#if activeTab === "CASH"}
@@ -1211,14 +1211,10 @@
     >
       <div class="flex items-center gap-2">
         <Package class="w-4 h-4" />
-        <span>3. Stok Opname</span>
+        <span>Stok Opname</span>
         {#if totalDiscrepantItemsCount > 0}
           <span class="px-2 py-0.5 rounded-full text-[10px] bg-rose-100 text-rose-700 font-bold">
-            {totalDiscrepantItemsCount} Item Selisih
-          </span>
-        {:else if stockAudits.length > 0}
-          <span class="px-2 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-700 font-bold">
-            Semua Sesuai
+            {totalDiscrepantItemsCount} 
           </span>
         {/if}
       </div>
@@ -1237,7 +1233,7 @@
     >
       <div class="flex items-center gap-2">
         <Ban class="w-4 h-4" />
-        <span>4. Log Pembatalan Kasir</span>
+        <span>Log Kasir</span>
         <span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-700 font-bold">{voidItems.length}</span>
       </div>
       {#if activeTab === "VOID"}
@@ -1255,10 +1251,10 @@
     >
       <div class="flex items-center gap-2">
         <Receipt class="w-4 h-4" />
-        <span>5. Audit Keuangan</span>
+        <span>Keuangan</span>
         {#if unverifiedFinanceCount > 0}
           <span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-100 text-amber-700 font-bold">
-            {unverifiedFinanceCount} Perlu Review
+            {unverifiedFinanceCount} 
           </span>
         {:else if financeAudits.length > 0}
           <span class="px-2 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-700 font-bold">
@@ -1697,36 +1693,36 @@
           </span>
 
           <!-- Akun Kas -->
-          <select
+          <Select
             bind:value={financeAccountFilter}
-            class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-semibold text-slate-700 focus:ring-1 focus:ring-teal-500"
-          >
-            <option value="ALL">Semua Akun Kas</option>
-            <option value="KAS_LACI">Kas Laci Kasir</option>
-            <option value="KAS_BRANKAS">Kas Brankas</option>
-            <option value="BANK_TRANSFER">Bank / Transfer</option>
-          </select>
+            options={[
+              { value: "ALL", label: "Semua Akun Kas" },
+              { value: "KAS_LACI", label: "Kas Laci Kasir" },
+              { value: "KAS_BRANKAS", label: "Kas Brankas" },
+              { value: "BANK_TRANSFER", label: "Bank / Transfer" },
+            ]}
+          />
 
           <!-- Tipe Mutasi -->
-          <select
+          <Select
             bind:value={financeTypeFilter}
-            class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-semibold text-slate-700 focus:ring-1 focus:ring-teal-500"
-          >
-            <option value="ALL">Semua Tipe (IN & OUT)</option>
-            <option value="IN">Kas Masuk (IN)</option>
-            <option value="OUT">Kas Keluar (OUT)</option>
-          </select>
+            options={[
+              { value: "ALL", label: "Semua Tipe (IN & OUT)" },
+              { value: "IN", label: "Kas Masuk (IN)" },
+              { value: "OUT", label: "Kas Keluar (OUT)" },
+            ]}
+          />
 
           <!-- Status Audit -->
-          <select
+          <Select
             bind:value={financeStatusFilter}
-            class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-semibold text-slate-700 focus:ring-1 focus:ring-teal-500"
-          >
-            <option value="ALL">Semua Status Audit</option>
-            <option value="ANOMALY">Anomali (Tanpa Bukti Dokumen)</option>
-            <option value="NEED_REVIEW">Perlu Review / Nominal Besar</option>
-            <option value="VERIFIED">Terverifikasi Bersih</option>
-          </select>
+            options={[
+              { value: "ALL", label: "Semua Status Audit" },
+              { value: "ANOMALY", label: "Anomali (Tanpa Bukti Dokumen)" },
+              { value: "NEED_REVIEW", label: "Perlu Review / Nominal Besar" },
+              { value: "VERIFIED", label: "Terverifikasi Bersih" },
+            ]}
+          />
         </div>
 
         {#if financeAccountFilter !== "ALL" || financeTypeFilter !== "ALL" || financeStatusFilter !== "ALL"}

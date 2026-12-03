@@ -8,6 +8,7 @@
   import { loadStoredHeldCarts, saveStoredHeldCarts } from "./cartOperations";
   import { handlePosKeydown, handlePosKeyup, type PosKeyNavContext } from "./keyboardNav";
   import { PosState } from "./posController.svelte";
+  import { generateInvoiceNo } from "./utils";
 
   import PosMobileBlocker from "./components/PosMobileBlocker.svelte";
   import PosHeader from "./components/PosHeader.svelte";
@@ -48,6 +49,11 @@
       pos.productMap = localData.productMap;
     }
     await pos.syncBootstrap(branchToUse);
+
+    // Auto-focus ke item nama barang / barcode jika berada di mode umum saat pertama kali masuk kasir
+    if (pos.customerTypeDropdown === "general" && !pos.isTerminalLocked) {
+      pos.focusSearchInput();
+    }
   });
 
   onDestroy(() => {
@@ -99,7 +105,12 @@
       });
       saveStoredHeldCarts(pos.heldCarts);
       pos.clearCart();
+      pos.currentInvoiceNo = generateInvoiceNo(pos.customerTypeDropdown);
+      pos.currentTransactionId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "01931818-" + Date.now().toString(16).padStart(12, "0");
       alertStore.toast("Draft disimpan ke antrean kasir (F7).", "success", "Draft Tersimpan");
+      if (pos.customerTypeDropdown === "general" && !pos.isTerminalLocked) {
+        pos.focusSearchInput();
+      }
     }
   }
 

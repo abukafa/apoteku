@@ -13,7 +13,7 @@
   interface Props {
     id?: string;
     value?: any;
-    options: Array<SelectOption | string>;
+    options: Array<SelectOption | string | number>;
     placeholder?: string;
     icon?: any;
     variant?: "default" | "white" | "soft" | "ghost";
@@ -22,6 +22,8 @@
     minMenuWidth?: number;
     disabled?: boolean;
     class?: string;
+    "aria-label"?: string;
+    ariaLabel?: string;
     onchange?: (value: any) => void;
   }
 
@@ -37,6 +39,8 @@
     minMenuWidth = 0,
     disabled = false,
     class: className = "",
+    "aria-label": ariaLabelProp,
+    ariaLabel,
     onchange
   }: Props = $props();
 
@@ -48,9 +52,11 @@
 
   let normalizedOptions = $derived<SelectOption[]>(
     options
-      .filter((opt): opt is SelectOption | string => opt !== null && opt !== undefined)
+      .filter((opt): opt is SelectOption | string | number => opt !== null && opt !== undefined)
       .map((opt) =>
-        typeof opt === "string" ? { value: opt, label: opt } : opt
+        typeof opt === "string" || typeof opt === "number"
+          ? { value: opt, label: String(opt) }
+          : opt
       )
   );
 
@@ -206,6 +212,7 @@
     onkeydown={handleKeydown}
     aria-haspopup="listbox"
     aria-expanded={isOpen}
+    aria-label={ariaLabel || ariaLabelProp}
     class="w-full flex items-center justify-between text-left font-semibold transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1d63d8] disabled:opacity-50 disabled:cursor-not-allowed {variantClasses} {sizeClasses} {isOpen ? 'border-[#1d63d8] bg-white ring-2 ring-blue-500/20' : ''}"
   >
     <span class="flex items-center gap-2 min-w-0 flex-1">

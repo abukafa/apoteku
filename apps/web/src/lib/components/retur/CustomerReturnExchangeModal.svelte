@@ -150,6 +150,16 @@
     );
   });
 
+  let currentSaleItem = $derived(
+    saleItems.find((s: any) => (s.productName || s.name) === selectedReturnProductName)
+  );
+
+  let maxReturnQty = $derived(
+    invoiceMode === "INVOICE" && currentSaleItem
+      ? Math.max(1, Number(currentSaleItem.qty ?? currentSaleItem.quantity ?? 1))
+      : 9999
+  );
+
   // Filtered products for replacement picker (Sama persis dengan POS: nama, SKU, barcode, deskripsi)
   let filteredReplacementProducts = $derived.by(() => {
     const q = replSearchQuery.toLowerCase().trim();
@@ -190,6 +200,7 @@
 
   let canSubmit = $derived.by(() => {
     if (!selectedReturnProductName || returnQty <= 0 || returnUnitPrice <= 0) return false;
+    if (invoiceMode === "INVOICE" && returnQty > maxReturnQty) return false;
     if (compensationType === "TUKAR_BARANG") {
       if (replacementItems.length === 0) return false;
       if (totalReplacementValue < totalReturnCredit) return false;
@@ -278,8 +289,10 @@
 
   // Handle invoice change
   function handleSelectInvoice(invNo: string) {
-    selectedInvoiceNo = invNo;
-    const sale = salesInvoices.find((s) => s.invoiceNo === invNo || s.invoiceNumber === invNo);
+    selectedInvoiceNo = (invNo || "").trim();
+    const sale = salesInvoices.find(
+      (s) => s.invoiceNo === selectedInvoiceNo || s.invoiceNumber === selectedInvoiceNo
+    );
     if (sale) {
       customerName = sale.customerName || sale.patientName || "Pelanggan Umum";
       const validItems = (sale.items || []).filter(
@@ -293,6 +306,12 @@
         returnUnitPrice = 0;
         returnQty = 1;
       }
+    } else {
+      selectedInvoiceNo = "";
+      selectedReturnProductId = "";
+      selectedReturnProductName = "";
+      returnUnitPrice = 0;
+      returnQty = 1;
     }
   }
 
@@ -662,14 +681,32 @@
             <div class="flex items-center gap-1.5 bg-slate-200/70 p-0.5 rounded-lg text-[11px]">
               <button
                 type="button"
-                onclick={() => (invoiceMode = "INVOICE")}
+                onclick={() => {
+                  if (invoiceMode !== "INVOICE") {
+                    invoiceMode = "INVOICE";
+                    selectedInvoiceNo = "";
+                    selectedReturnProductId = "";
+                    selectedReturnProductName = "";
+                    returnUnitPrice = 0;
+                    returnQty = 1;
+                  }
+                }}
                 class="px-2.5 py-1 rounded-md font-bold transition-all {invoiceMode === 'INVOICE' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}"
               >
                 Pilih Struk Penjualan
               </button>
               <button
                 type="button"
-                onclick={() => (invoiceMode = "MANUAL")}
+                onclick={() => {
+                  if (invoiceMode !== "MANUAL") {
+                    invoiceMode = "MANUAL";
+                    selectedInvoiceNo = "";
+                    selectedReturnProductId = "";
+                    selectedReturnProductName = "";
+                    returnUnitPrice = 0;
+                    returnQty = 1;
+                  }
+                }}
                 class="px-2.5 py-1 rounded-md font-bold transition-all {invoiceMode === 'MANUAL' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}"
               >
                 Tanpa Struk (Manual)
@@ -683,19 +720,18 @@
                 <label for="ret-inv-select" class="block font-bold text-slate-700 mb-1">
                   Nomor Struk Penjualan:
                 </label>
-                <select
+                <Select
                   id="ret-inv-select"
                   value={selectedInvoiceNo}
-                  onchange={(e) => handleSelectInvoice(e.currentTarget.value)}
-                  class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-brand-blue"
-                >
-                  <option value="">-- Pilih Struk Penjualan --</option>
-                  {#each salesInvoices as sale}
-                    <option value={sale.invoiceNo || sale.invoiceNumber}>
-                      {sale.invoiceNo || sale.invoiceNumber} - {sale.customerName || sale.patientName || "Umum"} ({formatRupiah(sale.total || sale.grandTotal || 0)})
-                    </option>
-                  {/each}
-                </select>
+                  onchange={(val: any) => handleSelectInvoice(typeof val === "string" ? val : val?.currentTarget?.value ?? "")}
+                  options={[
+                    { value: "", label: "-- Pilih Struk Penjualan --" },
+                    ...salesInvoices.map((sale: any) => ({
+                      value: sale.invoiceNo || sale.invoiceNumber,
+                      label: `${sale.invoiceNo || sale.invoiceNumber} - ${sale.customerName || sale.patientName || "Umum"} (${formatRupiah(sale.total || sale.grandTotal || 0)})`
+                    }))
+                  ]}
+                />
               </div>
             {/if}
 
@@ -715,37 +751,60 @@
               <label for="ret-prod-select" class="block font-bold text-slate-700 mb-1">
                 Obat yang Diretur <span class="text-red-500">*</span>:
               </label>
-              {#if invoiceMode === "INVOICE" && saleItems.length > 0}
-                <select
-                  id="ret-prod-select"
-                  value={selectedReturnProductName}
-                  onchange={(e) => {
-                    const it = saleItems.find((s: any) => (s.productName || s.name) === e.currentTarget.value);
-                    if (it) handleSelectSaleItem(it);
-                  }}
-                  class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-brand-blue"
-                >
-                  {#each saleItems as it}
-                    <option value={it.productName || it.name}>
-                      {it.productName || it.name} &bull; Dibeli: {it.qty || 1} {it.unitName || it.unit || "STRIP"} @ {formatRupiah(it.unitPrice || it.price || 0)}
-                    </option>
-                  {/each}
-                </select>
+              {#if invoiceMode === "INVOICE"}
+                {#if !selectedInvoiceNo}
+                  <Select
+                    id="ret-prod-select"
+                    value=""
+                    disabled={true}
+                    options={[
+                      { value: "", label: "-- Pilih Struk Penjualan Terlebih Dahulu --" }
+                    ]}
+                  />
+                {:else if saleItems.length === 0}
+                  <Select
+                    id="ret-prod-select"
+                    value=""
+                    disabled={true}
+                    options={[
+                      { value: "", label: "-- Tidak Ada Obat yang Valid pada Struk Ini --" }
+                    ]}
+                  />
+                {:else}
+                  <Select
+                    id="ret-prod-select"
+                    value={selectedReturnProductName}
+                    onchange={(val: any) => {
+                      const strVal = typeof val === "string" ? val : val?.currentTarget?.value ?? "";
+                      const it = saleItems.find((s: any) => (s.productName || s.name) === strVal);
+                      if (it) handleSelectSaleItem(it);
+                    }}
+                    options={[
+                      { value: "", label: "-- Pilih Obat yang Diretur dari Struk --" },
+                      ...saleItems.map((s: any) => ({
+                        value: s.productName || s.name,
+                        label: `${s.productName || s.name} - Dibeli: ${s.qty || 1} ${s.unitName || s.unit || "STRIP"} @ ${formatRupiah(s.unitPrice || s.price || 0)}`
+                      }))
+                    ]}
+                  />
+                {/if}
               {:else}
-                <select
+                <Select
                   id="ret-prod-select"
                   value={selectedReturnProductId}
-                  onchange={(e) => {
-                    const p = branchProducts.find((bp) => bp.id === e.currentTarget.value);
+                  onchange={(val: any) => {
+                    const strVal = typeof val === "string" ? val : val?.currentTarget?.value ?? "";
+                    const p = branchProducts.find((bp) => bp.id === strVal);
                     if (p) handleManualReturnProductSelect(p);
                   }}
-                  class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-brand-blue"
-                >
-                  <option value="">-- Pilih Obat dari Katalog Cabang --</option>
-                  {#each branchProducts as p}
-                    <option value={p.id}>{p.name} - Stok: {p.stock || p.totalStock || 0} {p.unit || "STRIP"}</option>
-                  {/each}
-                </select>
+                  options={[
+                    { value: "", label: "-- Pilih Obat dari Katalog Cabang --" },
+                    ...branchProducts.map((p: any) => ({
+                      value: p.id,
+                      label: `${p.name} - Stok: ${p.stock || p.totalStock || 0} ${p.unit || "STRIP"}`
+                    }))
+                  ]}
+                />
               {/if}
             </div>
 
@@ -753,16 +812,18 @@
             <div>
               <label for="ret-batch" class="block font-bold text-slate-700 mb-1">No. Batch:</label>
               {#if returnAvailableBatches.length > 0}
-                <select
+                <Select
                   id="ret-batch"
                   bind:value={returnBatchNo}
-                  class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono font-medium"
-                >
-                  <option value="">-- Pilih Batch --</option>
-                  {#each returnAvailableBatches as b}
-                    <option value={b}>{b}</option>
-                  {/each}
-                </select>
+                  // class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono font-medium"
+                  options={[
+                    { value: "", label: "-- Pilih Batch --" },
+                    ...returnAvailableBatches.map((b: any) => ({
+                      value: b.batchNo || b,
+                      label: b.batchNo || b,
+                    }))
+                  ]}
+                />
               {:else}
                 <input
                   id="ret-batch"
@@ -776,24 +837,33 @@
 
             <div>
               <label for="ret-unit" class="block font-bold text-slate-700 mb-1">Satuan Retur:</label>
-              <select
+              <Select
                 id="ret-unit"
                 value={returnUnit}
-                onchange={(e) => handleReturnUnitChange(e.currentTarget.value)}
-                class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
-              >
-                {#each returnAvailableUnits as u}
-                  <option value={u}>{u}</option>
-                {/each}
-              </select>
+                onchange={(val: any) => handleReturnUnitChange(typeof val === "string" ? val : val?.currentTarget?.value ?? "")}
+                options={[
+                  ...returnAvailableUnits.map((u: any) => ({
+                    value: u,
+                    label: u
+                  }))
+                ]}
+              />
             </div>
 
             <div>
-              <label for="ret-qty" class="block font-bold text-slate-700 mb-1">Kuantitas Retur:</label>
+              <label for="ret-qty" class="block font-bold text-slate-700 mb-1">
+                <span>Kuantitas Retur:</span>
+                {#if invoiceMode === "INVOICE" && currentSaleItem}
+                  <span class="text-[10px] text-slate-500 font-normal ml-1">
+                    (Maks: {currentSaleItem.qty} {currentSaleItem.unitName || currentSaleItem.unit || returnUnit})
+                  </span>
+                {/if}
+              </label>
               <input
                 id="ret-qty"
                 type="number"
                 min="1"
+                max={maxReturnQty}
                 bind:value={returnQty}
                 class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800"
               />
@@ -813,28 +883,28 @@
             <!-- Disposisi Stok & Alasan -->
             <div>
               <label for="ret-disp" class="block font-bold text-slate-700 mb-1">Disposisi Stok:</label>
-              <select
+              <Select
                 id="ret-disp"
                 bind:value={stockDisposition}
-                class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
-              >
-                <option value="LAYAK_JUAL">LAYAK JUAL (Masuk Stok Rak Aktif)</option>
-                <option value="KARANTINA">KARANTINA (Rusak / Cacat / Masuk Gudang Karantina)</option>
-              </select>
+                options={[
+                  { value: "LAYAK_JUAL", label: "LAYAK JUAL (Masuk Stok Rak Aktif)" },
+                  { value: "KARANTINA", label: "KARANTINA (Rusak / Cacat / Masuk Gudang Karantina)" },
+                ]}
+              />
             </div>
 
             <div>
               <label for="ret-reason-cat" class="block font-bold text-slate-700 mb-1">Alasan Retur:</label>
-              <select
+              <Select
                 id="ret-reason-cat"
                 bind:value={reasonCategory}
-                class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
-              >
-                <option value="Salah Beli Obat">Salah Beli Obat</option>
-                <option value="Reaksi Alergi / Ganti Resep Dokter">Reaksi Alergi / Ganti Resep Dokter</option>
-                <option value="Cacat / Kemasan Rusak">Cacat / Kemasan Rusak</option>
-                <option value="Keluhan Pasien Lainnya">Keluhan Pasien Lainnya</option>
-              </select>
+                options={[
+                  { value: "Salah Beli Obat", label: "Salah Beli Obat" },
+                  { value: "Reaksi Alergi / Ganti Resep Dokter", label: "Reaksi Alergi / Ganti Resep Dokter" },
+                  { value: "Cacat / Kemasan Rusak", label: "Cacat / Kemasan Rusak" },
+                  { value: "Keluhan Pasien Lainnya", label: "Keluhan Pasien Lainnya" },
+                ]}
+              />
             </div>
           </div>
 
@@ -993,15 +1063,11 @@
                         </td>
                         <td class="py-2.5 px-3">
                           {#if item.availableUnits && item.availableUnits.length > 1}
-                            <select
+                            <Select
                               value={item.unit}
-                              onchange={(e) => handleUpdateReplacementUnit(idx, e.currentTarget.value)}
-                              class="w-full px-2 py-1 rounded-lg border border-slate-200 bg-white font-bold text-xs text-slate-800 focus:ring-2 focus:ring-blue-500/20 focus:border-brand-blue cursor-pointer"
-                            >
-                              {#each item.availableUnits as u}
-                                <option value={u.unitName}>{u.unitName}</option>
-                              {/each}
-                            </select>
+                              onchange={(val: any) => handleUpdateReplacementUnit(idx, typeof val === "string" ? val : val?.currentTarget?.value || val)}
+                              options={item.availableUnits.map(u => ({ value: u.unitName, label: u.unitName }))}
+                            />
                           {:else}
                             <span class="font-bold text-slate-700 px-2 py-1 bg-slate-100 rounded-lg inline-block text-xs">
                               {item.unit}

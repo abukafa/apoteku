@@ -645,6 +645,33 @@
     branchId: "ALL"
   });
 
+  const userRoleSelectOptions = [
+    { value: "GUEST", label: "GUEST", sublabel: "Belum Diberi Akses" },
+    { value: "CASHIER", label: "CASHIER", sublabel: "Kasir Penjualan POS" },
+    { value: "PHARMACIST", label: "PHARMACIST", sublabel: "Apoteker APA" },
+    { value: "INVENTORY", label: "INVENTORY", sublabel: "Gudang & Logistik" },
+    { value: "FINANCE", label: "FINANCE", sublabel: "Keuangan & Kas" },
+    { value: "OWNER", label: "OWNER", sublabel: "Pemilik Apotek" },
+    { value: "SUPERADMIN", label: "SUPERADMIN", sublabel: "Programmer" }
+  ];
+
+  function getUserRoleSelectStyle(role: string): string {
+    switch (role) {
+      case "INVENTORY":
+        return "[&>button]:!bg-blue-100 [&>button]:!text-blue-800 [&>button]:!border-blue-300";
+      case "FINANCE":
+        return "[&>button]:!bg-pink-100 [&>button]:!text-pink-800 [&>button]:!border-pink-300";
+      case "GUEST":
+        return "[&>button]:!bg-amber-100 [&>button]:!text-amber-900 [&>button]:!border-amber-300";
+      case "PHARMACIST":
+        return "[&>button]:!bg-purple-100 [&>button]:!text-purple-800 [&>button]:!border-purple-300";
+      case "CASHIER":
+        return "[&>button]:!bg-emerald-100 [&>button]:!text-emerald-800 [&>button]:!border-emerald-300";
+      default:
+        return "[&>button]:!bg-slate-100 [&>button]:!text-slate-700 [&>button]:!border-slate-300";
+    }
+  }
+
   async function handleUpdateUserRole(userId: string, newRole: string) {
     if (!canManageUsers) {
       alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang mengubah peran pengguna (settings:users:manage).");
@@ -3032,19 +3059,14 @@
               </td>
               <td class="py-3.5 px-4 max-w-[180px]">
                 {#if authStore.user?.role === "SUPERADMIN" || authStore.user?.role === "OWNER"}
-                  <select
+                  <Select
+                    size="sm"
+                    minMenuWidth={230}
                     value={u.role}
-                    onchange={(e) => handleUpdateUserRole(u.id, e.currentTarget.value)}
-                    class="max-w-[120px] border border-slate-200 text-[11px] font-bold rounded-lg px-2 py-1 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue cursor-pointer {u.role === 'INVENTORY' ? 'bg-blue-100 text-blue-800' : u.role === 'FINANCE' ? 'bg-pink-100 text-pink-800' : u.role === 'GUEST' ? 'bg-amber-100 text-amber-900 border border-amber-300' : u.role === 'PHARMACIST' ? 'bg-purple-100 text-purple-800' : u.role === 'CASHIER' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}"
-                  >
-                    <option value="GUEST">GUEST (Belum Diberi Akses)</option>
-                    <option value="CASHIER">CASHIER (Kasir Penjualan POS)</option>
-                    <option value="PHARMACIST">PHARMACIST (Apoteker APA)</option>
-                    <option value="INVENTORY">INVENTORY (Gudang & Logistik)</option>
-                    <option value="FINANCE">FINANCE (Keuangan & Kas)</option>
-                    <option value="OWNER">OWNER (Pemilik Apotek)</option>
-                    <option value="SUPERADMIN">SUPERADMIN (Programmer)</option>
-                  </select>
+                    onchange={(newRole) => handleUpdateUserRole(u.id, String(newRole))}
+                    options={userRoleSelectOptions}
+                    class="w-36 [&>button]:!py-1 [&>button]:!px-2.5 [&>button]:!text-[11px] [&>button]:!font-bold [&>button]:!rounded-lg [&_span.truncate]:!text-current [&_svg]:!text-current {getUserRoleSelectStyle(u.role)}"
+                  />
                 {:else}
                   <span class="px-2 py-0.5 rounded text-[10px] font-bold {u.role === 'INVENTORY' ? 'bg-blue-100 text-blue-800' : u.role === 'FINANCE' ? 'bg-pink-100 text-pink-800' : u.role === 'GUEST' ? 'bg-amber-100 text-amber-900 border border-amber-300' : u.role === 'PHARMACIST' ? 'bg-purple-100 text-purple-800' : u.role === 'CASHIER' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}">
                     {u.role}
@@ -3053,22 +3075,25 @@
               </td>
               <td class="py-3.5 px-4 text-slate-600 font-semibold max-w-[180px]">
                 {#if canManageUsers && branches.length > 0}
-                  <select
+                  <Select
                     value={u.branchId || "ALL"}
                     onchange={(e) => handleUpdateUserBranch(u.id, e.currentTarget.value)}
-                    class="max-w-[150px] bg-slate-50 border border-slate-200 text-slate-700 text-[11px] font-medium rounded-lg px-2 py-1 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue cursor-pointer"
-                  >
-                    <option value="ALL">🌐 ALL (Semua Cabang)</option>
-                    {#each branches as b}
-                      <option value={b.id}>{b.code} - {b.name}</option>
-                    {/each}
-                  </select>
+                    class="max-w-[150px] text-slate-700 text-[11px] font-medium rounded-lg px-2 py-1 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue cursor-pointer"
+                    options={[
+                      { value: "ALL", label: "🌐 ALL (Semua Cabang)" },  
+                      ...branches.map(b => ({value:b.id, label: `${b.code} - ${b.name}`}))
+                    ]}
+                  />
                 {:else}
                   <span class="text-xs">{!u.branchId || u.branchId === "ALL" ? "🌐 Semua Cabang" : (branches.find((b) => b.id === u.branchId)?.name || u.branchName || "Cabang Pusat")}</span>
                 {/if}
               </td>
               <td class="py-3.5 px-4 text-center">
-                <Badge type="SUCCESS" label="AKTIF" />
+                {#if u.role === 'GUEST'}
+                  <Badge type="WARNING" label="Pending" />
+                {:else}
+                  <Badge type="SUCCESS" label="AKTIF" />
+                {/if}
               </td>
               <td class="py-3.5 px-4 text-left">
                 <div class="flex items-center justify-start gap-1.5">
@@ -3903,31 +3928,24 @@
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label for="nu-role" class="block font-bold text-slate-700 mb-1">Peran / Hak Akses</label>
-            <select
+            <Select
               id="nu-role"
               bind:value={newUserForm.role}
-              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold cursor-pointer"
-            >
-              <option value="SUPERADMIN">SUPERADMIN (Programmer)</option>
-              <option value="OWNER">OWNER (Pemilik Apotek)</option>
-              <option value="PHARMACIST">PHARMACIST (Apoteker APA)</option>
-              <option value="CASHIER">CASHIER (Kasir POS)</option>
-              <option value="INVENTORY">INVENTORY (Gudang)</option>
-              <option value="FINANCE">FINANCE (Keuangan)</option>
-            </select>
+              options={userRoleSelectOptions}
+            />
           </div>
           <div>
             <label for="nu-branch" class="block font-bold text-slate-700 mb-1">Cabang Penugasan</label>
-            <select
+            <Select
               id="nu-branch"
               bind:value={newUserForm.branchId}
-              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium cursor-pointer"
-            >
-              <option value="ALL">🌐 ALL (Semua Cabang)</option>
-              {#each branches as b}
-                <option value={b.id}>{b.code} - {b.name}</option>
-              {/each}
-            </select>
+              options={[
+                ...branches.map((b: any) => ({
+                  value: b.id,
+                  label: `${b.code} - ${b.name}`
+                }))
+              ]}
+            />
           </div>
         </div>
 
@@ -4157,15 +4175,16 @@
 
         <div>
           <label for="lm-branch" class="block font-bold text-slate-700 mb-1">Cabang Apotek *</label>
-          <select
-            id="lm-branch"
-            bind:value={locationForm.branchId}
-            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-800 cursor-pointer"
-          >
-            {#each branches as b}
-              <option value={b.id}>#{b.code} - {b.name}</option>
-            {/each}
-          </select>
+          <Select
+              id="lm-branch"
+              bind:value={locationForm.branchId}
+              options={[
+                ...branches.map((b: any) => ({
+                  value: b.id,
+                  label: `${b.code} - ${b.name}`
+                }))
+              ]}
+            />
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -4389,15 +4408,16 @@
         </div>
         <div>
           <label for="service-form-category" class="block font-bold text-slate-700 mb-1">Kategori Layanan</label>
-          <select
+          <Select
             id="service-form-category"
             bind:value={serviceForm.category}
-            class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:ring-2 focus:ring-brand-blue"
-          >
-            <option value="PEMERIKSAAN">PEMERIKSAAN (Tes Lab Sederhana / Gula / Asam Urat / Tensi)</option>
-            <option value="TINDAKAN">TINDAKAN (Injeksi, Perawatan Luka, Nebulizer, dll.)</option>
-            <option value="KONSULTASI">KONSULTASI (Konseling Obat, PIO Apoteker)</option>
-          </select>
+            // class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:ring-2 focus:ring-brand-blue"
+            options={[
+              { value: "PEMERIKSAAN", label: "PEMERIKSAAN (Tes Lab Sederhana / Gula / Asam Urat / Tensi)" },
+              { value: "TINDAKAN", label: "TINDAKAN (Injeksi, Perawatan Luka, Nebulizer, dll.)" },
+              { value: "KONSULTASI", label: "KONSULTASI (Konseling Obat, PIO Apoteker)" },
+            ]}
+          />
         </div>
         <div>
           <label for="service-form-tariff" class="block font-bold text-slate-700 mb-1">Tarif Biaya Layanan (Rp) <span class="text-rose-500">*</span></label>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from "$lib/components/ui/Select.svelte";
   import {
     AlertTriangle,
     Search,
@@ -143,23 +144,23 @@
 
       <div class="flex items-center gap-1.5 text-[11px]">
         <label for="expiry-threshold-select" class="font-semibold text-slate-500 whitespace-nowrap">Batas ED:</label>
-        <select
+        <Select
           id="expiry-threshold-select"
           value={String([30, 60, 90, 180, 365, 730].includes(normalizedExpiryDays) ? normalizedExpiryDays : "CUSTOM")}
           onchange={(e) => {
             const v = (e.currentTarget as HTMLSelectElement).value;
             if (v !== "CUSTOM") expiryWarningDays = Number(v);
           }}
-          class="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 font-bold text-slate-700 text-[11px] focus:outline-none focus:border-brand-blue-500"
-        >
-          <option value="30">30 Hari (1 Bln)</option>
-          <option value="60">60 Hari (2 Bln)</option>
-          <option value="90">90 Hari (3 Bln)</option>
-          <option value="180">180 Hari (6 Bln)</option>
-          <option value="365">365 Hari (1 Thn)</option>
-          <option value="730">730 Hari (2 Thn)</option>
-          <option value="CUSTOM">Kustom</option>
-        </select>
+          options={[
+            { value: "30", label: "30 Hari (1 Bln)" },
+            { value: "60", label: "60 Hari (2 Bln)" },
+            { value: "90", label: "90 Hari (3 Bln)" },
+            { value: "180", label: "180 Hari (6 Bln)" },
+            { value: "365", label: "365 Hari (1 Thn)" },
+            { value: "730", label: "730 Hari (2 Thn)" },
+            { value: "CUSTOM", label: "Kustom" },
+          ]}
+        />
       </div>
     </div>
 

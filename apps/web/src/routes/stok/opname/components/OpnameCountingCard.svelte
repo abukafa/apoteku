@@ -1,6 +1,7 @@
 <script lang="ts">
   import { X, CheckCircle2 } from "lucide-svelte";
   import type { ScannedProduct, UnitOption, BatchOption } from "../types";
+  import Select from "$lib/components/ui/Select.svelte";
 
   let {
     activeProduct,
@@ -98,17 +99,17 @@
     </div>
 
     {#if !isNewBatchMode && activeProduct.batches.length > 0}
-      <select
+      <Select
         value={selectedBatchId}
         onchange={handleBatchSelectChange}
-        class="w-full bg-slate-900 border border-slate-700 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none cursor-pointer"
-      >
-        {#each activeProduct.batches as b}
-          <option value={b.id}>
-            {b.batchNo} {b.expiredDate ? `(ED: ${b.expiredDate})` : ""}
-          </option>
-        {/each}
-      </select>
+        options={[
+          ...activeProduct.batches.map((b) => ({
+            value: b.id,
+            label: b.batchNo,
+            extra: b.expiredDate ? `(ED: ${b.expiredDate})` : ""
+          }))
+        ]}      
+      />
     {:else}
       <!-- Form Input Batch Baru -->
       <div class="grid grid-cols-2 gap-2 bg-slate-900 p-2.5 rounded-xl border border-slate-700">

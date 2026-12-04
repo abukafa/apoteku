@@ -42,6 +42,9 @@ export const SyncSalesBodySchema = t.Object({
         t.Object({
           id: t.String({ description: "Transaction Item UUIDv7" }),
           productId: t.String(),
+          sku: t.Optional(t.String()),
+          productName: t.Optional(t.String()),
+          isService: t.Optional(t.Boolean()),
           batchId: t.Optional(t.Nullable(t.String())),
           locationId: t.Optional(t.Nullable(t.String())),
           unitName: t.String(),

@@ -165,7 +165,7 @@
               <input
                 type="text"
                 bind:value={item.dosageInstruction}
-                placeholder={customerTypeDropdown === "prescription" ? "3 x 1 sehari..." : ""}
+                placeholder={item.sku === "SYS-JASA" ? "Catatan tindakan..." : customerTypeDropdown === "prescription" ? "3 x 1 sehari..." : ""}
                 class="w-full h-full px-2 py-1 text-xs bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-800 placeholder:text-slate-300"
               />
             </td>
@@ -322,7 +322,7 @@
                   selectedAutocompleteIndex = 0;
                 }}
                 onkeydown={onFastSearchKeydown}
-                placeholder="Ketik nama obat / scan barcode di sini..."
+                placeholder="Ketik nama obat / jasa klinik / scan barcode..."
                 class="w-full h-full pl-7 pr-6 text-xs font-semibold bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-blue-950 placeholder:text-slate-400"
               />
               {#if fastSearchQuery}
@@ -349,28 +349,35 @@
                 {#each autocompleteMatches as match, mIdx}
                   {@const primaryUnit = match.units[0]}
                   {@const price = primaryUnit ? primaryUnit.prices[currentPriceTier] || primaryUnit.prices.general : 0}
-                  {@const stock = getAvailableStock(match)}
-                  {@const isZeroStock = stock <= 0}
+                  {@const isService = match.productType === "SERVICE" || match.sku === "SYS-JASA"}
+                  {@const stock = isService ? 999999 : getAvailableStock(match)}
+                  {@const isZeroStock = !isService && stock <= 0}
                   <button
                     type="button"
                     onclick={() => onSelectFastProduct(match)}
-                    class="w-full px-3 py-2 text-left border-b border-slate-100 last:border-0 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer {mIdx === selectedAutocompleteIndex ? 'bg-blue-100/90 text-blue-950 font-bold' : isZeroStock ? 'bg-amber-50/40 hover:bg-amber-50' : 'hover:bg-slate-50'}"
+                    class="w-full px-3 py-2 text-left border-b border-slate-100 last:border-0 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer {mIdx === selectedAutocompleteIndex ? 'bg-blue-100/90 text-blue-950 font-bold' : isService ? 'bg-emerald-50/40 hover:bg-emerald-50' : isZeroStock ? 'bg-amber-50/40 hover:bg-amber-50' : 'hover:bg-slate-50'}"
                   >
                     <div class="flex items-center gap-2 min-w-0">
-                      <span class="w-5 h-5 rounded shrink-0 {isZeroStock ? 'bg-amber-100 text-amber-800' : match.drugClass === 'ETHICAL' ? 'bg-rose-100 text-rose-800' : match.drugClass === 'LIMITED_OTC' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'} text-[10px] font-bold flex items-center justify-center">
-                        {match.drugClass === 'ETHICAL' ? 'K' : match.drugClass === 'LIMITED_OTC' ? 'W' : 'G'}
+                      <span class="w-5 h-5 rounded shrink-0 {isService ? 'bg-emerald-600 text-white' : isZeroStock ? 'bg-amber-100 text-amber-800' : match.drugClass === 'ETHICAL' ? 'bg-rose-100 text-rose-800' : match.drugClass === 'LIMITED_OTC' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'} text-[10px] font-bold flex items-center justify-center">
+                        {isService ? 'J' : match.drugClass === 'ETHICAL' ? 'K' : match.drugClass === 'LIMITED_OTC' ? 'W' : 'G'}
                       </span>
                       <div class="min-w-0">
                         <div class="font-bold text-[11px] text-slate-900 truncate">{match.name}</div>
                         <div class="text-[9px] text-slate-500 font-normal">
                           <span class="text-blue-700">Rp {Math.round(price).toLocaleString("id-ID")}/{primaryUnit?.unit || "Pcs"}</span>
-                          {#if !isZeroStock}
+                          {#if isService}
+                            • <span class="text-emerald-700 font-semibold">{match.genericName || "Layanan Klinik"}</span>
+                          {:else if !isZeroStock}
                             • <span class="text-emerald-600">Stok: {stock} {match.baseUnit}</span>
                           {/if}
                         </div>
                       </div>
                     </div>
-                    {#if isZeroStock}
+                    {#if isService}
+                      <span class="px-1.5 py-0.5 rounded text-[9px] bg-emerald-100 text-emerald-800 font-bold border border-emerald-300 shrink-0">
+                        JASA
+                      </span>
+                    {:else if isZeroStock}
                       <span class="px-1.5 py-0.5 rounded text-[9px] bg-amber-100 text-amber-900 font-bold border border-amber-300 shrink-0">
                         STOK MINUS
                       </span>

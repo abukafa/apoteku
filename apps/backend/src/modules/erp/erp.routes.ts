@@ -1443,6 +1443,8 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             transactionId: schema.salesTransactionItems.transactionId,
             productId: schema.salesTransactionItems.productId,
             productName: schema.products.name,
+            productSku: schema.products.sku,
+            productType: schema.products.productType,
             batchId: schema.salesTransactionItems.batchId,
             batchNo: schema.productBatches.batchNo,
             expDate: schema.productBatches.expiredDate,
@@ -1468,17 +1470,31 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
 
         for (const item of itemsData) {
           const list = itemsBySaleId.get(item.transactionId) || [];
+          const isService = item.productType === "SERVICE" || item.productSku === "SYS-JASA";
+          let displayProductName = item.productName || "Obat";
+          let cleanDosage = item.dosageRules;
+          if (isService && item.dosageRules && item.dosageRules.startsWith("[JASA] ")) {
+            const stripped = item.dosageRules.slice(7).trim();
+            const dashIdx = stripped.indexOf(" - ");
+            if (dashIdx !== -1) {
+              displayProductName = stripped.slice(0, dashIdx).trim();
+              cleanDosage = stripped.slice(dashIdx + 3).trim();
+            } else {
+              displayProductName = stripped;
+              cleanDosage = null;
+            }
+          }
           list.push({
             id: item.id,
             productId: item.productId,
-            productName: item.productName || "Obat",
-            batchNo: item.batchNo || "BATCH-REG",
-            expDate: item.expDate || "-",
+            productName: displayProductName,
+            batchNo: isService ? "LAYANAN" : (item.batchNo || "BATCH-REG"),
+            expDate: isService ? "-" : (item.expDate || "-"),
             qty: Number(item.qty),
             unit: item.unitName,
             price: Number(item.unitPrice),
             subtotal: Number(item.subtotal),
-            dosageRules: item.dosageRules,
+            dosageRules: cleanDosage,
             isVoided: Boolean(item.isVoided),
             originalQty: item.originalQty ? Number(item.originalQty) : null,
             voidReason: item.voidReason || null

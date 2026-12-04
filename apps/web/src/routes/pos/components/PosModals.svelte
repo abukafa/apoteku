@@ -263,13 +263,19 @@
   bind:modalServiceFee={pos.modalServiceFee}
   bind:modalServiceFeeNote={pos.modalServiceFeeNote}
   onApply={() => {
-    pos.serviceFee = pos.modalServiceFee;
-    pos.serviceFeeNote = pos.modalServiceFeeNote;
+    const feeVal = Number(pos.modalServiceFee || 0);
+    const noteVal = (pos.modalServiceFeeNote || "Biaya Jasa & Tindakan").trim();
     pos.showServiceFeeModal = false;
-    pos.saveWorkspace();
-    pos.focusSearchInput();
+    if (feeVal > 0) {
+      pos.addClinicServiceToCart(noteVal, feeVal, pos.modalSelectedServiceId);
+    } else {
+      pos.focusSearchInput();
+    }
   }}
   onRemove={() => {
+    pos.cart = pos.cart.filter(
+      (i) => i.sku !== "SYS-JASA" && !String(i.productId || "").startsWith("srv-")
+    );
     pos.serviceFee = 0;
     pos.serviceFeeNote = "";
     pos.showServiceFeeModal = false;

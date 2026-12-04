@@ -71,12 +71,19 @@ export function buildNewCartItem(
   defaultTuslah = 1000,
   defaultEmbalase = 500
 ): CartItem {
-  const isZeroStock = getAvailableStock(product) <= 0;
+  const isServiceItem = Boolean(
+    (product as any)?.productType === "SERVICE" ||
+    product?.sku === "SYS-JASA" ||
+    product?.sku === "SYS-ONGKIR" ||
+    String(product?.id || "").startsWith("srv-") ||
+    String(product?.id || "").startsWith("service-")
+  );
+  const isZeroStock = isServiceItem ? false : getAvailableStock(product) <= 0;
   const selectedUnitObj = product.units[unitIndex] || product.units[0];
   const unitPrice = Math.round(selectedUnitObj.prices[currentPriceTier] || selectedUnitObj.prices.general || 0);
   const batchAllocations = allocateBatches(product, selectedUnitObj.multiplier);
   const primaryBatch = batchAllocations[0];
-  const isAutoResep = customerTypeDropdown === "prescription" || product.requiresPrescription;
+  const isAutoResep = isServiceItem ? false : (customerTypeDropdown === "prescription" || product.requiresPrescription);
 
   return {
     productId: product.id,
@@ -93,9 +100,9 @@ export function buildNewCartItem(
     batches: batchAllocations,
     isPrescription: isAutoResep,
     isZeroStockPending: isZeroStock,
-    dosageInstruction: customerTypeDropdown === "prescription" ? (product.dosage || "3x1 Sehari") : "",
-    selectedBatchNo: isZeroStock ? "PENDING-RECON" : (primaryBatch?.batchNumber || "BATCH-REG"),
-    selectedBatchExp: isZeroStock ? "(Pending)" : (primaryBatch?.expiryDate || "12/2027"),
+    dosageInstruction: isServiceItem ? "" : (customerTypeDropdown === "prescription" ? (product.dosage || "3x1 Sehari") : ""),
+    selectedBatchNo: isServiceItem ? "LAYANAN" : (isZeroStock ? "PENDING-RECON" : (primaryBatch?.batchNumber || "BATCH-REG")),
+    selectedBatchExp: isServiceItem ? "-" : (isZeroStock ? "(Pending)" : (primaryBatch?.expiryDate || "12/2027")),
     tuslahAmount: isAutoResep ? defaultTuslah : 0,
     embalaseAmount: isAutoResep ? defaultEmbalase : 0
   };

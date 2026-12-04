@@ -110,6 +110,14 @@ export class NetworkState {
     if (cleanPayload?.items && Array.isArray(cleanPayload.items)) {
       try {
         for (const item of cleanPayload.items) {
+          const isServiceItem = Boolean(
+            item.sku === "SYS-JASA" ||
+            item.sku === "SYS-ONGKIR" ||
+            String(item.productId || "").startsWith("srv-") ||
+            String(item.productId || "").startsWith("service-")
+          );
+          if (isServiceItem) continue;
+
           const multiplier = item.multiplier || 1;
           const totalQtyBase = (item.quantity || 1) * multiplier;
 
@@ -220,7 +228,12 @@ export class NetworkState {
               : null;
           const mult = it.multiplier || 1;
           const uPrice = it.unitPrice || 0;
-          const dosage = it.dosageRules || it.dosage || null;
+          const dosage = it.dosageInstruction || it.dosageRules || it.dosage || null;
+          const isServiceItem = Boolean(
+            it.sku === "SYS-JASA" ||
+            String(it.productId || "").startsWith("srv-") ||
+            String(it.productId || "").startsWith("service-")
+          );
           const isItemVoided = Boolean(it.isVoided || Number(it.quantity || 0) <= 0);
           const origQty = it.originalQty && Number(it.originalQty) > 0 ? Number(it.originalQty) : (it.quantity > 0 ? it.quantity : 1);
           const vReason = it.voidReason || (isItemVoided ? "Dinolkan di keranjang kasir" : null);
@@ -233,9 +246,12 @@ export class NetworkState {
                   ? crypto.randomUUID()
                   : `01931818-a000-7000-8000-${String(seq++).padStart(12, "0")}`,
               productId: it.productId,
+              sku: it.sku,
+              productName: it.name,
+              isService: isServiceItem,
               batchId: null,
               locationId: itemLocationId,
-              unitName: it.selectedUnit || "Tablet",
+              unitName: it.selectedUnit || (isServiceItem ? "Tindakan" : "Tablet"),
               conversionFactor: mult,
               qty: 0,
               qtyBase: 0,
@@ -247,6 +263,35 @@ export class NetworkState {
               isVoided: true,
               originalQty: origQty,
               voidReason: vReason
+            });
+            continue;
+          }
+
+          // 1b. KASUS KHUSUS: Virtual Service Item (Biaya Jasa & Tindakan Klinik — tanpa potongan stok)
+          if (isServiceItem) {
+            trxItems.push({
+              id:
+                typeof crypto !== "undefined" && crypto.randomUUID
+                  ? crypto.randomUUID()
+                  : `01931818-a000-7000-8000-${String(seq++).padStart(12, "0")}`,
+              productId: it.productId,
+              sku: it.sku || "SYS-JASA",
+              productName: it.name || "Biaya Jasa & Tindakan",
+              isService: true,
+              batchId: "service-jasa",
+              locationId: itemLocationId,
+              unitName: it.selectedUnit || "Tindakan",
+              conversionFactor: 1,
+              qty: it.quantity || 1,
+              qtyBase: it.quantity || 1,
+              unitPrice: uPrice,
+              discountPercent: it.discountPercent || 0,
+              discountAmount: it.discountAmount || 0,
+              subtotal: it.subtotal || Math.round((it.quantity || 1) * uPrice) - (it.discountAmount || 0),
+              dosageRules: dosage,
+              isVoided: false,
+              originalQty: null,
+              voidReason: null
             });
             continue;
           }

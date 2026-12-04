@@ -182,11 +182,16 @@ export class PosService {
               }
             : null;
 
-        // Fetch Products with Units (indexed O(N + M) via Map)
+        // Fetch Products with Units (hanya produk aktif; kecualikan anchor sistem non-aktif seperti SYS-JASA)
         const productsList = await db
           .select()
           .from(schema.products)
-          .where(eq(schema.products.tenantId, tenantId));
+          .where(
+            and(
+              eq(schema.products.tenantId, tenantId),
+              eq(schema.products.isActive, true)
+            )
+          );
 
         const unitsList = await db
           .select()
@@ -774,10 +779,51 @@ export class PosService {
             });
           }
 
+          // Helper internal: pastikan produk anchor sistem SYS-JASA (isActive: false, productType: SERVICE) tersedia untuk item jasa virtual
+          let cachedServiceAnchorId: string | null = null;
+          const resolveServiceAnchorProductId = async (): Promise<string> => {
+            if (cachedServiceAnchorId) return cachedServiceAnchorId;
+            const [existingAnchor] = await db
+              .select({ id: schema.products.id })
+              .from(schema.products)
+              .where(
+                and(
+                  eq(schema.products.tenantId, tenantId),
+                  eq(schema.products.sku, "SYS-JASA")
+                )
+              )
+              .limit(1);
+            if (existingAnchor) {
+              cachedServiceAnchorId = existingAnchor.id;
+              return existingAnchor.id;
+            }
+            const newId = crypto.randomUUID();
+            await db.insert(schema.products).values({
+              id: newId,
+              tenantId,
+              sku: "SYS-JASA",
+              name: "Biaya Jasa & Tindakan Klinik",
+              drugClass: "BEBAS",
+              baseUnit: "TINDAKAN",
+              productType: "SERVICE",
+              isActive: false
+            });
+            cachedServiceAnchorId = newId;
+            return newId;
+          };
+
           // Insert items
           let lineNo = 1;
           for (const item of trx.items) {
-            let validBatchId: string | null = isValidUuid(item.batchId) ? item.batchId : null;
+            const isVirtualServiceItem = Boolean(
+              item.isService ||
+              item.sku === "SYS-JASA" ||
+              String(item.productId || "").startsWith("srv-") ||
+              String(item.productId || "").startsWith("service-") ||
+              String(item.batchId || "").startsWith("service-")
+            );
+
+            let validBatchId: string | null = !isVirtualServiceItem && isValidUuid(item.batchId) ? item.batchId : null;
             if (validBatchId) {
               try {
                 const batchRec = await db
@@ -809,7 +855,9 @@ export class PosService {
 
             // Validasi & Sanitasi Foreign Key Product
             let validProductId: string | null = null;
-            if (isValidUuid(item.productId)) {
+            if (isVirtualServiceItem) {
+              validProductId = await resolveServiceAnchorProductId();
+            } else if (isValidUuid(item.productId)) {
               try {
                 const prodRec = await db
                   .select({ id: schema.products.id })
@@ -838,6 +886,11 @@ export class PosService {
               : crypto.randomUUID();
 
             const isVoided = Boolean(item.isVoided || Number(item.qty || 0) <= 0);
+            const effectiveDosageRules = isVirtualServiceItem
+              ? (item.dosageRules && item.dosageRules.startsWith("[JASA]")
+                  ? item.dosageRules
+                  : `[JASA] ${item.productName || "Biaya Jasa & Tindakan"}${item.dosageRules ? ` - ${item.dosageRules}` : ""}`)
+              : (item.dosageRules || null);
 
             await db.insert(schema.salesTransactionItems).values({
               id: validItemId,
@@ -846,7 +899,7 @@ export class PosService {
               lineNo: lineNo++,
               batchId: validBatchId,
               locationId: itemLocationId,
-              unitName: item.unitName || "TABLET",
+              unitName: item.unitName || (isVirtualServiceItem ? "Tindakan" : "TABLET"),
               conversionFactor: String(item.conversionFactor || 1),
               qty: String(item.qty || 0),
               qtyBase: String(item.qtyBase || 0),
@@ -854,14 +907,14 @@ export class PosService {
               discountPercent: String(item.discountPercent || 0),
               discountAmount: String(item.discountAmount || 0),
               subtotal: String(item.subtotal || 0),
-              dosageRules: item.dosageRules || null,
+              dosageRules: effectiveDosageRules,
               isVoided,
               originalQty: item.originalQty ? String(item.originalQty) : null,
               voidReason: item.voidReason || null
             });
 
-            // 3. Stock Deductions & Deficit Oversell Handling (Hanya jika status COMPLETED dan bukan item void)
-            if (!isVoided && Number(item.qty || 0) > 0 && finalStatus === "COMPLETED") {
+            // 3. Stock Deductions & Deficit Oversell Handling (Hanya jika status COMPLETED, bukan item void, dan bukan item jasa virtual)
+            if (!isVoided && !isVirtualServiceItem && Number(item.qty || 0) > 0 && finalStatus === "COMPLETED") {
               const [prodRec] = await db
                 .select({ productType: schema.products.productType, name: schema.products.name })
                 .from(schema.products)

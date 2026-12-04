@@ -228,32 +228,98 @@ export class PosState {
   isDeliveryPhoneMissing = $derived(this.customerTypeDropdown === "delivery" && !this.deliveryRecipientPhone.trim());
   isDeliveryAddressMissing = $derived(this.customerTypeDropdown === "delivery" && !this.deliveryAddress.trim());
 
+  // Virtual Service Products (dipetakan dari master clinicServices, terpisah dari inventori gudang)
+  virtualServiceProducts = $derived.by<Product[]>(() => {
+    return (this.clinicServices || [])
+      .filter((s) => s && s.isActive !== false)
+      .map((srv) => {
+        const tariff = Math.round(Number(srv.tariff ?? srv.fee ?? 0));
+        const srvName = srv.name || srv.serviceName || "Layanan Klinik";
+        const safeId = String(srv.id || srv.code || srvName).startsWith("srv-")
+          ? String(srv.id)
+          : `srv-${srv.id || srv.code || srvName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+        return {
+          id: safeId,
+          sku: "SYS-JASA",
+          barcode: srv.code || "",
+          name: srvName,
+          genericName: srv.category || "LAYANAN KLINIK",
+          categoryId: "cat-service",
+          categoryName: "Biaya Jasa & Tindakan Klinik",
+          drugClass: "OTC",
+          requiresPrescription: false,
+          isConsignment: false,
+          manufacturer: srv.category || "Klinik Apotek",
+          description: srv.description || "Biaya Jasa & Tindakan Klinik",
+          indication: "",
+          dosage: "",
+          baseUnit: "Tindakan",
+          productType: "SERVICE",
+          units: [
+            {
+              unit: "Tindakan",
+              multiplier: 1,
+              buyPrice: 0,
+              isSellable: true,
+              prices: {
+                general: tariff,
+                prescription: tariff,
+                wholesale: tariff,
+                delivery: tariff,
+                member: tariff
+              }
+            }
+          ],
+          batches: []
+        } as Product;
+      });
+  });
+
   autocompleteMatches = $derived.by(() => {
     const q = this.fastSearchQuery.trim().toLowerCase();
     if (!q) return [];
     const allowNonSipnap = Boolean(tenantStore.current.allowZeroStockNonSipnap);
     const allowSipnap = Boolean(tenantStore.current.allowZeroStockSipnap);
-    return this.allCatalogProducts
-      .filter((p) => {
-        const matchesQuery =
-          p.name.toLowerCase().includes(q) ||
-          p.sku.toLowerCase().includes(q) ||
-          (p.barcode || "").toLowerCase().includes(q);
-        if (!matchesQuery) return false;
 
-        if (getAvailableStock(p) > 0) return true;
+    const matchedDrugs = this.allCatalogProducts.filter((p) => {
+      const matchesQuery =
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.barcode || "").toLowerCase().includes(q);
+      if (!matchesQuery) return false;
 
-        const sipnapCat = classifySipnapCategory({
-          drugClass: p.drugClass,
-          activeSubstance: p.genericName,
-          name: p.name
-        });
-        return sipnapCat !== null ? allowSipnap : allowNonSipnap;
-      })
+      if (getAvailableStock(p) > 0) return true;
+
+      const sipnapCat = classifySipnapCategory({
+        drugClass: p.drugClass,
+        activeSubstance: p.genericName,
+        name: p.name
+      });
+      return sipnapCat !== null ? allowSipnap : allowNonSipnap;
+    });
+
+    const isServiceKeyword = q.includes("jasa") || q.includes("tindakan") || q.includes("layanan") || q.includes("klinik");
+    const matchedServices = this.virtualServiceProducts.filter((srv) => {
+      return (
+        isServiceKeyword ||
+        srv.name.toLowerCase().includes(q) ||
+        (srv.barcode || "").toLowerCase().includes(q) ||
+        (srv.genericName || "").toLowerCase().includes(q) ||
+        (srv.description || "").toLowerCase().includes(q)
+      );
+    });
+
+    return [...matchedDrugs, ...matchedServices]
       .sort((a, b) => {
-        const stockA = getAvailableStock(a) > 0 ? 1 : 0;
-        const stockB = getAvailableStock(b) > 0 ? 1 : 0;
-        return stockB - stockA;
+        const isSrvA = a.productType === "SERVICE" || a.sku === "SYS-JASA";
+        const isSrvB = b.productType === "SERVICE" || b.sku === "SYS-JASA";
+        // Jika user eksplisit mengetik "jasa"/"tindakan", tampilkan layanan di paling atas
+        if (isServiceKeyword && isSrvA !== isSrvB) {
+          return isSrvA ? -1 : 1;
+        }
+        const rankA = isSrvA ? 1 : getAvailableStock(a) > 0 ? 2 : 0;
+        const rankB = isSrvB ? 1 : getAvailableStock(b) > 0 ? 2 : 0;
+        return rankB - rankA;
       })
       .slice(0, 10);
   });
@@ -445,9 +511,14 @@ export class PosState {
       Number(tenantStore.current?.defaultTuslah ?? 1000),
       Number(tenantStore.current?.defaultEmbalase ?? 500)
     );
-    const existingIdx = this.cart.findIndex(
-      (i) => !i.isVoided && i.productId === product.id && i.selectedUnit === item.selectedUnit
-    );
+    const isService = item.sku === "SYS-JASA" || String(item.productId).startsWith("srv-");
+    const existingIdx = this.cart.findIndex((i) => {
+      if (i.isVoided) return false;
+      if (isService) {
+        return i.productId === product.id && i.name === item.name && i.unitPrice === item.unitPrice;
+      }
+      return i.productId === product.id && i.selectedUnit === item.selectedUnit;
+    });
     let targetIdx: number;
     if (existingIdx !== -1) {
       this.cart[existingIdx].quantity += 1;
@@ -459,6 +530,77 @@ export class PosState {
     }
     this.saveWorkspace();
     this.focusCartUnitCell(targetIdx);
+  }
+
+  addClinicServiceToCart(name: string, tariff: number, serviceId?: string | null, code?: string) {
+    const cleanName = (name || "Biaya Jasa & Tindakan").trim();
+    const cleanTariff = Math.max(0, Math.round(Number(tariff || 0)));
+    if (cleanTariff <= 0) {
+      alertStore.danger("Tarif Tidak Valid", "Masukkan nominal biaya jasa / tindakan lebih dari Rp 0.");
+      return;
+    }
+    const existingVirtual = serviceId
+      ? this.virtualServiceProducts.find(
+          (v) => v.id === serviceId || v.id === `srv-${serviceId}`
+        )
+      : undefined;
+
+    const virtualProduct: Product = existingVirtual
+      ? {
+          ...existingVirtual,
+          name: cleanName,
+          units: [
+            {
+              unit: "Tindakan",
+              multiplier: 1,
+              buyPrice: 0,
+              isSellable: true,
+              prices: {
+                general: cleanTariff,
+                prescription: cleanTariff,
+                wholesale: cleanTariff,
+                delivery: cleanTariff,
+                member: cleanTariff
+              }
+            }
+          ]
+        }
+      : {
+          id: `srv-custom-${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+          sku: "SYS-JASA",
+          barcode: code || "JASA-MANUAL",
+          name: cleanName,
+          genericName: "LAYANAN KLINIK",
+          categoryId: "cat-service",
+          categoryName: "Biaya Jasa & Tindakan Klinik",
+          drugClass: "OTC",
+          requiresPrescription: false,
+          isConsignment: false,
+          manufacturer: "Klinik Apotek",
+          description: cleanName,
+          indication: "",
+          dosage: "",
+          baseUnit: "Tindakan",
+          productType: "SERVICE",
+          units: [
+            {
+              unit: "Tindakan",
+              multiplier: 1,
+              buyPrice: 0,
+              isSellable: true,
+              prices: {
+                general: cleanTariff,
+                prescription: cleanTariff,
+                wholesale: cleanTariff,
+                delivery: cleanTariff,
+                member: cleanTariff
+              }
+            }
+          ],
+          batches: []
+        };
+
+    this.handleSelectProduct(virtualProduct);
   }
 
   updateItemUnit(index: number, newUnitName: string) {
@@ -533,6 +675,22 @@ export class PosState {
 
     this.isCompletingCheckout = true;
     try {
+      const activeCartItems = this.cart.filter((i) => !i.isVoided);
+      const serviceItemsInCart = activeCartItems.filter(
+        (i) => i.sku === "SYS-JASA" || String(i.productId || "").startsWith("srv-")
+      );
+      const aggregatedServiceFee =
+        serviceItemsInCart.length > 0
+          ? serviceItemsInCart.reduce(
+              (sum, i) => sum + Math.max(0, i.quantity * i.unitPrice - (i.discountAmount || 0)),
+              0
+            )
+          : this.serviceFee;
+      const aggregatedServiceNote =
+        serviceItemsInCart.length > 0
+          ? serviceItemsInCart.map((i) => (i.quantity > 1 ? `${i.name} (x${i.quantity})` : i.name)).join(", ")
+          : this.serviceFeeNote;
+
       const result: CheckoutResult = {
         success: true,
         invoiceNumber: this.currentInvoiceNo,
@@ -554,10 +712,10 @@ export class PosState {
           deliveryCourier: this.courierName,
           shippingCost: this.customerTypeDropdown === "delivery" ? this.shippingCost : 0,
           shippingCourier: this.courierName,
-          serviceFee: this.serviceFee,
-          serviceFeeNote: this.serviceFeeNote,
+          serviceFee: aggregatedServiceFee,
+          serviceFeeNote: aggregatedServiceNote,
           paymentMethod: this.selectedPaymentMethod === "DEBIT" ? "EDC_DEBIT" : this.selectedPaymentMethod,
-          items: this.cart.filter((i) => !i.isVoided),
+          items: activeCartItems,
           subtotal: this.totals.subtotal,
           invoiceDiscount: this.totals.totalDiscount,
           taxAmount: this.totals.taxAmount,

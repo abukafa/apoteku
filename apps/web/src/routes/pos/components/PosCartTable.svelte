@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Search, X, RotateCcw, Ban, ShoppingCart } from "lucide-svelte";
+  import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import type { CartItem, Product, PriceTier } from "../types";
   import { MODE_CONFIG, getAvailableStock } from "../utils";
 
@@ -280,7 +281,7 @@
               {/if}
             </div>
 
-            <!-- AUTOCOMPLETE POPUP DROPDOWN (HANYA STOK > 0 DI CABANG INI) -->
+            <!-- AUTOCOMPLETE POPUP DROPDOWN (MENGIKUTI KEBIJAKAN STOK MINUS TENANT) -->
             {#if showAutocomplete && autocompleteMatches.length > 0}
               <div
                 class="absolute left-0 right-0 top-full mt-0.5 bg-white rounded-lg border border-slate-300 shadow-2xl z-50 max-h-72 overflow-y-auto"
@@ -289,26 +290,44 @@
                   {@const primaryUnit = match.units[0]}
                   {@const price = primaryUnit ? primaryUnit.prices[currentPriceTier] || primaryUnit.prices.general : 0}
                   {@const stock = getAvailableStock(match)}
+                  {@const isZeroStock = stock <= 0}
                   <button
                     type="button"
                     onclick={() => onSelectFastProduct(match)}
-                    class="w-full px-3 py-2 text-left border-b border-slate-100 last:border-0 flex items-center justify-between text-xs transition-colors cursor-pointer {mIdx === selectedAutocompleteIndex ? 'bg-blue-100/90 text-blue-950 font-bold' : 'hover:bg-slate-50'}"
+                    class="w-full px-3 py-2 text-left border-b border-slate-100 last:border-0 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer {mIdx === selectedAutocompleteIndex ? 'bg-blue-100/90 text-blue-950 font-bold' : isZeroStock ? 'bg-amber-50/40 hover:bg-amber-50' : 'hover:bg-slate-50'}"
                   >
-                    <div class="flex items-center gap-2">
-                      <span class="w-5 h-5 rounded {match.drugClass === 'ETHICAL' ? 'bg-rose-100 text-rose-800' : match.drugClass === 'LIMITED_OTC' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'} text-[10px] font-bold flex items-center justify-center">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="w-5 h-5 rounded shrink-0 {match.drugClass === 'ETHICAL' ? 'bg-rose-100 text-rose-800' : match.drugClass === 'LIMITED_OTC' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'} text-[10px] font-bold flex items-center justify-center">
                         {match.drugClass === 'ETHICAL' ? 'K' : match.drugClass === 'LIMITED_OTC' ? 'W' : 'G'}
                       </span>
-                      <div>
-                        <div class="font-bold text-[11px] text-slate-900">{match.name}</div>
-                        <div class="text-[9px] text-slate-500 font-normal"><span class="text-blue-700">Rp {Math.round(price).toLocaleString("id-ID")}/{primaryUnit?.unit || "Pcs"}</span> • <span class="text-emerald-600">Stok: {stock} {match.baseUnit}</span></div>
+                      <div class="min-w-0">
+                        <div class="font-bold text-[11px] text-slate-900 truncate">{match.name}</div>
+                        <div class="text-[9px] text-slate-500 font-normal">
+                          <span class="text-blue-700">Rp {Math.round(price).toLocaleString("id-ID")}/{primaryUnit?.unit || "Pcs"}</span>
+                          •
+                          {#if isZeroStock}
+                            <span class="text-amber-700 font-semibold">Stok: {stock} {match.baseUnit}</span>
+                          {:else}
+                            <span class="text-emerald-600">Stok: {stock} {match.baseUnit}</span>
+                          {/if}
+                        </div>
                       </div>
                     </div>
+                    {#if isZeroStock}
+                      <span class="px-1.5 py-0.5 rounded text-[9px] bg-amber-100 text-amber-900 font-bold border border-amber-300 shrink-0">
+                        STOK MINUS
+                      </span>
+                    {/if}
                   </button>
                 {/each}
               </div>
             {:else if showAutocomplete && fastSearchQuery.trim().length >= 2}
               <div class="absolute left-0 right-0 top-full mt-0.5 bg-white p-3 rounded-lg border border-slate-300 shadow-xl z-50 text-center text-xs text-slate-500">
-                Tidak ada obat dengan stok &gt; 0 untuk "<strong>{fastSearchQuery}</strong>" di cabang ini.<br>
+                {#if tenantStore.current.allowZeroStockNonSipnap}
+                  Tidak ditemukan obat untuk "<strong>{fastSearchQuery}</strong>" di katalog.<br>
+                {:else}
+                  Tidak ada obat dengan stok &gt; 0 untuk "<strong>{fastSearchQuery}</strong>" di cabang ini.<br>
+                {/if}
                 <button
                   type="button"
                   onclick={() => { onOpenPriceCheck(); showAutocomplete = false; }}

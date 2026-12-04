@@ -1,4 +1,4 @@
-import { calculateCartTotals } from "@apoteku/core";
+import { calculateCartTotals, classifySipnapCategory } from "@apoteku/core";
 import { authStore } from "$lib/stores/authStore.svelte";
 import { alertStore } from "$lib/stores/alertStore.svelte";
 import { tenantStore } from "$lib/stores/tenantStore.svelte";
@@ -231,18 +231,34 @@ export class PosState {
   autocompleteMatches = $derived.by(() => {
     const q = this.fastSearchQuery.trim().toLowerCase();
     if (!q) return [];
+    const allowNonSipnap = Boolean(tenantStore.current.allowZeroStockNonSipnap);
+    const allowSipnap = Boolean(tenantStore.current.allowZeroStockSipnap);
     return this.allCatalogProducts
       .filter((p) => {
-        if (getAvailableStock(p) <= 0) return false;
-        return (
+        const matchesQuery =
           p.name.toLowerCase().includes(q) ||
           p.sku.toLowerCase().includes(q) ||
-          p.barcode.includes(q)
-        );
+          p.barcode.includes(q);
+        if (!matchesQuery) return false;
+
+        if (getAvailableStock(p) > 0) return true;
+
+        const sipnapCat = classifySipnapCategory({
+          drugClass: p.drugClass,
+          activeSubstance: p.genericName,
+          name: p.name
+        });
+        return sipnapCat !== null ? allowSipnap : allowNonSipnap;
+      })
+      .sort((a, b) => {
+        const stockA = getAvailableStock(a) > 0 ? 1 : 0;
+        const stockB = getAvailableStock(b) > 0 ? 1 : 0;
+        return stockB - stockA;
       })
       .slice(0, 10);
   });
 
+  // Referensi Elemen Fokus
   focusSearchInput() {
     if (typeof window === "undefined") return;
     this.fastSearchInputEl?.focus();

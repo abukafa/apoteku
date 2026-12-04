@@ -27,7 +27,7 @@
   import TabPaketBundling from "./tabs/TabPaketBundling.svelte";
   import TabDefektaEd from "./tabs/TabDefektaEd.svelte";
   import TabOpnameRekonsiliasi from "./tabs/TabOpnameRekonsiliasi.svelte";
-  import TabTunggakanFaktur from "./tabs/TabTunggakanFaktur.svelte";
+  import TabRekonsiliasiStokMinus from "./tabs/TabRekonsiliasiStokMinus.svelte";
 
   let products = $state<any[]>([]);
   let categories = $state<any[]>([
@@ -44,7 +44,7 @@
   let opnameHistory = $state<OpnameAdjustmentRecord[]>([]);
   let pendingOpnameDocs = $state<any[]>([]);
 
-  let activeTab = $state<"katalog" | "kartu_stok" | "riwayat_opname" | "ed_defekta" | "paket" | "tunggakan_faktur">("katalog");
+  let activeTab = $state<"katalog" | "kartu_stok" | "riwayat_opname" | "ed_defekta" | "paket" | "rekonsiliasi_minus">("katalog");
   let selectedBranchId = $state(
     authStore.user?.branchId && authStore.user.branchId !== "ALL"
       ? authStore.user.branchId
@@ -52,8 +52,8 @@
   );
   let selectedProductIdForCard = $state<string>("");
   let expiryWarningDays = $state<number>(90);
-  let pendingReconItems = $state<any[]>([]);
-  let isLoadingPendingRecon = $state(false);
+  let deficitReconItems = $state<any[]>([]);
+  let isLoadingDeficitRecon = $state(false);
 
   const canPerformOpname = $derived(authStore.can("inventory:opname"));
   const canAdjust = $derived(authStore.canAny(["inventory:adjust", "inventory:opname"]));
@@ -65,19 +65,19 @@
     }
   });
 
-  async function loadPendingReconciliation() {
-    isLoadingPendingRecon = true;
+  async function loadDeficitReconciliation() {
+    isLoadingDeficitRecon = true;
     try {
-      const res = await api.inventory.getPendingReconciliation(selectedBranchId);
+      const res = await api.inventory.getDeficitReconciliation(selectedBranchId);
       if (res?.success && Array.isArray(res.data)) {
-        pendingReconItems = res.data;
+        deficitReconItems = res.data;
       } else {
-        pendingReconItems = [];
+        deficitReconItems = [];
       }
     } catch (_) {
-      pendingReconItems = [];
+      deficitReconItems = [];
     } finally {
-      isLoadingPendingRecon = false;
+      isLoadingDeficitRecon = false;
     }
   }
 
@@ -87,6 +87,8 @@
   let selectedProductForEdit = $state<any | null>(null);
   let isOpnameModalOpen = $state(false);
   let initialOpnameProductId = $state<string>("");
+  let isStockSwapModalOpen = $state(false);
+  let initialSwapTargetProductId = $state<string>("");
   let isQrModalOpen = $state(false);
 
   let notificationBanner = $state<{
@@ -171,7 +173,7 @@
       loadOpnameHistory(),
       loadStockLedger(),
       loadBundles(),
-      loadPendingReconciliation()
+      loadDeficitReconciliation()
     ]);
   }
 
@@ -184,7 +186,7 @@
       loadOpnameHistory(),
       loadStockLedger(),
       loadBundles(),
-      loadPendingReconciliation()
+      loadDeficitReconciliation()
     ]);
   });
 
@@ -269,22 +271,43 @@
     }
   }
 
-  // Opname Modal Actions
+  // Opname & Stock Swap Modal Actions
   function openOpnameModal(productId?: string) {
     if (productId) initialOpnameProductId = productId;
     isOpnameModalOpen = true;
   }
 
+  function openStockSwapModal(targetProductId?: string) {
+    initialSwapTargetProductId = targetProductId || "";
+    isStockSwapModalOpen = true;
+  }
+
   async function handleSaveOpnameSuccess(res: any) {
     notificationBanner = {
       message: res.message || "Penyesuaian stok berhasil disimpan!",
-      subtext: "Mutasi tercatat pada Kartu Stok.",
+      subtext: "Mutasi tercatat pada Kartu Stok & rekonsiliasi stok minus diperbarui.",
       targetTab: "kartu_stok"
     };
     await Promise.all([
       fetchProducts(true),
       loadStockLedger(),
-      loadOpnameHistory()
+      loadOpnameHistory(),
+      loadDeficitReconciliation()
+    ]);
+  }
+
+  async function handleSaveStockSwapSuccess(res: any) {
+    notificationBanner = {
+      message: `Tukar stok ${res?.swapNumber || ""} berhasil diproses!`,
+      subtext: res?.targetProductName
+        ? `${res.qtyBase} unit dipindahkan ke ${res.targetProductName} & tercatat di Kartu Stok.`
+        : "Mutasi tukar stok tercatat pada Kartu Stok kedua produk.",
+      targetTab: "kartu_stok"
+    };
+    await Promise.all([
+      fetchProducts(true),
+      loadStockLedger(),
+      loadDeficitReconciliation()
     ]);
   }
 </script>
@@ -322,22 +345,22 @@
     onAlertClick={() => (activeTab = "ed_defekta")}
   />
 
-  <!-- BANNER PERINGATAN GUDANG: TUNGGAKAN INPUT FAKTUR (STOK 0) -->
-  {#if pendingReconItems.length > 0}
-    <div class="p-3.5 sm:p-4 bg-amber-50 border-2 border-amber-300 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+  <!-- BANNER PERINGATAN GUDANG: REKONSILIASI STOK MINUS -->
+  {#if deficitReconItems.length > 0}
+    <div class="p-3.5 sm:p-4 bg-rose-50/80 border-2 border-rose-300 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
       <div class="flex items-start gap-3">
-        <div class="p-2 bg-amber-100 rounded-xl text-amber-800 shrink-0 mt-0.5">
-          <AlertTriangle class="w-5 h-5 animate-pulse text-amber-600" />
+        <div class="p-2 bg-rose-100 rounded-xl text-rose-700 shrink-0 mt-0.5">
+          <AlertTriangle class="w-5 h-5 animate-pulse text-rose-600" />
         </div>
         <div>
-          <h4 class="text-xs font-black uppercase tracking-wide text-amber-900 flex items-center gap-2 flex-wrap">
-            <span>Perhatian: Terdapat {pendingReconItems.length} Obat Terjual Saat Stok 0</span>
-            <span class="px-2 py-0.5 rounded-full text-[9px] bg-amber-200 text-amber-900 font-black border border-amber-300">
-              TUNGGAKAN FAKTUR
+          <h4 class="text-xs font-black uppercase tracking-wide text-rose-900 flex items-center gap-2 flex-wrap">
+            <span>Perhatian: Terdapat {deficitReconItems.length} Obat dengan Saldo Minus</span>
+            <span class="px-2 py-0.5 rounded-full text-[9px] bg-rose-200 text-rose-900 font-black border border-rose-300">
+              REKONSILIASI STOK MINUS
             </span>
           </h4>
-          <p class="text-xs text-amber-800 mt-0.5 leading-relaxed">
-            Fisik barang telah dikeluarkan kasir saat transaksi, namun faktur pembelian dari distributor PBF belum diinput ke sistem. <br/> Sistem akan secara otomatis melunasi saldo defisit ini begitu faktur pembelian disimpan.
+          <p class="text-xs text-rose-800 mt-0.5 leading-relaxed">
+            Barang terjual saat saldo sistem 0. Segera <strong>Input Faktur PBF</strong>, atau <strong>Adjust / Opname</strong>, atau <strong>Tukar Stok (Salah SKU)</strong>, <strong>Retur / Transfer Masuk</strong>.
           </p>
         </div>
       </div>
@@ -345,17 +368,11 @@
       <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto">
         <button
           type="button"
-          onclick={() => (activeTab = "tunggakan_faktur")}
-          class="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors shadow-xs cursor-pointer"
+          onclick={() => (activeTab = "rekonsiliasi_minus")}
+          class="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors shadow-xs cursor-pointer"
         >
-          Lihat Daftar ({pendingReconItems.length})
+          Rekonsiliasi ({deficitReconItems.length})
         </button>
-        <a
-          href="/pembelian"
-          class="px-3.5 py-1.5 rounded-xl border border-amber-400 bg-white hover:bg-amber-100 text-amber-900 text-xs font-bold transition-colors cursor-pointer"
-        >
-          Input Faktur PBF
-        </a>
       </div>
     </div>
   {/if}
@@ -454,15 +471,15 @@
 
     <button
       type="button"
-      onclick={() => (activeTab = "tunggakan_faktur")}
-      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'tunggakan_faktur' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
+      onclick={() => (activeTab = "rekonsiliasi_minus")}
+      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'rekonsiliasi_minus' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
       <div class="flex items-center gap-2">
-        <Boxes class="w-4 h-4 text-amber-600" />
-        <span>Tunggakan Faktur</span>
-        {#if pendingReconItems.length > 0}
-          <span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-500 text-white font-black animate-pulse">
-            {pendingReconItems.length} Minus
+        <Boxes class="w-4 h-4 text-rose-600" />
+        <span>Rekonsiliasi Stok Minus</span>
+        {#if deficitReconItems.length > 0}
+          <span class="px-2 py-0.5 rounded-full text-[10px] bg-rose-600 text-white font-black animate-pulse">
+            {deficitReconItems.length}
           </span>
         {:else}
           <span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-500 font-bold">
@@ -470,7 +487,7 @@
           </span>
         {/if}
       </div>
-      {#if activeTab === "tunggakan_faktur"}
+      {#if activeTab === "rekonsiliasi_minus"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
     </button>
@@ -529,15 +546,19 @@
         await Promise.all([
           fetchProducts(true),
           loadOpnameHistory(),
-          loadStockLedger()
+          loadStockLedger(),
+          loadDeficitReconciliation()
         ]);
       }}
     />
-  {:else if activeTab === "tunggakan_faktur"}
-    <TabTunggakanFaktur
-      items={pendingReconItems}
-      isLoading={isLoadingPendingRecon}
-      onRefresh={loadPendingReconciliation}
+  {:else if activeTab === "rekonsiliasi_minus"}
+    <TabRekonsiliasiStokMinus
+      items={deficitReconItems}
+      isLoading={isLoadingDeficitRecon}
+      {canAdjust}
+      onRefresh={loadDeficitReconciliation}
+      onOpenAdjust={openOpnameModal}
+      onOpenSwap={openStockSwapModal}
       onViewStockCard={(id) => {
         selectedProductIdForCard = id;
         activeTab = "kartu_stok";
@@ -549,6 +570,7 @@
 <!-- ALL MODALS IN ONE MANAGED CONTAINER -->
 <StokModals
   bind:isOpnameModalOpen
+  bind:isStockSwapModalOpen
   bind:isQrModalOpen
   bind:isProductModalOpen
   {products}
@@ -558,6 +580,8 @@
   {editingProductId}
   {selectedProductForEdit}
   {initialOpnameProductId}
+  {initialSwapTargetProductId}
   onSaveProductSuccess={handleSaveProductSuccess}
   onSaveOpnameSuccess={handleSaveOpnameSuccess}
+  onSaveStockSwapSuccess={handleSaveStockSwapSuccess}
 />

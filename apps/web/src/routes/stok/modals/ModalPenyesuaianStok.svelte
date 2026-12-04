@@ -50,19 +50,27 @@
   let selectedOpnameProduct = $derived(
     products.find((p) => p.id === opnameProductId) || products[0]
   );
+  let productSystemStock = $derived(getProductTotalStock(selectedOpnameProduct));
+  let isDeficitProduct = $derived(productSystemStock < 0);
   let selectedOpnameBatch = $derived(
     selectedOpnameProduct?.batches?.find((b: any) => b.id === opnameBatchId) ||
       selectedOpnameProduct?.batches?.[0] || {
         id: `batch-${selectedOpnameProduct?.id || 'default'}`,
         batchNumber: "DEFAULT",
         expiryDate: "2027-12-31",
-        stock: 0,
-        buyPrice: 500
+        stock: productSystemStock,
+        buyPrice: selectedOpnameProduct?.referenceBuyPriceBase || 500
       }
   );
-  let singleSystemQty = $derived(selectedOpnameBatch?.stock ?? 0);
+  let singleSystemQty = $derived(
+    selectedOpnameBatch?.batchNumber === "PENDING-RECON" || isDeficitProduct
+      ? productSystemStock
+      : Number(selectedOpnameBatch?.stock ?? 0)
+  );
   let singleDiffQty = $derived((opnameActualQty ?? 0) - singleSystemQty);
-  let singleCostPerUnit = $derived(selectedOpnameBatch?.buyPrice ?? 500);
+  let singleCostPerUnit = $derived(
+    Number(selectedOpnameBatch?.buyPrice || selectedOpnameProduct?.referenceBuyPriceBase || 500)
+  );
   let singleValueDiff = $derived(singleDiffQty * singleCostPerUnit);
 
   $effect(() => {
@@ -71,9 +79,13 @@
       if (targetProd) {
         opnameProductId = targetProd.id;
         opnameBatchId = targetProd.batches?.[0]?.id || "";
-        opnameActualQty = targetProd.batches?.[0]?.stock ?? 0;
+        const sysTot = getProductTotalStock(targetProd);
+        const batchStock = Number(targetProd.batches?.[0]?.stock ?? sysTot);
+        opnameActualQty = Math.max(0, sysTot < 0 ? 0 : batchStock);
+        opnameReasonType = sysTot < 0 ? "DISCREPANCY" : "DAMAGED";
+      } else {
+        opnameReasonType = "DAMAGED";
       }
-      opnameReasonType = "DAMAGED";
       opnameNotes = "";
     }
   });
@@ -82,13 +94,16 @@
     opnameProductId = newProdId;
     const prod = products.find((p) => p.id === newProdId);
     opnameBatchId = prod?.batches?.[0]?.id || "";
-    opnameActualQty = prod?.batches?.[0]?.stock ?? 0;
+    const sysTot = getProductTotalStock(prod);
+    opnameActualQty = Math.max(0, sysTot < 0 ? 0 : Number(prod?.batches?.[0]?.stock ?? 0));
+    if (sysTot < 0) opnameReasonType = "DISCREPANCY";
   }
 
   function handleOpnameBatchChange(newBatchId: string) {
     opnameBatchId = newBatchId;
     const batch = selectedOpnameProduct?.batches?.find((b: any) => b.id === newBatchId);
-    opnameActualQty = batch?.stock ?? 0;
+    const stockVal = Number(batch?.stock ?? 0);
+    opnameActualQty = Math.max(0, stockVal);
   }
 
   async function submitStockOpname() {
@@ -105,18 +120,25 @@
       id: `batch-${selectedOpnameProduct.id}`,
       batchNumber: "DEFAULT",
       expiryDate: "2027-12-31",
-      stock: 0,
-      buyPrice: 500
+      stock: singleSystemQty,
+      buyPrice: selectedOpnameProduct.referenceBuyPriceBase || 500
     };
 
     const nowStr = formatNowTimestamp();
     const docNumber = generateAdjustmentNumber();
-    const sysQty = Number(batch.stock ?? 0);
+    const sysQty = Number(singleSystemQty ?? 0);
     const actQty = Math.max(0, Number(opnameActualQty) || 0);
-    const cost = Number(batch.buyPrice || 500);
+    const cost = Number(singleCostPerUnit || 500);
     const discrepancy = calculateStockDifference(sysQty, actQty, cost);
     const diffQty = discrepancy.differenceQty;
-    const reasonText = opnameNotes.trim() || `Penyesuaian Fisik: ${actQty}, Sistem: ${sysQty}`;
+    const isPlaceholderBatch = batch.batchNumber === "PENDING-RECON" || String(batch.id || "").startsWith("deficit-");
+    const cleanBatchId = isPlaceholderBatch ? "" : batch.id;
+    const cleanBatchNo = isPlaceholderBatch ? "DEFAULT" : batch.batchNumber;
+    const reasonText =
+      opnameNotes.trim() ||
+      (sysQty < 0
+        ? `Rekonsiliasi stok minus via Adjust: Fisik ${actQty}, Sistem ${sysQty}`
+        : `Penyesuaian Fisik: ${actQty}, Sistem: ${sysQty}`);
 
     isSavingOpname = true;
     try {
@@ -130,8 +152,8 @@
           {
             productId: selectedOpnameProduct.id,
             productName: selectedOpnameProduct.name,
-            batchId: batch.id,
-            batchNo: batch.batchNumber,
+            batchId: cleanBatchId,
+            batchNo: cleanBatchNo,
             systemQty: sysQty,
             actualQty: actQty,
             differenceQty: diffQty,
@@ -266,6 +288,13 @@
             />
           </div>
         </div>
+
+        <!-- Deficit Reconciliation Info Banner -->
+        {#if isDeficitProduct}
+          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-[11px] leading-relaxed">
+            <strong>Rekonsiliasi Stok Minus:</strong> Saldo sistem produk ini saat ini <strong>{productSystemStock} {selectedOpnameProduct?.baseUnit}</strong>. Menyimpan hasil hitung fisik (0 atau lebih) akan otomatis melunasi defisit dan menghapus item dari daftar Rekonsiliasi Stok Minus.
+          </div>
+        {/if}
 
         <!-- Discrepancy Preview Banner -->
         <div class="p-3.5 rounded-xl border {singleDiffQty < 0 ? 'bg-red-50/70 border-red-200' : singleDiffQty > 0 ? 'bg-blue-50/70 border-blue-200' : 'bg-emerald-50/70 border-emerald-200'}">

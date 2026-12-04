@@ -1,5 +1,6 @@
 import { db, schema } from "@apoteku/db";
 import { eq, and, desc, sql } from "drizzle-orm";
+import { applyStockInflowWithReconciliation } from "../inventory/reconciliation.service.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -699,55 +700,35 @@ export class ConsignmentService {
           subtotalCost: String(qtyReceived * unitCost)
         });
 
-        // Tambahkan stok fisik batch (branch_batch_stocks)
-        await tx.insert(schema.branchBatchStocks).values({
-          id: crypto.randomUUID(),
+        // Auto-rekonsiliasi stok minus & tambahkan total saldo produk di cabang/lokasi (branch_stocks)
+        const recon = await applyStockInflowWithReconciliation(tx, {
           tenantId,
           branchId,
           locationId,
           productId: product.id,
-          batchId,
-          qtyBase: String(qtyBase),
-          buyPrice: String(costPerBase),
-          updatedAt: now
+          inflowQtyBase: qtyBase,
+          now
         });
 
-        // Tambahkan total saldo produk di cabang/lokasi (branch_stocks)
-        const [existingBranchStock] = await tx
-          .select({
-            id: schema.branchStocks.id,
-            totalQtyBase: schema.branchStocks.totalQtyBase
-          })
-          .from(schema.branchStocks)
-          .where(
-            and(
-              eq(schema.branchStocks.branchId, branchId),
-              eq(schema.branchStocks.locationId, locationId),
-              eq(schema.branchStocks.productId, product.id)
-            )
-          )
-          .limit(1);
-
-        if (existingBranchStock) {
-          await tx
-            .update(schema.branchStocks)
-            .set({
-              totalQtyBase: String(Number(existingBranchStock.totalQtyBase || 0) + qtyBase),
-              updatedAt: now
-            })
-            .where(eq(schema.branchStocks.id, existingBranchStock.id));
-        } else {
-          await tx.insert(schema.branchStocks).values({
+        // Tambahkan sisa fisik batch setelah offset defisit (branch_batch_stocks)
+        if (recon.netBatchAdd > 0) {
+          await tx.insert(schema.branchBatchStocks).values({
             id: crypto.randomUUID(),
             tenantId,
             branchId,
             locationId,
             productId: product.id,
-            totalQtyBase: String(qtyBase),
-            unbatchedQtyBase: "0",
+            batchId,
+            qtyBase: String(recon.netBatchAdd),
+            buyPrice: String(costPerBase),
             updatedAt: now
           });
         }
+
+        const reconNote =
+          recon.reconciledOffset > 0
+            ? ` [auto-rekonsiliasi ${recon.reconciledOffset} satuan stok minus]`
+            : "";
 
         // Catat di stock_ledger sebagai CONSIGNMENT_IN
         await tx.insert(schema.stockLedger).values({
@@ -761,7 +742,7 @@ export class ConsignmentService {
           quantityBase: String(qtyBase),
           costPerUnit: String(costPerBase),
           referenceId: receiptId,
-          notes: `Penerimaan Konsinyasi ${receiptNumber} (${qtyReceived} ${unitName} = ${qtyBase} ${product.baseUnit})`,
+          notes: `Penerimaan Konsinyasi ${receiptNumber} (${qtyReceived} ${unitName} = ${qtyBase} ${product.baseUnit})${reconNote}`,
           createdBy: receivedBy,
           createdAt: now
         });

@@ -40,6 +40,8 @@ export const API_ACCESS_RULES: ApiRule[] = [
   { pathPrefix: "/inventory/transfers", requiredPermission: "inventory:read", description: "Daftar transfer antar cabang" },
   { pathPrefix: "/inventory/opname", method: "POST", requiredPermission: ["inventory:opname", "inventory:adjust"] as const, description: "Simpan rekonsiliasi opname atau adjust stok" },
   { pathPrefix: "/inventory/opname", requiredPermission: "inventory:opname", description: "Daftar riwayat opname" },
+  { pathPrefix: "/inventory/stock-swap", method: "POST", requiredPermission: ["inventory:adjust", "inventory:opname"] as const, description: "Tukar stok / reklasifikasi obat identik" },
+  { pathPrefix: "/inventory/deficit-reconciliation", requiredPermission: ["inventory:read", "inventory:opname", "inventory:adjust"] as const, description: "Audit & daftar rekonsiliasi stok minus" },
   { pathPrefix: "/inventory/ledger", requiredPermission: "inventory:read", description: "Audit kartu stok obat" },
   { pathPrefix: "/products", method: "POST", requiredPermission: ["inventory:read", "inventory:opname", "inventory:adjust"] as const, description: "Tambah produk baru" },
   { pathPrefix: "/products", method: "PUT", requiredPermission: ["inventory:read", "inventory:opname", "inventory:adjust"] as const, description: "Update produk master" },

@@ -12,6 +12,37 @@ import {
 import type { SalesTabType, UnifiedHeldCart, VoidedItemAuditRecord, SalesSummary } from "./types";
 import { buildUnifiedHeldList, buildVoidedItems } from "./auditHelpers";
 
+function parseDateSafe(value?: string | Date | null): Date | null {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  const trimmed = String(value).trim();
+  if (!trimmed) return null;
+  const ymdMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (ymdMatch) {
+    const [, y, m, d, hh = "0", mm = "0", ss = "0"] = ymdMatch;
+    return new Date(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), Number(ss));
+  }
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function isSameLocalDay(date: Date | null, ref: Date): boolean {
+  if (!date) return false;
+  return (
+    date.getFullYear() === ref.getFullYear() &&
+    date.getMonth() === ref.getMonth() &&
+    date.getDate() === ref.getDate()
+  );
+}
+
+function isSameLocalMonth(date: Date | null, ref: Date): boolean {
+  if (!date) return false;
+  return (
+    date.getFullYear() === ref.getFullYear() &&
+    date.getMonth() === ref.getMonth()
+  );
+}
+
 export class SalesState {
   // Branch & Access
   canSelectBranch = $derived(authStore.canSelectBranch);
@@ -269,9 +300,29 @@ export class SalesState {
       if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
         this.sales = res.data;
 
-        const totalRev = this.sales.reduce((acc, cur) => acc + (Number(cur.grandTotal) || 0), 0);
-        const resepCount = this.sales.filter((s) => s.transactionType === "RESEP").length;
-        const unpaidTempo = this.sales
+        const now = new Date();
+        const validSales = this.sales.filter(
+          (s) => s.status !== "VOID" && s.status !== "HOLD" && s.status !== "DRAFT"
+        );
+        const todaySales = validSales.filter((s) =>
+          isSameLocalDay(parseDateSafe(s.transactionTime || s.createdAt), now)
+        );
+        const monthSales = validSales.filter((s) =>
+          isSameLocalMonth(parseDateSafe(s.transactionTime || s.createdAt), now)
+        );
+
+        const totalRevToday = todaySales.reduce(
+          (acc, cur) => acc + (Number(cur.grandTotal) || 0),
+          0
+        );
+        const totalRevMonth = monthSales.reduce(
+          (acc, cur) => acc + (Number(cur.grandTotal) || 0),
+          0
+        );
+        const resepTodayCount = todaySales.filter(
+          (s) => s.transactionType === "RESEP"
+        ).length;
+        const unpaidTempo = validSales
           .filter((s) => s.paymentMethod === "TEMPO" || s.paymentStatus !== "PAID")
           .reduce(
             (acc, cur) =>
@@ -279,7 +330,7 @@ export class SalesState {
             0
           );
 
-        const netCashSales = this.sales.reduce((acc, cur) => {
+        const netCashSalesToday = todaySales.reduce((acc, cur) => {
           if (cur.paymentMethod === "QRIS" || cur.paymentMethod === "TRANSFER" || cur.paymentMethod === "DEBIT") {
             return acc;
           }
@@ -291,14 +342,15 @@ export class SalesState {
         const realKasLaci =
           cfRes?.success && cfRes.data?.kasLaci !== undefined
             ? Number(cfRes.data.kasLaci)
-            : netCashSales;
+            : netCashSalesToday;
 
-        this.summary.totalSalesToday = totalRev;
-        this.summary.transactionsToday = this.sales.length;
-        this.summary.totalPrescriptions = resepCount;
+        this.summary.totalSalesToday = totalRevToday;
+        this.summary.transactionsToday = todaySales.length;
+        this.summary.totalPrescriptions = resepTodayCount;
         this.summary.unpaidReceivables = unpaidTempo;
-        this.summary.totalSalesMonth = totalRev;
-        this.summary.averageBasketSize = this.sales.length > 0 ? Math.round(totalRev / this.sales.length) : 0;
+        this.summary.totalSalesMonth = totalRevMonth;
+        this.summary.averageBasketSize =
+          monthSales.length > 0 ? Math.round(totalRevMonth / monthSales.length) : 0;
         this.summary.cashInDrawer = realKasLaci;
       } else {
         this.sales = [];

@@ -19,7 +19,7 @@
     <MetricCard
       title="Resep Dokter"
       value={`${sales.summary.totalPrescriptions} Resep`}
-      subtext="Klinis (Tuslah & Embalase)"
+      subtext="Hari ini • Klinis (Tuslah & Embalase)"
       icon={Stethoscope}
       variant="brand"
     />

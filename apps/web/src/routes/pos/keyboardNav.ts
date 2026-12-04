@@ -292,6 +292,7 @@ export function handlePosKeydown(e: KeyboardEvent, ctx: PosKeyNavContext): void 
     return;
   }
 
+  // Menutup Panel Pembayaran dengan Escape & Shortcut Global (F1–F12, Alt+1..5)
   if (e.key === "Escape") {
     e.preventDefault();
     if (ctx.showModeBar) { ctx.setShowModeBar(false); ctx.onFocusSearchInput(); return; }

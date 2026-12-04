@@ -364,7 +364,7 @@ class MockApiService {
                       id: `deficit-${p.id}`,
                       batchNumber: "PENDING-RECON",
                       branchId: activeBranchId,
-                      expiryDate: "(Tunggakan)",
+                      expiryDate: "(Defisit / Rekon)",
                       stock: finalSystemStock,
                       buyPrice: Number(p.referenceBuyPriceBase || 0)
                     }
@@ -387,7 +387,7 @@ class MockApiService {
                   id: `deficit-${p.id}`,
                   batchNumber: "PENDING-RECON",
                   branchId: activeBranchId,
-                  expiryDate: "(Tunggakan)",
+                  expiryDate: "(Defisit / Rekon)",
                   stock: finalSystemStock,
                   buyPrice: 0
                 });

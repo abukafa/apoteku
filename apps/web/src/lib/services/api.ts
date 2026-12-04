@@ -806,7 +806,7 @@ export const api = {
       const qs = sp.toString() ? `?${sp.toString()}` : "";
       return await apiFetch<any>(`/api/inventory/ledger${qs}`);
     },
-    async getPendingReconciliation(branchId?: string) {
+    async getDeficitReconciliation(branchId?: string) {
       const qs = branchId ? `?branchId=${branchId}` : "";
       return await apiFetch<{
         success: boolean;
@@ -821,12 +821,32 @@ export const api = {
           drugClass: string;
           baseUnit: string;
           totalStock: number;
+          unbatchedQty?: number;
           deficitQty: number;
+          lastDeficitNote?: string | null;
+          lastDeficitAt?: string | null;
           updatedAt: string;
         }>;
-        totalCount: number;
         error?: string;
-      }>(`/api/inventory/pending-reconciliation${qs}`);
+      }>(`/api/inventory/deficit-reconciliation${qs}`);
+    },
+    async executeStockSwap(payload: {
+      branchId: string;
+      sourceProductId: string;
+      sourceBatchId?: string | null;
+      targetProductId: string;
+      qtyBase: number;
+      notes: string;
+    }) {
+      return await apiFetch<{
+        success: boolean;
+        message?: string;
+        data?: any;
+        error?: string;
+      }>("/api/inventory/stock-swap", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
     }
   },
   finance: {

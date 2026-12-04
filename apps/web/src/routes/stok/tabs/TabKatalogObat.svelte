@@ -218,7 +218,7 @@
           </span>
           {#if totalStock < 0}
             <span class="text-[9px] text-rose-600 font-bold block uppercase tracking-tight">
-              Tunggakan Faktur
+              Stok Minus (Rekon)
             </span>
           {:else}
             <span class="text-[10px] text-slate-400 block">

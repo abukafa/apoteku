@@ -11,6 +11,7 @@ import { shiftRoutes } from "./modules/shift/shift.routes.js";
 import { prescriptionRoutes } from "./modules/prescription/prescription.routes.js";
 import { transferRoutes } from "./modules/inventory/transfer.routes.js";
 import { opnameRoutes } from "./modules/inventory/opname.routes.js";
+import { reconciliationRoutes } from "./modules/inventory/reconciliation.routes.js";
 import { financeRoutes } from "./modules/finance/finance.routes.js";
 import { returnsRoutes } from "./modules/returns/returns.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
@@ -86,6 +87,7 @@ export const app = new Elysia()
   .use(prescriptionRoutes)
   .use(transferRoutes)
   .use(opnameRoutes)
+  .use(reconciliationRoutes)
   .use(financeRoutes)
   .use(returnsRoutes)
   .use(authRoutes)

@@ -91,7 +91,7 @@
         allowed,
         isSipnap: true,
         label: allowed
-          ? `Pilih (${sipnapCat} - Tunggakan Faktur)`
+          ? `Pilih (${sipnapCat} - Stok Minus)`
           : `Stok Kosong (${sipnapCat} Terkunci)`
       };
     } else {
@@ -100,7 +100,7 @@
         allowed,
         isSipnap: false,
         label: allowed
-          ? "Pilih (Tunggakan Faktur)"
+          ? "Pilih (Stok Minus)"
           : "Stok Kosong di Cabang"
       };
     }
@@ -342,7 +342,7 @@
                       </span>
                       {#if stock <= 0 && zeroStockInfo.allowed}
                         <span class="px-1.5 py-0.2 rounded text-[9px] bg-amber-200/80 text-amber-900 font-bold border border-amber-300">
-                          TUNGGAKAN FAKTUR
+                          STOK MINUS (REKON)
                         </span>
                       {/if}
                     </div>
@@ -399,7 +399,7 @@
                       type="button"
                       onclick={() => onSelectProduct(product)}
                       class="w-full py-1.5 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                      title="Fisik barang ada di apotek namun faktur belum diinput. Transaksi akan mencatat tunggakan faktur."
+                      title="Fisik barang tersedia namun saldo sistem 0. Transaksi akan masuk daftar Rekonsiliasi Stok Minus."
                     >
                       <AlertCircle class="w-3.5 h-3.5" />
                       <span>{zeroStockInfo.label}</span>

@@ -1,11 +1,13 @@
 <script lang="ts">
   import ModalPenyesuaianStok from "../modals/ModalPenyesuaianStok.svelte";
+  import ModalTukarStok from "../modals/ModalTukarStok.svelte";
   import ModalQrOpname from "../modals/ModalQrOpname.svelte";
   import ModalTambahEditObat from "../modals/ModalTambahEditObat.svelte";
 
   let {
     // Open states (bindable)
     isOpnameModalOpen = $bindable(false),
+    isStockSwapModalOpen = $bindable(false),
     isQrModalOpen = $bindable(false),
     isProductModalOpen = $bindable(false),
 
@@ -19,14 +21,17 @@
     editingProductId = null,
     selectedProductForEdit = null,
 
-    // Opname modal
+    // Opname & Swap modals
     initialOpnameProductId = "",
+    initialSwapTargetProductId = "",
 
     // Callbacks
     onSaveProductSuccess,
-    onSaveOpnameSuccess
+    onSaveOpnameSuccess,
+    onSaveStockSwapSuccess
   }: {
     isOpnameModalOpen?: boolean;
+    isStockSwapModalOpen?: boolean;
     isQrModalOpen?: boolean;
     isProductModalOpen?: boolean;
 
@@ -39,9 +44,11 @@
     selectedProductForEdit?: any | null;
 
     initialOpnameProductId?: string;
+    initialSwapTargetProductId?: string;
 
     onSaveProductSuccess: (savedProduct: any, isEdit: boolean) => Promise<void>;
     onSaveOpnameSuccess: (res: any) => Promise<void>;
+    onSaveStockSwapSuccess: (res: any) => Promise<void>;
   } = $props();
 </script>
 
@@ -52,6 +59,15 @@
   {selectedBranchId}
   {canAdjust}
   onSuccess={onSaveOpnameSuccess}
+/>
+
+<ModalTukarStok
+  bind:open={isStockSwapModalOpen}
+  {products}
+  initialTargetProductId={initialSwapTargetProductId}
+  {selectedBranchId}
+  {canAdjust}
+  onSuccess={onSaveStockSwapSuccess}
 />
 
 <ModalQrOpname

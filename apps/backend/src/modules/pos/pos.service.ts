@@ -1069,7 +1069,7 @@ export class PosService {
                 }
               }
             } else if (itemLocationId) {
-              // Pemotongan jika tidak ada batchId spesifik (unbatched deduction & tunggakan stok 0)
+              // Pemotongan jika tidak ada batchId spesifik (unbatched deduction & transaksi stok 0)
               const [existingBranchStock] = await db
                 .select({ id: schema.branchStocks.id, totalQtyBase: schema.branchStocks.totalQtyBase })
                 .from(schema.branchStocks)
@@ -1112,7 +1112,7 @@ export class PosService {
 
               const mutation = isZeroStockItem ? "DEFICIT_OVERSELL" : "POS_SALE";
               const noteText = item.batchId === "PENDING-RECON"
-                ? `Tunggakan faktur: penjualan saat stok 0 nota ${trx.invoiceNo}`
+                ? `Stok minus (perlu rekonsiliasi): penjualan saat stok 0 nota ${trx.invoiceNo}`
                 : isZeroStockItem
                 ? `Defisit stok kasir: penjualan nota ${trx.invoiceNo} melebihi saldo`
                 : `Penjualan POS nota ${trx.invoiceNo} (unbatched)`;
@@ -1138,7 +1138,7 @@ export class PosService {
                   batchId: null,
                   remainingStock: 0,
                   isDeficit: true,
-                  message: `Tunggakan input faktur: Produk ${validProductId} terjual ${item.qtyBase} unit saat stok 0 pada nota ${trx.invoiceNo}. Segera input faktur pembelian PBF.`
+                  message: `Perlu rekonsiliasi stok minus: Produk ${validProductId} terjual ${item.qtyBase} unit saat stok 0 pada nota ${trx.invoiceNo}. Selesaikan melalui Faktur, Adjust, atau Tukar Stok.`
                 });
               }
             }

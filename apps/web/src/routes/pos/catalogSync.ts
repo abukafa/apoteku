@@ -62,7 +62,7 @@ export async function loadLocalProducts(selectedBranchId: string): Promise<LoadL
               id: `deficit-${lp.id}`,
               batchNumber: "PENDING-RECON",
               branchId: selectedBranchId,
-              expiryDate: "(Tunggakan)",
+              expiryDate: "(Defisit / Rekon)",
               stock: realStock,
               buyPrice: 0
             }
@@ -77,7 +77,7 @@ export async function loadLocalProducts(selectedBranchId: string): Promise<LoadL
             id: `deficit-${lp.id}`,
             batchNumber: "PENDING-RECON",
             branchId: selectedBranchId,
-            expiryDate: "(Tunggakan)",
+            expiryDate: "(Defisit / Rekon)",
             stock: realStock,
             buyPrice: 0
           }

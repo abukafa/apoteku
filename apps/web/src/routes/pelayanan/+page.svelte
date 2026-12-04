@@ -72,6 +72,7 @@
     drugSubtotal: number;
     totalPrice: number;
     status: "DRAFT" | "VERIFIED" | "DISPENSED";
+    dispensedAt?: string | null;
     prescriptionImageUrl?: string | null;
     notes: string;
     verifiedByName?: string | null;
@@ -100,6 +101,29 @@
 
   function formatTodayDdMmYyyy(): string {
     return new Date().toLocaleDateString("id-ID");
+  }
+
+  function parseDateSafe(value?: string | Date | null): Date | null {
+    if (!value) return null;
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+    const trimmed = String(value).trim();
+    if (!trimmed) return null;
+    const ymdMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+    if (ymdMatch) {
+      const [, y, m, d, hh = "0", mm = "0", ss = "0"] = ymdMatch;
+      return new Date(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), Number(ss));
+    }
+    const parsed = new Date(trimmed);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  function isSameLocalDay(date: Date | null, ref: Date): boolean {
+    if (!date) return false;
+    return (
+      date.getFullYear() === ref.getFullYear() &&
+      date.getMonth() === ref.getMonth() &&
+      date.getDate() === ref.getDate()
+    );
   }
 
   function defaultBudIsoDate(daysAhead = 30): string {
@@ -608,20 +632,37 @@
     })
   );
 
+  let todayPrescriptions = $derived.by(() => {
+    const now = new Date();
+    return branchFilteredPrescriptions.filter((r) =>
+      isSameLocalDay(parseDateSafe(r.date), now)
+    );
+  });
+
   let racikanCount = $derived(
-    branchFilteredPrescriptions.filter((r) => r.type === "RACIKAN").length
+    todayPrescriptions.filter((r) => r.type === "RACIKAN").length
   );
   let nonRacikanCount = $derived(
-    branchFilteredPrescriptions.filter((r) => r.type === "NON_RACIKAN").length
+    todayPrescriptions.filter((r) => r.type === "NON_RACIKAN").length
   );
   let preparingCount = $derived(
     branchFilteredPrescriptions.filter(
       (r) => r.status === "DRAFT" || r.status === "VERIFIED"
     ).length
   );
-  let dispensedCount = $derived(
-    branchFilteredPrescriptions.filter((r) => r.status === "DISPENSED").length
+  let preparingTodayCount = $derived(
+    todayPrescriptions.filter(
+      (r) => r.status === "DRAFT" || r.status === "VERIFIED"
+    ).length
   );
+  let dispensedCount = $derived.by(() => {
+    const now = new Date();
+    return branchFilteredPrescriptions.filter(
+      (r) =>
+        r.status === "DISPENSED" &&
+        isSameLocalDay(parseDateSafe(r.dispensedAt || r.date), now)
+    ).length;
+  });
 
   let filteredPrescriptions = $derived(
     branchFilteredPrescriptions.filter((r) => {
@@ -1252,8 +1293,8 @@
   <!-- METRIC CARDS -->
   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
     <MetricCard
-      title="Total Resep Terdata"
-      value="{branchFilteredPrescriptions.length} Resep"
+      title="Resep Hari Ini"
+      value="{todayPrescriptions.length} Resep"
       subtext="{racikanCount} Racikan, {nonRacikanCount} Non-Racikan"
       icon={FileText}
       variant="brand"
@@ -1261,14 +1302,16 @@
     <MetricCard
       title="Sedang Disiapkan"
       value="{preparingCount} Resep"
-      subtext="Skrining & peracikan aktif"
+      subtext={preparingTodayCount === preparingCount
+        ? "Skrining & peracikan aktif"
+        : `${preparingTodayCount} hari ini • ${preparingCount} antrean aktif`}
       icon={Clock}
       variant="warning"
     />
     <MetricCard
       title="Selesai (PIO)"
       value="{dispensedCount} Resep"
-      subtext="Diserahkan beserta edukasi"
+      subtext="Diserahkan hari ini beserta edukasi"
       icon={CheckCircle2}
       variant="success"
     />

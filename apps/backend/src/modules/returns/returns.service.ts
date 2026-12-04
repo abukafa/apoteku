@@ -1,6 +1,7 @@
 import { db, schema } from "@apoteku/db";
 import { eq, and, desc, sql } from "drizzle-orm";
 import { generateSalesReturnNumber, generatePurchaseReturnNumber } from "@apoteku/core";
+import { applyStockInflowWithReconciliation } from "../inventory/reconciliation.service.js";
 
 export interface ReplacementItem {
   productId: string;
@@ -165,8 +166,22 @@ class ReturnsService {
     }
     const qtyBase = Math.round(Number(payload.qty) * conversionFactor * 1000000) / 1000000;
 
-    // 4. Update Inventory: if LAYAK_JUAL, restore stock via stock_ledger & branch_stocks
+    // 4. Update Inventory: if LAYAK_JUAL, restore stock via stock_ledger & branch_stocks (+ auto-rekonsiliasi stok minus)
     if (payload.stockDisposition === "LAYAK_JUAL" && validProductId && locationId) {
+      const recon = await applyStockInflowWithReconciliation(db, {
+        tenantId,
+        branchId: payload.branchId,
+        locationId,
+        productId: validProductId,
+        inflowQtyBase: qtyBase,
+        now
+      });
+
+      const reconNote =
+        recon.reconciledOffset > 0
+          ? ` [auto-rekonsiliasi ${recon.reconciledOffset} satuan stok minus]`
+          : "";
+
       await db.insert(schema.stockLedger).values({
         id: crypto.randomUUID(),
         tenantId,
@@ -178,32 +193,17 @@ class ReturnsService {
         quantityBase: String(qtyBase),
         costPerUnit: "0",
         referenceId: returnId,
-        notes: `Retur Penjualan Pasien (${returnNumber}): ${payload.qty} ${payload.unit || "Satuan"} (${qtyBase} satuan dasar) - ${payload.reason || "Kondisi Layak Jual"}`,
+        notes: `Retur Penjualan Pasien (${returnNumber}): ${payload.qty} ${payload.unit || "Satuan"} (${qtyBase} satuan dasar) - ${payload.reason || "Kondisi Layak Jual"}${reconNote}`,
         createdBy: crypto.randomUUID(),
         createdAt: now
       });
 
-      // Update branch_stocks (increase stock by qtyBase)
-      await db
-        .update(schema.branchStocks)
-        .set({
-          totalQtyBase: sql`${schema.branchStocks.totalQtyBase} + ${qtyBase}`,
-          updatedAt: now
-        })
-        .where(
-          and(
-            eq(schema.branchStocks.branchId, payload.branchId),
-            eq(schema.branchStocks.productId, validProductId),
-            eq(schema.branchStocks.locationId, locationId)
-          )
-        );
-
-      // Update batch stock if batch is mapped
-      if (validBatchId) {
+      // Update batch stock if batch is mapped (hanya tambah sisa fisik setelah offset defisit)
+      if (validBatchId && recon.netBatchAdd > 0) {
         await db
           .update(schema.branchBatchStocks)
           .set({
-            qtyBase: sql`${schema.branchBatchStocks.qtyBase} + ${qtyBase}`,
+            qtyBase: sql`${schema.branchBatchStocks.qtyBase} + ${recon.netBatchAdd}`,
             updatedAt: now
           })
           .where(
@@ -1015,6 +1015,21 @@ class ReturnsService {
       const locationId = await this.getDefaultLocation(existing.branchId);
 
       if (locationId) {
+        const now = new Date();
+        const recon = await applyStockInflowWithReconciliation(db, {
+          tenantId: existing.tenantId,
+          branchId: existing.branchId,
+          locationId,
+          productId: existing.productId,
+          inflowQtyBase: qtyBase,
+          now
+        });
+
+        const reconNote =
+          recon.reconciledOffset > 0
+            ? ` [auto-rekonsiliasi ${recon.reconciledOffset} satuan stok minus]`
+            : "";
+
         await db.insert(schema.stockLedger).values({
           id: crypto.randomUUID(),
           tenantId: existing.tenantId,
@@ -1025,24 +1040,10 @@ class ReturnsService {
           quantityBase: String(qtyBase),
           costPerUnit: "0",
           referenceId: existing.id,
-          notes: `Penerimaan Barang Pengganti Retur PBF (${existing.returnNumber}): ${existing.qty} ${existing.unit} (${qtyBase} satuan dasar) - Tukar Batch Baru`,
+          notes: `Penerimaan Barang Pengganti Retur PBF (${existing.returnNumber}): ${existing.qty} ${existing.unit} (${qtyBase} satuan dasar) - Tukar Batch Baru${reconNote}`,
           createdBy: crypto.randomUUID(),
-          createdAt: new Date()
+          createdAt: now
         });
-
-        await db
-          .update(schema.branchStocks)
-          .set({
-            totalQtyBase: sql`${schema.branchStocks.totalQtyBase} + ${qtyBase}`,
-            updatedAt: new Date()
-          })
-          .where(
-            and(
-              eq(schema.branchStocks.branchId, existing.branchId),
-              eq(schema.branchStocks.productId, existing.productId),
-              eq(schema.branchStocks.locationId, locationId)
-            )
-          );
       }
     }
 

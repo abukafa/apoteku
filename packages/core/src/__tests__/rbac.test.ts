@@ -246,6 +246,12 @@ describe("RBAC Engine - API Access Control", () => {
     // GUEST TIDAK diizinkan search maupun submit lembar hitung fisik
     expect(canAccessApi("GUEST", "/inventory/quick-count/search", "GET").allowed).toBe(false);
     expect(canAccessApi("GUEST", "/inventory/quick-count/submit", "POST").allowed).toBe(false);
+
+    // Rekonsiliasi Stok Minus & Tukar Stok (Stock Swap)
+    expect(canAccessApi("PHARMACIST", "/inventory/deficit-reconciliation", "GET").allowed).toBe(true);
+    expect(canAccessApi("PHARMACIST", "/inventory/stock-swap", "POST").allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/inventory/stock-swap", "POST").allowed).toBe(false);
+    expect(canAccessApi("GUEST", "/inventory/deficit-reconciliation", "GET").allowed).toBe(false);
   });
 
   it("enforces granular report permissions (reports:sales, reports:inventory, reports:financial, reports:sipnap)", () => {

@@ -2,6 +2,7 @@ import { Elysia, t } from "elysia";
 import { db, schema } from "@apoteku/db";
 import { eq, and, desc, asc, sql, inArray, or, ilike } from "drizzle-orm";
 import { generateAdjustmentNumber, calculateStockDifference } from "@apoteku/core";
+import { resolveUnbatchedAfterPhysicalAdjust } from "./reconciliation.service.js";
 
 // Helper konversi branch identifier (UUID, "1", "HF1", dll) ke Branch UUID valid
 async function resolveBranchId(branchParam?: string): Promise<string | undefined> {
@@ -166,10 +167,11 @@ async function executeRecordOpname({
           productId = firstP.id;
         }
 
-        // Resolve Batch
+        // Resolve Batch (hindari membuat batch fisik bernama placeholder PENDING-RECON)
         let batchId: string | null = isUuid(item.batchId) ? item.batchId : null;
         if (!batchId) {
-          const cleanBatchNo = (item.batchNo || item.batchNumber || "DEFAULT").trim().toUpperCase();
+          const rawBatchNo = (item.batchNo || item.batchNumber || "DEFAULT").trim().toUpperCase();
+          const cleanBatchNo = rawBatchNo === "PENDING-RECON" || rawBatchNo === "" ? "DEFAULT" : rawBatchNo;
           const [b] = await tx
             .select({ id: schema.productBatches.id })
             .from(schema.productBatches)
@@ -268,7 +270,11 @@ async function executeRecordOpname({
           }
 
           const [existingBranchStock] = await tx
-            .select({ id: schema.branchStocks.id })
+            .select({
+              id: schema.branchStocks.id,
+              totalQtyBase: schema.branchStocks.totalQtyBase,
+              unbatchedQtyBase: schema.branchStocks.unbatchedQtyBase
+            })
             .from(schema.branchStocks)
             .where(
               and(
@@ -279,10 +285,14 @@ async function executeRecordOpname({
             .limit(1);
 
           if (existingBranchStock) {
+            const prevTotal = Number(existingBranchStock.totalQtyBase || 0);
+            const prevUnbatched = Number(existingBranchStock.unbatchedQtyBase || 0);
+            const { newUnbatched } = resolveUnbatchedAfterPhysicalAdjust(prevUnbatched, prevTotal, newTotalQty);
             await tx
               .update(schema.branchStocks)
               .set({
                 totalQtyBase: String(newTotalQty),
+                unbatchedQtyBase: String(newUnbatched),
                 updatedAt: now
               })
               .where(eq(schema.branchStocks.id, existingBranchStock.id));
@@ -294,6 +304,7 @@ async function executeRecordOpname({
               locationId,
               productId,
               totalQtyBase: String(newTotalQty),
+              unbatchedQtyBase: "0",
               updatedAt: now
             });
           }
@@ -896,9 +907,13 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             }
           }
 
-          // Terapkan Delta ke branch_stocks
+          // Terapkan Delta ke branch_stocks & lunasi defisit unbatched jika tertutup opname fisik
           const [existingBranchStock] = await tx
-            .select({ id: schema.branchStocks.id, totalQty: schema.branchStocks.totalQtyBase })
+            .select({
+              id: schema.branchStocks.id,
+              totalQty: schema.branchStocks.totalQtyBase,
+              unbatchedQty: schema.branchStocks.unbatchedQtyBase
+            })
             .from(schema.branchStocks)
             .where(
               and(
@@ -910,12 +925,15 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
 
           if (existingBranchStock) {
             const currentTotal = Number(existingBranchStock.totalQty || 0);
+            const currentUnbatched = Number(existingBranchStock.unbatchedQty || 0);
             const newTotal = Math.max(0, currentTotal + diffQty);
+            const { newUnbatched } = resolveUnbatchedAfterPhysicalAdjust(currentUnbatched, currentTotal, newTotal);
 
             await tx
               .update(schema.branchStocks)
               .set({
                 totalQtyBase: String(newTotal),
+                unbatchedQtyBase: String(newUnbatched),
                 updatedAt: now
               })
               .where(eq(schema.branchStocks.id, existingBranchStock.id));
@@ -1112,6 +1130,9 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             else if (notes.toLowerCase().includes("retur penjualan") || notes.toLowerCase().includes("ret-jl")) type = "RETUR_JUAL";
             else type = "OPNAME";
           } else if (r.mutationType === "DEFICIT_OVERSELL") type = "DEFICIT_OVERSELL";
+          else if (r.mutationType === "STOCK_SWAP_IN") type = "TUKAR_STOK_MASUK";
+          else if (r.mutationType === "STOCK_SWAP_OUT") type = "TUKAR_STOK_KELUAR";
+          else if (r.mutationType === "RECONCILIATION_OFFSET") type = "REKONSILIASI";
 
           const d = new Date(r.createdAt);
           const dateFormatted =

@@ -27,6 +27,7 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/packages/core ./packages/core
 COPY --from=builder /app/packages/db ./packages/db
 COPY --from=builder /app/apps/web/package.json ./apps/web/package.json
+COPY --from=builder /app/apps/web/node_modules ./apps/web/node_modules
 COPY --from=builder /app/apps/web/build ./apps/web/build
 
 ENV NODE_ENV=production

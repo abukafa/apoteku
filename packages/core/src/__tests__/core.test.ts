@@ -33,7 +33,8 @@ import {
   generateTransferNumber,
   generatePrescriptionNumber,
   generateSalesReturnNumber,
-  generatePurchaseReturnNumber
+  generatePurchaseReturnNumber,
+  generateStockSwapNumber
 } from "../generators/doc-numbers.js";
 import { calculateCashierShiftReconciliation, resolveShiftName } from "../calculations/shift.js";
 import {
@@ -321,6 +322,7 @@ describe("document number generators", () => {
     expect(generatePrescriptionNumber(4321, fixedDate)).toBe("RSP-20261105-4321");
     expect(generateSalesReturnNumber(888, fixedDate)).toBe("RET-JL-20261105-888");
     expect(generatePurchaseReturnNumber(999, fixedDate)).toBe("RET-BL-20261105-999");
+    expect(generateStockSwapNumber(555, fixedDate)).toBe("SWP-20261105-555");
   });
 });
 

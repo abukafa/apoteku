@@ -301,6 +301,7 @@
     }}
     onVoidItem={(idx) => pos.voidCartItem(idx)}
     onRestoreItem={(idx) => pos.restoreCartItem(idx)}
+    // Handler ArrowDown, ArrowUp, Escape, Enter pada input obat
     onFastSearchKeydown={(e) => {
       if (e.key === "ArrowDown") {
         if (pos.autocompleteMatches.length > 0) {

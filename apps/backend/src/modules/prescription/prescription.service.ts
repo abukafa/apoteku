@@ -167,6 +167,7 @@ class PrescriptionService {
         drugSubtotal: Number(t.subtotal || 0),
         totalPrice: Number(t.grandTotal || 0),
         status,
+        dispensedAt: t.dispensedAt ? new Date(t.dispensedAt).toISOString() : null,
         prescriptionImageUrl: t.prescriptionImageUrl || null,
         notes:
           t.profileNotes ||
@@ -216,6 +217,7 @@ class PrescriptionService {
       budDate: schema.prescriptionProfiles.budDate,
       profileNotes: schema.prescriptionProfiles.notes,
       profileStatus: schema.prescriptionProfiles.status,
+      dispensedAt: schema.prescriptionProfiles.dispensedAt,
       adminComplete: schema.prescriptionProfiles.adminComplete,
       doseVerified: schema.prescriptionProfiles.doseVerified,
       noInteraction: schema.prescriptionProfiles.noInteraction,

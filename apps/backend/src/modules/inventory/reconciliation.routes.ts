@@ -1,0 +1,81 @@
+import { Elysia, t } from "elysia";
+import {
+  listDeficitReconciliationItems,
+  executeStockSwap
+} from "./reconciliation.service.js";
+
+export const reconciliationRoutes = new Elysia({ prefix: "/api/inventory" })
+  // 1. DAFTAR REKONSILIASI STOK MINUS
+  .get(
+    "/deficit-reconciliation",
+    async ({ query }) => {
+      try {
+        const data = await listDeficitReconciliationItems({
+          branchId: query.branchId || query.branch_id
+        });
+        return { success: true, data };
+      } catch (err: any) {
+        console.error("[Reconciliation GET /deficit-reconciliation error]:", err);
+        return { success: false, error: err.message, data: [] };
+      }
+    },
+    {
+      query: t.Object({
+        branchId: t.Optional(t.String()),
+        branch_id: t.Optional(t.String())
+      }),
+      detail: {
+        tags: ["Inventory & Reconciliation"],
+        summary: "Daftar Produk Stok Minus & Defisit yang Memerlukan Rekonsiliasi"
+      }
+    }
+  )
+
+  // 2. TUKAR STOK / REKLASIFIKASI OBAT IDENTIK (ATOMIC)
+  .post(
+    "/stock-swap",
+    async ({ body, headers, set }) => {
+      try {
+        const operatorId = (headers["x-user-id"] as string | undefined) || undefined;
+        const tenantIdHeader = (headers["x-tenant-id"] as string | undefined) || undefined;
+
+        const result = await executeStockSwap({
+          tenantIdHeader,
+          branchId: body.branchId,
+          sourceProductId: body.sourceProductId,
+          sourceBatchId: body.sourceBatchId,
+          targetProductId: body.targetProductId,
+          qtyBase: body.qtyBase,
+          notes: body.notes,
+          operatorId
+        });
+
+        return {
+          success: true,
+          message: `Tukar stok ${result.swapNumber} berhasil: ${result.qtyBase} unit dipindahkan dari ${result.sourceProductName} ke ${result.targetProductName}.`,
+          data: result
+        };
+      } catch (err: any) {
+        console.error("[Reconciliation POST /stock-swap error]:", err);
+        set.status = 400;
+        return {
+          success: false,
+          error: err.message || "Gagal memproses tukar stok."
+        };
+      }
+    },
+    {
+      body: t.Object({
+        branchId: t.String(),
+        sourceProductId: t.String(),
+        sourceBatchId: t.Optional(t.Nullable(t.String())),
+        targetProductId: t.String(),
+        qtyBase: t.Number({ minimum: 0.000001 }),
+        notes: t.String({ minLength: 3 })
+      }),
+      detail: {
+        tags: ["Inventory & Reconciliation"],
+        summary: "Tukar Stok / Reklasifikasi Antar Obat Identik (Atomik)"
+      }
+    }
+  );

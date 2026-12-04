@@ -101,7 +101,7 @@
           </strong>
           {#if curStock < 0}
             <span class="ml-1 text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-rose-600 text-white font-black animate-pulse">
-              ⚠️ Tunggakan Faktur
+              ⚠️ Stok Minus (Rekon)
             </span>
           {/if}
         </span>
@@ -128,7 +128,9 @@
             { value: "RETUR_JUAL", label: "Retur Penjualan Pasien (+)" },
             { value: "RETUR_BELI", label: "Retur Pembelian ke PBF (-)" },
             { value: "VOID_BELI", label: "Pembatalan Faktur (-)" },
-            { value: "DEFICIT_OVERSELL", label: "Defisit Oversell (Audit APA)" }
+            { value: "DEFICIT_OVERSELL", label: "Stok Minus Kasir (Audit APA)" },
+            { value: "TUKAR_STOK_MASUK", label: "Tukar Stok Masuk (+)" },
+            { value: "TUKAR_STOK_KELUAR", label: "Tukar Stok Keluar (-)" }
           ]}
         />
 
@@ -166,22 +168,13 @@
     </div>
   </div>
 
-  <!-- APA Deficit Oversell Alert Banner -->
-  {#if productLedgerEntries.some((e) => e.type === "DEFICIT_OVERSELL")}
+  <!-- APA Deficit Oversell Alert Banner (hanya tampil jika masih ada defisit aktif belum direkonsiliasi) -->
+  {#if curStock < 0 || Number(selectedProductForCard?.unbatchedDeficit || 0) > 0}
     <div class="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs flex flex-wrap items-center justify-between gap-2 text-rose-900">
       <div class="flex items-center gap-2">
         <AlertTriangle class="w-4 h-4 text-rose-600 flex-shrink-0" />
-        <span><strong>Audit APA & Tunggakan Faktur:</strong> Terdapat transaksi penjualan kasir saat stok 0. Saldo sistem tercatat defisit. Silakan input faktur pembelian masuk atau lakukan rekonsiliasi faktur.</span>
+        <span><strong>Audit APA & Rekonsiliasi Stok Minus:</strong> Terdapat transaksi penjualan kasir saat stok 0. Selesaikan melalui Input Faktur, Adjust/Opname, Tukar Stok (Salah SKU), Retur, atau Transfer Masuk.</span>
       </div>
-      {#if canAdjust}
-        <button
-          type="button"
-          onclick={() => onOpenOpname(selectedProductForCard?.id)}
-          class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] transition-colors cursor-pointer"
-        >
-          Adjust Stok
-        </button>
-      {/if}
     </div>
   {/if}
 
@@ -267,7 +260,11 @@
                                       ? 'bg-slate-100 text-slate-700 border-slate-300'
                                       : entry.type === 'DEFICIT_OVERSELL'
                                         ? 'bg-red-100 text-brand-red-700 border-red-300'
-                                        : 'bg-slate-50 text-slate-700 border-slate-200'
+                                        : entry.type === 'TUKAR_STOK_MASUK'
+                                          ? 'bg-purple-100 text-purple-800 border-purple-300'
+                                          : entry.type === 'TUKAR_STOK_KELUAR'
+                                            ? 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-300'
+                                            : 'bg-slate-50 text-slate-700 border-slate-200'
                 }"
               >
                 {
@@ -292,8 +289,12 @@
                                     : entry.type === 'VOID_BELI'
                                       ? 'VOID FAKTUR'
                                       : entry.type === 'DEFICIT_OVERSELL'
-                                        ? 'TUNGGAKAN FAKTUR (STOK 0)'
-                                        : entry.type
+                                        ? 'STOK MINUS (POS)'
+                                        : entry.type === 'TUKAR_STOK_MASUK'
+                                          ? 'TUKAR STOK (+)'
+                                          : entry.type === 'TUKAR_STOK_KELUAR'
+                                            ? 'TUKAR STOK (-)'
+                                            : entry.type
                 }
               </span>
             </td>

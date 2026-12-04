@@ -2677,7 +2677,7 @@
                 </div>
                 <p class="text-[11px] text-slate-600 leading-relaxed">
                   Mencakup: <strong>Obat Bebas (Hijau), Bebas Terbatas (Biru), Obat Keras Non-SIPNAP, Jamu / Herbal, Kosmetik, & Alkes</strong>.
-                  Kasir dapat memilih obat melalui menu F3 meskipun stok 0. Transaksi akan mencatat tunggakan faktur dan otomatis direkonsiliasi saat faktur Pembelian dari PBF diinput.
+                  Kasir dapat memilih obat melalui menu F3 meskipun stok 0. Transaksi akan dicatat ke daftar <strong>Rekonsiliasi Stok Minus</strong> dan otomatis lunas saat diselesaikan melalui Input Faktur PBF, Adjust/Opname, Tukar Stok, Retur, maupun Transfer Cabang.
                 </p>
               </div>
 

@@ -141,14 +141,28 @@
             id="pos-cash-paid-input"
             bind:this={cashPaidInputEl}
             type="number"
-            bind:value={cashPaid}
+            min="0"
+            placeholder="0"
+            value={cashPaid || ""}
+            oninput={(e) => {
+              const raw = e.currentTarget.value;
+              cashPaid = raw === "" ? 0 : Math.max(0, Number(raw) || 0);
+            }}
+            onfocus={(e) => {
+              const input = e.currentTarget;
+              if (!cashPaid) {
+                input.value = "";
+              } else {
+                input.select();
+              }
+            }}
             onkeydown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
                 onCheckoutSubmit();
               }
             }}
-            class="flex-1 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-sm font-mono font-bold text-slate-900 focus:border-blue-500 focus:outline-none"
+            class="flex-1 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-sm font-mono font-bold text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
           />
           <button
             type="button"

@@ -25,7 +25,8 @@
     onFastSearchKeydown,
     onSelectFastProduct,
     onOpenPriceCheck,
-    onFocusSearchInput
+    onFocusSearchInput,
+    onFocusCartQty
   }: {
     cart?: CartItem[];
     productMap: Map<string, Product>;
@@ -48,6 +49,7 @@
     onSelectFastProduct: (product: Product) => void;
     onOpenPriceCheck: () => void;
     onFocusSearchInput: () => void;
+    onFocusCartQty: (idx: number) => void;
   } = $props();
 </script>
 
@@ -115,8 +117,20 @@
             <td class="p-0 h-9 w-24 border-r border-slate-200 relative focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
               {#if product && product.units.length > 1}
                 <select
+                  data-cart-unit={idx}
                   value={item.selectedUnit}
                   onchange={(e) => onUpdateUnit(idx, e.currentTarget.value)}
+                  onkeydown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onFocusCartQty(idx);
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onFocusSearchInput();
+                    }
+                  }}
                   class="w-full h-full px-2 py-1 text-xs font-bold text-slate-800 bg-transparent border-0 outline-none focus:outline-none focus:ring-0 cursor-pointer"
                 >
                   {#each product.units as u}
@@ -124,7 +138,23 @@
                   {/each}
                 </select>
               {:else}
-                <div class="w-full h-full px-2 flex items-center font-semibold text-slate-700">
+                <div
+                  data-cart-unit={idx}
+                  tabindex="0"
+                  role="button"
+                  onkeydown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onFocusCartQty(idx);
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onFocusSearchInput();
+                    }
+                  }}
+                  class="w-full h-full px-2 flex items-center font-semibold text-slate-700 outline-none focus:outline-none cursor-default"
+                >
                   {item.selectedUnit}
                 </div>
               {/if}
@@ -135,7 +165,7 @@
               <input
                 type="text"
                 bind:value={item.dosageInstruction}
-                placeholder="3 x 1 sehari..."
+                placeholder={customerTypeDropdown === "prescription" ? "3 x 1 sehari..." : ""}
                 class="w-full h-full px-2 py-1 text-xs bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-800 placeholder:text-slate-300"
               />
             </td>
@@ -153,10 +183,40 @@
             <!-- 7. Qty Input Cell -->
             <td class="p-0 h-9 w-16 border-r border-slate-200 text-center focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
               <input
+                data-cart-qty={idx}
                 type="number"
                 min="1"
                 value={item.quantity}
-                oninput={(e) => onUpdateQty(idx, Number(e.currentTarget.value))}
+                onfocus={(e) => e.currentTarget.select()}
+                oninput={(e) => {
+                  const raw = e.currentTarget.value;
+                  if (raw === "") return;
+                  onUpdateQty(idx, Number(raw));
+                }}
+                onblur={(e) => {
+                  if (e.currentTarget.value === "" && !item.isVoided) {
+                    const fallbackQty = Math.max(1, item.quantity || 1);
+                    e.currentTarget.value = String(fallbackQty);
+                    onUpdateQty(idx, fallbackQty);
+                  }
+                }}
+                onkeydown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const parsed = Number(e.currentTarget.value);
+                    if (!Number.isFinite(parsed) || parsed < 1) {
+                      onUpdateQty(idx, 1);
+                    } else if (parsed !== item.quantity) {
+                      onUpdateQty(idx, parsed);
+                    }
+                    onFocusSearchInput();
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onFocusSearchInput();
+                  }
+                }}
                 class="cart-qty-input w-full h-full px-1 py-1 text-xs font-mono font-bold text-center bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-900"
               />
             </td>
@@ -284,7 +344,7 @@
             <!-- AUTOCOMPLETE POPUP DROPDOWN (MENGIKUTI KEBIJAKAN STOK MINUS TENANT) -->
             {#if showAutocomplete && autocompleteMatches.length > 0}
               <div
-                class="absolute left-0 right-0 top-full mt-0.5 bg-white rounded-lg border border-slate-300 shadow-2xl z-50 max-h-72 overflow-y-auto"
+                class="absolute left-0 right-0 top-full mt-0.5 bg-white rounded-lg border border-slate-300 shadow-2xl z-50 max-h-72 overflow-y-auto no-scrollbar"
               >
                 {#each autocompleteMatches as match, mIdx}
                   {@const primaryUnit = match.units[0]}
@@ -297,18 +357,15 @@
                     class="w-full px-3 py-2 text-left border-b border-slate-100 last:border-0 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer {mIdx === selectedAutocompleteIndex ? 'bg-blue-100/90 text-blue-950 font-bold' : isZeroStock ? 'bg-amber-50/40 hover:bg-amber-50' : 'hover:bg-slate-50'}"
                   >
                     <div class="flex items-center gap-2 min-w-0">
-                      <span class="w-5 h-5 rounded shrink-0 {match.drugClass === 'ETHICAL' ? 'bg-rose-100 text-rose-800' : match.drugClass === 'LIMITED_OTC' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'} text-[10px] font-bold flex items-center justify-center">
+                      <span class="w-5 h-5 rounded shrink-0 {isZeroStock ? 'bg-amber-100 text-amber-800' : match.drugClass === 'ETHICAL' ? 'bg-rose-100 text-rose-800' : match.drugClass === 'LIMITED_OTC' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'} text-[10px] font-bold flex items-center justify-center">
                         {match.drugClass === 'ETHICAL' ? 'K' : match.drugClass === 'LIMITED_OTC' ? 'W' : 'G'}
                       </span>
                       <div class="min-w-0">
                         <div class="font-bold text-[11px] text-slate-900 truncate">{match.name}</div>
                         <div class="text-[9px] text-slate-500 font-normal">
                           <span class="text-blue-700">Rp {Math.round(price).toLocaleString("id-ID")}/{primaryUnit?.unit || "Pcs"}</span>
-                          •
-                          {#if isZeroStock}
-                            <span class="text-amber-700 font-semibold">Stok: {stock} {match.baseUnit}</span>
-                          {:else}
-                            <span class="text-emerald-600">Stok: {stock} {match.baseUnit}</span>
+                          {#if !isZeroStock}
+                            • <span class="text-emerald-600">Stok: {stock} {match.baseUnit}</span>
                           {/if}
                         </div>
                       </div>

@@ -326,22 +326,43 @@
         }
       } else if (e.key === "Enter") {
         e.preventDefault();
-        if (pos.autocompleteMatches.length > 0) {
-          pos.handleSelectProduct(pos.autocompleteMatches[pos.selectedAutocompleteIndex] || pos.autocompleteMatches[0]);
+        e.stopPropagation();
+        const q = pos.fastSearchQuery.trim().toLowerCase();
+        const exactMatch = q
+          ? pos.autocompleteMatches.find(
+              (p) => (p.barcode || "").toLowerCase() === q || (p.sku || "").toLowerCase() === q
+            )
+          : undefined;
+        const chosen =
+          exactMatch ||
+          pos.autocompleteMatches[pos.selectedAutocompleteIndex] ||
+          pos.autocompleteMatches[0];
+        if (chosen) {
           pos.fastSearchQuery = "";
           pos.showAutocomplete = false;
-        } else if (pos.cart.length > 0 && !pos.fastSearchQuery.trim()) {
-          pos.handleCheckoutSubmit();
+          pos.handleSelectProduct(chosen);
+        } else if (pos.cart.length > 0 && !q) {
+          pos.showPaymentPanelInWindowed = true;
+          if (pos.selectedPaymentMethod === "CASH") {
+            if (pos.cashPaidInputEl) {
+              pos.cashPaidInputEl.focus();
+            } else {
+              setTimeout(() => pos.cashPaidInputEl?.focus(), 0);
+            }
+          } else {
+            pos.paymentMethodSelectEl?.focus();
+          }
         }
       }
     }}
     onSelectFastProduct={(prod) => {
-      pos.handleSelectProduct(prod);
       pos.fastSearchQuery = "";
       pos.showAutocomplete = false;
+      pos.handleSelectProduct(prod);
     }}
     onOpenPriceCheck={() => (pos.showPriceCheckModal = true)}
     onFocusSearchInput={() => pos.focusSearchInput()}
+    onFocusCartQty={(idx) => pos.focusCartQtyCell(idx)}
   />
 
   <PosPaymentPanel

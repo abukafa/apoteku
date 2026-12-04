@@ -238,7 +238,7 @@ export class PosState {
         const matchesQuery =
           p.name.toLowerCase().includes(q) ||
           p.sku.toLowerCase().includes(q) ||
-          p.barcode.includes(q);
+          (p.barcode || "").toLowerCase().includes(q);
         if (!matchesQuery) return false;
 
         if (getAvailableStock(p) > 0) return true;
@@ -262,16 +262,80 @@ export class PosState {
   focusSearchInput() {
     if (typeof window === "undefined") return;
     this.fastSearchInputEl?.focus();
+    this.fastSearchInputEl?.scrollIntoView({ block: "nearest" });
     // Cadangan timeout kecil untuk menjamin fokus saat transisi modal atau render DOM
     setTimeout(() => {
-      if (this.customerTypeDropdown === "general" && !this.isTerminalLocked) {
+      if (!this.isTerminalLocked) {
         this.fastSearchInputEl?.focus();
       }
     }, 50);
   }
 
+  focusCartUnitCell(rowIndex: number) {
+    if (typeof window === "undefined") return;
+    const tryFocus = () => {
+      const unitEl = document.querySelector(`[data-cart-unit="${rowIndex}"]`) as HTMLElement | null;
+      if (unitEl) {
+        unitEl.focus();
+        unitEl.scrollIntoView({ block: "nearest" });
+        return true;
+      }
+      const qtyEl = document.querySelector(`[data-cart-qty="${rowIndex}"]`) as HTMLInputElement | null;
+      if (qtyEl) {
+        qtyEl.focus();
+        qtyEl.select();
+        return true;
+      }
+      return false;
+    };
+    requestAnimationFrame(() => {
+      if (!tryFocus()) {
+        setTimeout(tryFocus, 40);
+      }
+    });
+  }
+
+  focusCartQtyCell(rowIndex: number) {
+    if (typeof window === "undefined") return;
+    const tryFocus = () => {
+      const qtyEl = document.querySelector(`[data-cart-qty="${rowIndex}"]`) as HTMLInputElement | null;
+      if (qtyEl) {
+        qtyEl.focus();
+        qtyEl.select();
+        qtyEl.scrollIntoView({ block: "nearest" });
+        return true;
+      }
+      return false;
+    };
+    if (!tryFocus()) {
+      requestAnimationFrame(() => {
+        if (!tryFocus()) {
+          setTimeout(tryFocus, 30);
+        }
+      });
+    }
+  }
+
+  syncCartDosageForTier(tier: PriceTier) {
+    if (tier === "prescription") {
+      for (const item of this.cart) {
+        if (!item.dosageInstruction) {
+          const prod =
+            this.productMap.get(item.productId) ||
+            this.allCatalogProducts.find((p) => p.id === item.productId);
+          item.dosageInstruction = prod?.dosage || "3x1 Sehari";
+        }
+      }
+    } else {
+      for (const item of this.cart) {
+        item.dosageInstruction = "";
+      }
+    }
+  }
+
   changePriceTier(tier: PriceTier) {
     this.customerTypeDropdown = tier;
+    this.syncCartDosageForTier(tier);
     this.saveWorkspace();
 
     setTimeout(() => {
@@ -336,6 +400,9 @@ export class PosState {
         this.deliveryRecipientPhone = data.deliveryRecipientPhone || "";
         this.deliveryAddress = data.deliveryAddress || "";
         this.selectedLocationId = data.selectedLocationId || this.selectedLocationId;
+        if (this.customerTypeDropdown !== "prescription") {
+          this.syncCartDosageForTier(this.customerTypeDropdown);
+        }
       }
     } catch (_) {}
   }
@@ -378,15 +445,20 @@ export class PosState {
       Number(tenantStore.current?.defaultTuslah ?? 1000),
       Number(tenantStore.current?.defaultEmbalase ?? 500)
     );
-    const existing = this.cart.find((i) => i.productId === product.id && i.selectedUnit === item.selectedUnit);
-    if (existing) {
-      existing.quantity += 1;
-      existing.subtotal = existing.quantity * existing.unitPrice;
+    const existingIdx = this.cart.findIndex(
+      (i) => !i.isVoided && i.productId === product.id && i.selectedUnit === item.selectedUnit
+    );
+    let targetIdx: number;
+    if (existingIdx !== -1) {
+      this.cart[existingIdx].quantity += 1;
+      this.cart[existingIdx].subtotal = this.cart[existingIdx].quantity * this.cart[existingIdx].unitPrice;
+      targetIdx = existingIdx;
     } else {
       this.cart.push(item);
+      targetIdx = this.cart.length - 1;
     }
     this.saveWorkspace();
-    this.focusSearchInput();
+    this.focusCartUnitCell(targetIdx);
   }
 
   updateItemUnit(index: number, newUnitName: string) {

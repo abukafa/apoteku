@@ -160,7 +160,9 @@
   onSelect={(cust) => {
     pos.selectedCustomerId = cust.id;
     pos.patientName = cust.name;
-    pos.customerTypeDropdown = toValidPriceTier(cust.priceTier);
+    const nextTier = toValidPriceTier(cust.priceTier);
+    pos.customerTypeDropdown = nextTier;
+    pos.syncCartDosageForTier(nextTier);
     pos.showCustomerModal = false;
     pos.focusSearchInput();
   }}
@@ -225,9 +227,8 @@
   allCatalogProducts={pos.allCatalogProducts}
   currentPriceTier={pos.currentPriceTier}
   onSelectProduct={(prod) => {
-    pos.handleSelectProduct(prod);
     pos.showPriceCheckModal = false;
-    pos.focusSearchInput();
+    pos.handleSelectProduct(prod);
   }}
   onClose={() => { pos.showPriceCheckModal = false; pos.focusSearchInput(); }}
 />

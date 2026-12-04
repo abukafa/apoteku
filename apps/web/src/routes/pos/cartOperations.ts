@@ -93,7 +93,7 @@ export function buildNewCartItem(
     batches: batchAllocations,
     isPrescription: isAutoResep,
     isZeroStockPending: isZeroStock,
-    dosageInstruction: product.dosage || "3 x 1 sehari sesudah makan",
+    dosageInstruction: customerTypeDropdown === "prescription" ? (product.dosage || "3x1 Sehari") : "",
     selectedBatchNo: isZeroStock ? "PENDING-RECON" : (primaryBatch?.batchNumber || "BATCH-REG"),
     selectedBatchExp: isZeroStock ? "(Pending)" : (primaryBatch?.expiryDate || "12/2027"),
     tuslahAmount: isAutoResep ? defaultTuslah : 0,

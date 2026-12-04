@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Package, X } from "lucide-svelte";
+  import { Package, X, Upload, ImageOff, Trash2, Loader2, FileText } from "lucide-svelte";
   import { portal } from "$lib/actions/portal";
   import { api } from "$lib/services/api";
   import { alertStore } from "$lib/stores/alertStore.svelte";
@@ -26,12 +26,22 @@
   } = $props();
 
   let isSavingProduct = $state(false);
+  let isUploadingPhoto = $state(false);
+  let photoUploadError = $state("");
+  let photoBroken = $state(false);
 
   let formProdName = $state("");
   let formProdGeneric = $state("");
   let formProdManufacturer = $state("");
   let formProdSku = $state("");
   let formProdBarcode = $state("");
+  let formProdImageUrl = $state("");
+  let formProdDosageForm = $state("");
+  let formProdComposition = $state("");
+  let formProdDescription = $state("");
+  let formProdIndications = $state("");
+  let formProdDefaultDosage = $state("");
+  let formProdSideEffects = $state("");
   let formProdCategoryId = $state("cat-otc");
   let formProdDrugClass = $state<"OTC" | "LIMITED_OTC" | "ETHICAL" | "PSYCHOTROPIC" | "NARCOTICS">("OTC");
   let formProdBaseUnit = $state("TABLET");
@@ -49,12 +59,21 @@
 
   $effect(() => {
     if (open) {
+      photoUploadError = "";
+      photoBroken = false;
       if (editingProductId && product) {
         formProdName = product.name || "";
-        formProdGeneric = product.genericName || "";
+        formProdGeneric = product.genericName || product.activeSubstance || "";
         formProdManufacturer = product.manufacturer || "";
         formProdSku = product.sku || "";
         formProdBarcode = product.barcode || "";
+        formProdImageUrl = product.imageUrl || "";
+        formProdDosageForm = product.dosageForm || "";
+        formProdComposition = product.composition || "";
+        formProdDescription = product.description || "";
+        formProdIndications = product.indications || product.indication || "";
+        formProdDefaultDosage = product.defaultDosage || product.dosage || "";
+        formProdSideEffects = product.sideEffects || "";
         formProdCategoryId = product.categoryId || categories[0]?.id || "cat-otc";
         formProdDrugClass = product.drugClass || "OTC";
         formProdBaseUnit = product.baseUnit || "TABLET";
@@ -122,6 +141,13 @@
         formProdManufacturer = "";
         formProdSku = `MED-${Math.floor(1000 + Math.random() * 9000)}`;
         formProdBarcode = `8999900${Math.floor(100000 + Math.random() * 900000)}`;
+        formProdImageUrl = "";
+        formProdDosageForm = "";
+        formProdComposition = "";
+        formProdDescription = "";
+        formProdIndications = "";
+        formProdDefaultDosage = "";
+        formProdSideEffects = "";
         formProdCategoryId = categories[0]?.id || "cat-otc";
         formProdDrugClass = "OTC";
         formProdBaseUnit = "TABLET";
@@ -152,6 +178,36 @@
       }
     }
   });
+
+  async function handlePhotoUpload(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      photoUploadError = "Format berkas harus berupa gambar (JPG, PNG, WebP).";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      photoUploadError = "Ukuran foto maksimal 5 MB.";
+      return;
+    }
+    isUploadingPhoto = true;
+    photoUploadError = "";
+    try {
+      const res = await api.media.uploadFile(file, "products");
+      if (res?.success && res.url) {
+        formProdImageUrl = res.url;
+        photoBroken = false;
+      } else {
+        photoUploadError = res?.error || "Gagal mengunggah foto produk.";
+      }
+    } catch (err: any) {
+      photoUploadError = err?.message || "Gagal mengunggah foto produk.";
+    } finally {
+      isUploadingPhoto = false;
+      input.value = "";
+    }
+  }
 
   async function saveProductForm() {
     if (!formProdName.trim()) {
@@ -218,6 +274,13 @@
           manufacturer: formProdManufacturer.trim(),
           sku: formProdSku.trim(),
           barcode: formProdBarcode.trim(),
+          imageUrl: formProdImageUrl.trim() || null,
+          dosageForm: formProdDosageForm.trim() || null,
+          composition: formProdComposition.trim() || null,
+          description: formProdDescription.trim() || null,
+          indications: formProdIndications.trim() || null,
+          defaultDosage: formProdDefaultDosage.trim() || null,
+          sideEffects: formProdSideEffects.trim() || null,
           categoryId: formProdCategoryId,
           drugClass: formProdDrugClass,
           baseUnit: formProdBaseUnit,
@@ -248,6 +311,15 @@
           manufacturer: formProdManufacturer.trim(),
           sku: formProdSku.trim(),
           barcode: formProdBarcode.trim(),
+          imageUrl: formProdImageUrl.trim() || null,
+          dosageForm: formProdDosageForm.trim(),
+          composition: formProdComposition.trim(),
+          description: formProdDescription.trim(),
+          indication: formProdIndications.trim(),
+          indications: formProdIndications.trim(),
+          dosage: formProdDefaultDosage.trim(),
+          defaultDosage: formProdDefaultDosage.trim(),
+          sideEffects: formProdSideEffects.trim(),
           categoryId: formProdCategoryId,
           categoryName,
           drugClass: formProdDrugClass,
@@ -271,6 +343,13 @@
           barcode: formProdBarcode.trim() || `8999900${Math.floor(100000 + Math.random() * 900000)}`,
           name: formProdName.trim(),
           genericName: formProdGeneric.trim() || formProdName.trim(),
+          imageUrl: formProdImageUrl.trim() || null,
+          dosageForm: formProdDosageForm.trim() || null,
+          composition: formProdComposition.trim() || null,
+          description: formProdDescription.trim() || null,
+          indications: formProdIndications.trim() || null,
+          defaultDosage: formProdDefaultDosage.trim() || null,
+          sideEffects: formProdSideEffects.trim() || null,
           drugClass: formProdDrugClass,
           baseUnit: formProdBaseUnit,
           defaultPurchaseUnit: primaryPurchaseUnit,
@@ -302,15 +381,21 @@
           barcode: payload.barcode,
           name: payload.name,
           genericName: payload.genericName,
+          imageUrl: formProdImageUrl.trim() || null,
+          dosageForm: formProdDosageForm.trim(),
+          composition: formProdComposition.trim(),
           categoryId: formProdCategoryId,
           categoryName,
           drugClass: formProdDrugClass,
           requiresPrescription: formProdDrugClass === "ETHICAL" || formProdDrugClass === "PSYCHOTROPIC" || formProdDrugClass === "NARCOTICS",
           isConsignment: formProdIsConsignment,
           manufacturer: formProdManufacturer.trim() || "PBF Umum",
-          description: "Produk baru ditambahkan dari katalog master.",
-          indication: "-",
-          dosage: "Gunakan sesuai petunjuk",
+          description: formProdDescription.trim(),
+          indication: formProdIndications.trim(),
+          indications: formProdIndications.trim(),
+          dosage: formProdDefaultDosage.trim(),
+          defaultDosage: formProdDefaultDosage.trim(),
+          sideEffects: formProdSideEffects.trim(),
           baseUnit: formProdBaseUnit,
           defaultPurchaseUnit: primaryPurchaseUnit,
           referenceBuyPriceBase: Number(formProdBuyPrice) || 0,
@@ -445,6 +530,142 @@
 
         <!-- SEKSI MULTI-SATUAN (product_units) -->
         <ProductUnitsEditor bind:units={formProdUnits} baseUnit={formProdBaseUnit} />
+
+        <!-- SEKSI FOTO & DETAIL KLINIS OBAT -->
+        <div class="col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+          <div class="flex items-center gap-1.5 text-slate-800 font-bold text-xs border-b border-slate-200/80 pb-2">
+            <FileText class="w-4 h-4 text-brand-blue" />
+            <span>Foto &amp; Informasi Klinis Produk</span>
+            <span class="text-[10px] font-normal text-slate-500 ml-1">(Opsional — tampil di Cek Katalog &amp; Harga F3)</span>
+          </div>
+
+          <!-- Foto & Bentuk Sediaan -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+            <div class="sm:col-span-5 flex items-center gap-3">
+              <div class="w-20 h-20 rounded-xl border border-slate-200 bg-white overflow-hidden flex items-center justify-center shrink-0 shadow-2xs">
+                {#if formProdImageUrl && !photoBroken}
+                  <img
+                    src={formProdImageUrl}
+                    alt={formProdName || "Foto Produk"}
+                    class="w-full h-full object-cover"
+                    onerror={() => (photoBroken = true)}
+                  />
+                {:else}
+                  <div class="flex flex-col items-center justify-center text-slate-300 text-center px-1">
+                    <ImageOff class="w-6 h-6" />
+                    <span class="text-[9px] font-bold uppercase tracking-tight mt-0.5 text-slate-400">No Photo</span>
+                  </div>
+                {/if}
+              </div>
+              <div class="space-y-1.5 min-w-0 flex-1">
+                <span class="font-bold text-slate-700 block text-[11px]">Foto Kemasan / Produk</span>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <label class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-brand-blue hover:text-brand-blue text-slate-700 font-bold text-[11px] cursor-pointer transition-colors shadow-2xs">
+                    {#if isUploadingPhoto}
+                      <Loader2 class="w-3.5 h-3.5 animate-spin" />
+                      <span>Mengunggah...</span>
+                    {:else}
+                      <Upload class="w-3.5 h-3.5" />
+                      <span>{formProdImageUrl ? "Ganti Foto" : "Upload Foto"}</span>
+                    {/if}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      class="hidden"
+                      disabled={isUploadingPhoto}
+                      onchange={handlePhotoUpload}
+                    />
+                  </label>
+                  {#if formProdImageUrl}
+                    <button
+                      type="button"
+                      onclick={() => {
+                        formProdImageUrl = "";
+                        photoBroken = false;
+                      }}
+                      class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] cursor-pointer transition-colors"
+                      title="Hapus foto produk"
+                    >
+                      <Trash2 class="w-3 h-3" />
+                      <span>Hapus</span>
+                    </button>
+                  {/if}
+                </div>
+                {#if photoUploadError}
+                  <p class="text-[10px] text-rose-600 font-medium">{photoUploadError}</p>
+                {:else}
+                  <p class="text-[10px] text-slate-400">JPG / PNG / WebP, maks. 5 MB</p>
+                {/if}
+              </div>
+            </div>
+
+            <div class="sm:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label for="prod-dosage-form" class="font-bold text-slate-700 block mb-1">Bentuk Sediaan</label>
+                <input
+                  id="prod-dosage-form"
+                  type="text"
+                  bind:value={formProdDosageForm}
+                  placeholder="Contoh: Tablet, Kaplet, Sirup, Salep"
+                  class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div>
+                <label for="prod-composition" class="font-bold text-slate-700 block mb-1">Komposisi</label>
+                <input
+                  id="prod-composition"
+                  type="text"
+                  bind:value={formProdComposition}
+                  placeholder="Contoh: Paracetamol 500 mg, Caffeine 50 mg"
+                  class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div class="sm:col-span-2">
+                <label for="prod-description" class="font-bold text-slate-700 block mb-1">Deskripsi Produk</label>
+                <textarea
+                  id="prod-description"
+                  rows="2"
+                  bind:value={formProdDescription}
+                  placeholder="Ringkasan informasi produk atau kegunaan umum..."
+                  class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 resize-y"
+                ></textarea>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label for="prod-indications" class="font-bold text-slate-700 block mb-1">Indikasi / Fungsi Obat</label>
+              <textarea
+                id="prod-indications"
+                rows="2"
+                bind:value={formProdIndications}
+                placeholder="Contoh: Meredakan demam, sakit kepala, nyeri otot..."
+                class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 resize-y"
+              ></textarea>
+            </div>
+            <div>
+              <label for="prod-default-dosage" class="font-bold text-slate-700 block mb-1">Dosis / Aturan Pakai</label>
+              <textarea
+                id="prod-default-dosage"
+                rows="2"
+                bind:value={formProdDefaultDosage}
+                placeholder="Contoh: Dewasa 1-2 kaplet, 3-4x sehari sesudah makan"
+                class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 resize-y"
+              ></textarea>
+            </div>
+            <div>
+              <label for="prod-side-effects" class="font-bold text-slate-700 block mb-1">Efek Samping / Perhatian</label>
+              <textarea
+                id="prod-side-effects"
+                rows="2"
+                bind:value={formProdSideEffects}
+                placeholder="Contoh: Gangguan fungsi hati, hindari pada ibu hamil..."
+                class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 resize-y"
+              ></textarea>
+            </div>
+          </div>
+        </div>
 
         {#if !editingProductId}
           <ProductInitialBatchFields

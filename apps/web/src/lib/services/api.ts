@@ -187,7 +187,7 @@ export const api = {
   media: {
     async uploadFile(
       file: File,
-      category: "prescriptions" | "invoices" | "general" | "branding" | "signatures" = "general"
+      category: "prescriptions" | "invoices" | "products" | "general" | "branding" | "signatures" = "general"
     ) {
       const formData = new FormData();
       formData.append("file", file);

@@ -543,8 +543,14 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             sku: p.sku,
             barcode: p.barcode || "",
             name: p.name,
+            imageUrl: p.imageUrl || null,
+            description: p.description || "",
+            composition: p.composition || "",
             activeSubstance: p.activeSubstance || "",
             dosageForm: p.dosageForm || "",
+            defaultDosage: p.defaultDosage || "",
+            indications: p.indications || "",
+            sideEffects: p.sideEffects || "",
             rackLocation: p.rackLocation || "",
             drugClass: p.drugClass,
             baseUnit: p.baseUnit,
@@ -606,8 +612,14 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             sku,
             barcode: body.barcode ? String(body.barcode).trim() : null,
             name: String(body.name).trim(),
+            imageUrl: body.imageUrl ? String(body.imageUrl).trim() : null,
+            description: body.description ? String(body.description).trim() : null,
+            composition: body.composition ? String(body.composition).trim() : null,
             activeSubstance: body.genericName || body.activeSubstance || null,
-            dosageForm: body.dosageForm || null,
+            dosageForm: body.dosageForm ? String(body.dosageForm).trim() : null,
+            defaultDosage: (body.defaultDosage ?? body.dosage) ? String(body.defaultDosage ?? body.dosage).trim() : null,
+            indications: (body.indications ?? body.indication) ? String(body.indications ?? body.indication).trim() : null,
+            sideEffects: body.sideEffects ? String(body.sideEffects).trim() : null,
             drugClass: body.drugClass || "BEBAS",
             baseUnit,
             defaultPurchaseUnit: String(body.defaultPurchaseUnit || defaultPurchaseUnit).trim().toUpperCase(),
@@ -749,6 +761,29 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         if (body.barcode !== undefined) updateFields.barcode = body.barcode ? String(body.barcode).trim() : null;
         if (body.genericName !== undefined || body.activeSubstance !== undefined) {
           updateFields.activeSubstance = body.genericName ?? body.activeSubstance ?? null;
+        }
+        if (body.imageUrl !== undefined) {
+          updateFields.imageUrl = body.imageUrl ? String(body.imageUrl).trim() : null;
+        }
+        if (body.description !== undefined) {
+          updateFields.description = body.description ? String(body.description).trim() : null;
+        }
+        if (body.composition !== undefined) {
+          updateFields.composition = body.composition ? String(body.composition).trim() : null;
+        }
+        if (body.dosageForm !== undefined) {
+          updateFields.dosageForm = body.dosageForm ? String(body.dosageForm).trim() : null;
+        }
+        if (body.defaultDosage !== undefined || body.dosage !== undefined) {
+          const val = body.defaultDosage ?? body.dosage;
+          updateFields.defaultDosage = val ? String(val).trim() : null;
+        }
+        if (body.indications !== undefined || body.indication !== undefined) {
+          const val = body.indications ?? body.indication;
+          updateFields.indications = val ? String(val).trim() : null;
+        }
+        if (body.sideEffects !== undefined) {
+          updateFields.sideEffects = body.sideEffects ? String(body.sideEffects).trim() : null;
         }
         if (body.drugClass !== undefined) updateFields.drugClass = body.drugClass;
         if (body.baseUnit !== undefined) updateFields.baseUnit = targetBaseUnit;

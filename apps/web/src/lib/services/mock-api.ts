@@ -38,6 +38,10 @@ export interface Product {
   barcode: string;
   name: string;
   genericName?: string;
+  imageUrl?: string | null;
+  composition?: string;
+  dosageForm?: string;
+  sideEffects?: string;
   categoryId: string;
   categoryName: string;
   drugClass: DrugClass;
@@ -428,6 +432,10 @@ class MockApiService {
                 barcode: p.barcode || "",
                 name: p.name,
                 genericName: p.activeSubstance || undefined,
+                imageUrl: p.imageUrl || null,
+                composition: p.composition || "",
+                dosageForm: p.dosageForm || "",
+                sideEffects: p.sideEffects || "",
                 categoryId,
                 categoryName,
                 drugClass: (rawClass === "KERAS"
@@ -443,9 +451,9 @@ class MockApiService {
                   rawClass === "KERAS" || rawClass === "NARKOTIKA" || rawClass === "PSIKOTROPIKA",
                 isConsignment: Boolean(p.isConsignment),
                 manufacturer: "PBF Terdaftar",
-                description: p.activeSubstance || p.name,
-                indication: p.indication || "Sesuai anjuran medis",
-                dosage: p.defaultDosage || "3x1 Sehari",
+                description: p.description || "",
+                indication: p.indications || p.indication || "",
+                dosage: p.defaultDosage || "",
                 productType: (p.productType || "REGULAR") as any,
                 baseUnit: p.baseUnit || "PCS",
                 defaultPurchaseUnit: p.defaultPurchaseUnit || undefined,

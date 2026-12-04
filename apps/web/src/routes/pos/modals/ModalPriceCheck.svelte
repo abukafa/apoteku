@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Search, X, PackageSearch, ShoppingCart, AlertCircle } from "lucide-svelte";
+  import { Search, X, PackageSearch, ShoppingCart, AlertCircle, ImageOff } from "lucide-svelte";
   import { portal } from "$lib/actions/portal";
   import { classifySipnapCategory } from "@apoteku/core";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
@@ -27,6 +27,29 @@
   let selectedPriceCheckIndex = $state(0);
   let priceCheckPage = $state(1);
   const PRICE_CHECK_PAGE_SIZE = 12;
+  let viewportWidth = $state(typeof window !== "undefined" ? window.innerWidth : 1280);
+  let masonryColCount = $derived(viewportWidth >= 1024 ? 3 : viewportWidth >= 768 ? 2 : 1);
+  let brokenImageIds = $state<Record<string, boolean>>({});
+
+  function getProductClinicalDetails(product: Product): Array<{ label: string; value: string }> {
+    const rows: Array<{ label: string; value: string }> = [];
+    const desc = (product.description || "").trim();
+    const ind = (product.indication || "").trim();
+    const comp = (product.composition || "").trim();
+    const generic = (product.genericName || "").trim();
+    const dosage = (product.dosage || "").trim();
+    const sideEffects = (product.sideEffects || "").trim();
+    const dosageForm = (product.dosageForm || "").trim();
+
+    if (dosageForm) rows.push({ label: "Bentuk Sediaan", value: dosageForm });
+    if (desc) rows.push({ label: "Deskripsi", value: desc });
+    if (ind && ind !== "-" && ind !== "Sesuai anjuran medis") rows.push({ label: "Indikasi", value: ind });
+    if (comp) rows.push({ label: "Komposisi", value: comp });
+    if (generic && generic.toLowerCase() !== comp.toLowerCase()) rows.push({ label: "Zat Aktif", value: generic });
+    if (dosage) rows.push({ label: "Dosis", value: dosage });
+    if (sideEffects) rows.push({ label: "Efek Samping", value: sideEffects });
+    return rows;
+  }
 
   let priceCheckStockCounts = $derived.by(() => {
     let inStock = 0;
@@ -41,8 +64,16 @@
   let priceCheckFilteredProducts = $derived.by(() => {
     const q = priceCheckSearch.trim().toLowerCase();
     return allCatalogProducts.filter((p) => {
-      if (q && !p.name.toLowerCase().includes(q) && !p.sku.toLowerCase().includes(q) && !p.barcode.includes(q)) {
-        return false;
+      if (q) {
+        const matchText =
+          p.name.toLowerCase().includes(q) ||
+          p.sku.toLowerCase().includes(q) ||
+          p.barcode.includes(q) ||
+          (p.genericName || "").toLowerCase().includes(q) ||
+          (p.composition || "").toLowerCase().includes(q) ||
+          (p.indication || "").toLowerCase().includes(q) ||
+          (p.description || "").toLowerCase().includes(q);
+        if (!matchText) return false;
       }
       const st = getAvailableStock(p);
       if (priceCheckStockFilter === "IN_STOCK" && st <= 0) return false;
@@ -62,6 +93,17 @@
       priceCheckPage * PRICE_CHECK_PAGE_SIZE
     )
   );
+
+  let masonryColumns = $derived.by(() => {
+    const cols: Array<Array<{ product: Product; pIdx: number }>> = Array.from(
+      { length: masonryColCount },
+      () => []
+    );
+    priceCheckPagedProducts.forEach((product, pIdx) => {
+      cols[pIdx % masonryColCount].push({ product, pIdx });
+    });
+    return cols;
+  });
 
   function prevPriceCheckPage() {
     if (priceCheckPage > 1) {
@@ -143,13 +185,13 @@
       if (e.key === "ArrowDown") {
         e.preventDefault();
         e.stopPropagation();
-        selectedPriceCheckIndex = Math.min(selectedPriceCheckIndex + 3, priceCheckPagedProducts.length - 1);
+        selectedPriceCheckIndex = Math.min(selectedPriceCheckIndex + masonryColCount, priceCheckPagedProducts.length - 1);
         return;
       }
       if (e.key === "ArrowUp") {
         e.preventDefault();
         e.stopPropagation();
-        selectedPriceCheckIndex = Math.max(selectedPriceCheckIndex - 3, 0);
+        selectedPriceCheckIndex = Math.max(selectedPriceCheckIndex - masonryColCount, 0);
         return;
       }
       if (e.key === "ArrowRight") {
@@ -180,6 +222,8 @@
     }
   }
 </script>
+
+<svelte:window bind:innerWidth={viewportWidth} />
 
 {#if open}
   <div
@@ -309,29 +353,72 @@
             <div class="text-[11px] text-slate-400">Coba ubah kata kunci atau ganti filter stok/golongan obat.</div>
           </div>
         {:else}
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {#each priceCheckPagedProducts as product, pIdx}
-              {@const stock = getAvailableStock(product)}
-              {@const primaryUnit = product.units[0]}
-              {@const isSelected = selectedPriceCheckIndex === pIdx}
-              {@const earliestBatch = product.batches.find((b) => b.stock > 0) || product.batches[0]}
-              {@const zeroStockInfo = canSelectZeroStock(product)}
-              <div class="bg-white rounded-xl border transition-all p-3 flex flex-col justify-between {isSelected ? 'border-blue-500 ring-2 ring-blue-500/40 shadow-md scale-[1.01]' : 'border-slate-200/90 shadow-2xs hover:shadow-md hover:border-blue-300'}">
+          <div class="flex items-start gap-3">
+            {#each masonryColumns as column, colIdx (colIdx)}
+              <div class="flex-1 min-w-0 flex flex-col gap-3">
+                {#each column as { product, pIdx } (product.id)}
+                  {@const stock = getAvailableStock(product)}
+                  {@const primaryUnit = product.units[0]}
+                  {@const isSelected = selectedPriceCheckIndex === pIdx}
+                  {@const earliestBatch = product.batches.find((b) => b.stock > 0) || product.batches[0]}
+                  {@const zeroStockInfo = canSelectZeroStock(product)}
+                  {@const clinicalDetails = getProductClinicalDetails(product)}
+                  {@const hasValidPhoto = Boolean(product.imageUrl && !brokenImageIds[product.id])}
+                  <div class="bg-white rounded-xl border transition-all p-3 flex flex-col justify-between {isSelected ? 'border-blue-500 ring-2 ring-blue-500/40 shadow-md scale-[1.01]' : 'border-slate-200/90 shadow-2xs hover:shadow-md hover:border-blue-300'}">
                 <div class="space-y-2">
-                  <!-- Header: Badge & Nama Produk -->
-                  <div class="flex items-start justify-between gap-1.5">
-                    <div class="flex items-center gap-1.5 min-w-0">
-                      <span class="w-5 h-5 rounded shrink-0 {product.drugClass === 'ETHICAL' ? 'bg-rose-100 text-rose-800' : product.drugClass === 'LIMITED_OTC' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'} text-[10px] font-bold flex items-center justify-center">
-                        {product.drugClass === 'ETHICAL' ? 'K' : product.drugClass === 'LIMITED_OTC' ? 'W' : 'G'}
-                      </span>
-                      <h4 class="font-bold text-xs text-slate-900 leading-snug truncate" title={product.name}>
-                        {product.name}
-                      </h4>
+                  <!-- Header: Foto Produk + Badge & Nama Produk -->
+                  <div class="flex items-start gap-2.5">
+                    <div class="w-12 h-12 rounded-lg border border-slate-200/90 bg-slate-100 overflow-hidden flex items-center justify-center shrink-0">
+                      {#if hasValidPhoto}
+                        <img
+                          src={product.imageUrl}
+                          alt={product.name}
+                          class="w-full h-full object-cover"
+                          loading="lazy"
+                          onerror={() => {
+                            brokenImageIds = { ...brokenImageIds, [product.id]: true };
+                          }}
+                        />
+                      {:else}
+                        <div class="flex flex-col items-center justify-center text-slate-400 text-center leading-none px-0.5">
+                          <ImageOff class="w-4 h-4 text-slate-300" />
+                          <span class="text-[7px] font-bold uppercase tracking-tight mt-0.5">No Photo</span>
+                        </div>
+                      {/if}
                     </div>
-                    <span class="text-[10px] font-mono text-slate-400 shrink-0">
-                      {product.sku}
-                    </span>
+                    <div class="min-w-0 flex-1 space-y-1">
+                      <div class="flex items-start justify-between gap-1.5">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                          <span class="w-5 h-5 rounded shrink-0 {product.drugClass === 'ETHICAL' ? 'bg-rose-100 text-rose-800' : product.drugClass === 'LIMITED_OTC' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'} text-[10px] font-bold flex items-center justify-center">
+                            {product.drugClass === 'ETHICAL' ? 'K' : product.drugClass === 'LIMITED_OTC' ? 'W' : 'G'}
+                          </span>
+                          <h4 class="font-bold text-xs text-slate-900 leading-snug line-clamp-2" title={product.name}>
+                            {product.name}
+                          </h4>
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-1.5 flex-wrap text-[10px] font-mono text-slate-400">
+                        <span>{product.sku}</span>
+                        {#if product.dosageForm}
+                          <span class="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-sans font-semibold text-[9px]">
+                            {product.dosageForm}
+                          </span>
+                        {/if}
+                      </div>
+                    </div>
                   </div>
+
+                  <!-- Detail Klinis Lengkap -->
+                  {#if clinicalDetails.length > 0}
+                    <div class="bg-blue-50/40 border border-blue-100/80 rounded-lg px-2 py-1.5 text-[10px] text-slate-600 space-y-1.5">
+                      {#each clinicalDetails as detail}
+                        <div>
+                          <span class="font-bold text-slate-700 block text-[9px] uppercase tracking-wide">{detail.label}</span>
+                          <p class="text-[10px] text-slate-600 whitespace-pre-line leading-snug">{detail.value}</p>
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
 
                   <!-- Status Stok & ED -->
                   <div class="flex items-center justify-between text-xs px-2 py-1 rounded-lg {stock > 0 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/70' : zeroStockInfo.allowed ? 'bg-amber-50 text-amber-800 border border-amber-200/80' : 'bg-rose-50 text-rose-700 border border-rose-200/70'}">
@@ -413,8 +500,10 @@
                     >
                       {zeroStockInfo.label}
                     </button>
-                  {/if}
+                    {/if}
+                  </div>
                 </div>
+                {/each}
               </div>
             {/each}
           </div>

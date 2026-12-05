@@ -12,6 +12,15 @@ import {
   jsonb
 } from "drizzle-orm/pg-core";
 
+export interface BankAccountItem {
+  id?: string;
+  bank: string;
+  accountNumber: string;
+  accountHolder: string;
+  isDefault?: boolean;
+  branch?: string;
+}
+
 // 1. TENANTS & CABANG
 export const tenants = pgTable("tenants", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -20,15 +29,6 @@ export const tenants = pgTable("tenants", {
   legalName: varchar("legal_name", { length: 255 }),
   tagline: varchar("tagline", { length: 255 }),
   logoUrl: text("logo_url"),
-
-  // Data Apoteker & Legal Perizinan
-  pharmacistName: varchar("pharmacist_name", { length: 255 }),
-  responsiblePerson: varchar("responsible_person", { length: 255 }),
-  sipaNumber: varchar("sipa_number", { length: 100 }),
-  sipaExpiry: varchar("sipa_expiry", { length: 50 }),
-  siaNumber: varchar("sia_number", { length: 100 }),
-  nib: varchar("nib", { length: 100 }),
-  npwp: varchar("npwp", { length: 50 }),
 
   // Kontak & Lokasi Domisili
   address: text("address"),
@@ -40,19 +40,17 @@ export const tenants = pgTable("tenants", {
   email: varchar("email", { length: 100 }),
   website: varchar("website", { length: 100 }),
 
-  // Rekening Bank
-  bankName: varchar("bank_name", { length: 100 }),
-  bankAccountNumber: varchar("bank_account_number", { length: 100 }),
-  bankAccountHolder: varchar("bank_account_holder", { length: 255 }),
-  bankAccounts: text("bank_accounts"),
-
-  // Percetakan Dokumen & Legalitas Cetak
-  signatureUrl: text("signature_url"),
-  stampUrl: text("stamp_url"),
-  receiptHeader: text("receipt_header"),
-  receiptFooter: text("receipt_footer"),
+  // Rekening Bank (Multi Akun JSONB)
+  bankAccounts: jsonb("bank_accounts").$type<BankAccountItem[]>().default([]),
 
   taxPercent: numeric("tax_percent", { precision: 5, scale: 2 }).default("11.00").notNull(),
+  defaultTuslah: numeric("default_tuslah", { precision: 12, scale: 2 }).default("1000.00").notNull(),
+  defaultEmbalase: numeric("default_embalase", { precision: 12, scale: 2 }).default("500.00").notNull(),
+
+  // Kebijakan Transaksi Kasir Saat Stok 0 / Stok Minus
+  allowZeroStockNonSipnap: boolean("allow_zero_stock_non_sipnap").default(false).notNull(),
+  allowZeroStockSipnap: boolean("allow_zero_stock_sipnap").default(false).notNull(),
+
   isActive: boolean("is_active").default(true).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
 });
@@ -68,8 +66,16 @@ export const branches = pgTable(
     name: varchar("name", { length: 255 }).notNull(),
     address: text("address"),
     phone: varchar("phone", { length: 50 }),
-    receiptHeader: text("receipt_header"),
-    receiptFooter: text("receipt_footer"),
+    // Legalitas Farmasi & SIPA Kemenkes / BPOM per Cabang
+    pharmacistName: text("pharmacist_name").array().default([]).notNull(),
+    sipaNumber: text("sipa_number").array().default([]).notNull(),
+    sipaExpiry: varchar("sipa_expiry", { length: 50 }),
+    siaNumber: varchar("sia_number", { length: 100 }),
+    nib: varchar("nib", { length: 100 }),
+    npwp: varchar("npwp", { length: 50 }),
+    // Legalitas Percetakan & Tanda Tangan Digital per Cabang
+    signatureUrl: text("signature_url"),
+    stampUrl: text("stamp_url"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
   },
   (t) => [

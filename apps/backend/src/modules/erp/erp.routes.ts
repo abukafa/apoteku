@@ -1,8 +1,10 @@
 import { Elysia, t } from "elysia";
 import { db, schema } from "@apoteku/db";
-import { desc, count, sql, eq, and } from "drizzle-orm";
+import { desc, count, sql, eq, and, ne, inArray, or } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { generateOrderNumber, inferPurchaseOrderType, calculateDebtSettlement } from "@apoteku/core";
 import { consignmentService } from "./consignment.service.js";
+import { applyStockInflowWithReconciliation } from "../inventory/reconciliation.service.js";
 
 class ProductUnitValidationError extends Error {}
 
@@ -29,7 +31,7 @@ function normalizeProductUnitsInput(
             salePriceResep: fallbackPrices?.prescription || fallbackPrices?.general || 0,
             salePriceGrosir: fallbackPrices?.wholesale || fallbackPrices?.general || 0,
             salePriceDelivery: fallbackPrices?.general || 0,
-            salePriceMember: fallbackPrices?.wholesale || fallbackPrices?.general || 0,
+            salePriceMember: fallbackPrices?.member || fallbackPrices?.wholesale || fallbackPrices?.general || 0,
             isBaseUnit: true,
             isSellable: true,
             isPurchaseUnit: true
@@ -338,7 +340,12 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           paidAmount: schema.salesTransactions.paidAmount
         })
         .from(schema.salesTransactions)
-        .where(sql`CAST(${schema.salesTransactions.grandTotal} AS numeric) > CAST(${schema.salesTransactions.paidAmount} AS numeric)`)
+        .where(
+          and(
+            eq(schema.salesTransactions.status, "COMPLETED"),
+            sql`CAST(${schema.salesTransactions.grandTotal} AS numeric) > CAST(${schema.salesTransactions.paidAmount} AS numeric)`
+          )
+        )
         .orderBy(desc(schema.salesTransactions.createdAt))
         .limit(1);
 
@@ -387,13 +394,27 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
 
       return {
         success: true,
-        data: branches.map((b) => ({
-          id: b.id,
-          code: b.code,
-          name: b.name,
-          address: b.address || "",
-          phone: b.phone || ""
-        }))
+        data: branches.map((b) => {
+          const pharmacists = Array.isArray(b.pharmacistName) ? b.pharmacistName.filter(Boolean) : [];
+          const sipas = Array.isArray(b.sipaNumber) ? b.sipaNumber.filter(Boolean) : [];
+          return {
+            id: b.id,
+            code: b.code,
+            name: b.name,
+            address: b.address || "",
+            phone: b.phone || "",
+            pharmacistName: pharmacists,
+            sipaNumber: sipas,
+            sipaExpiry: b.sipaExpiry || "",
+            siaNumber: b.siaNumber || "",
+            sia: b.siaNumber || "",
+            sipa: sipas[0] || "",
+            nib: b.nib || "",
+            npwp: b.npwp || "",
+            signatureUrl: b.signatureUrl || "",
+            stampUrl: b.stampUrl || ""
+          };
+        })
       };
     } catch (err: any) {
       return { success: false, error: err.message, data: [] };
@@ -536,8 +557,14 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             sku: p.sku,
             barcode: p.barcode || "",
             name: p.name,
+            imageUrl: p.imageUrl || null,
+            description: p.description || "",
+            composition: p.composition || "",
             activeSubstance: p.activeSubstance || "",
             dosageForm: p.dosageForm || "",
+            defaultDosage: p.defaultDosage || "",
+            indications: p.indications || "",
+            sideEffects: p.sideEffects || "",
             rackLocation: p.rackLocation || "",
             drugClass: p.drugClass,
             baseUnit: p.baseUnit,
@@ -599,8 +626,14 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             sku,
             barcode: body.barcode ? String(body.barcode).trim() : null,
             name: String(body.name).trim(),
+            imageUrl: body.imageUrl ? String(body.imageUrl).trim() : null,
+            description: body.description ? String(body.description).trim() : null,
+            composition: body.composition ? String(body.composition).trim() : null,
             activeSubstance: body.genericName || body.activeSubstance || null,
-            dosageForm: body.dosageForm || null,
+            dosageForm: body.dosageForm ? String(body.dosageForm).trim() : null,
+            defaultDosage: (body.defaultDosage ?? body.dosage) ? String(body.defaultDosage ?? body.dosage).trim() : null,
+            indications: (body.indications ?? body.indication) ? String(body.indications ?? body.indication).trim() : null,
+            sideEffects: body.sideEffects ? String(body.sideEffects).trim() : null,
             drugClass: body.drugClass || "BEBAS",
             baseUnit,
             defaultPurchaseUnit: String(body.defaultPurchaseUnit || defaultPurchaseUnit).trim().toUpperCase(),
@@ -742,6 +775,29 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         if (body.barcode !== undefined) updateFields.barcode = body.barcode ? String(body.barcode).trim() : null;
         if (body.genericName !== undefined || body.activeSubstance !== undefined) {
           updateFields.activeSubstance = body.genericName ?? body.activeSubstance ?? null;
+        }
+        if (body.imageUrl !== undefined) {
+          updateFields.imageUrl = body.imageUrl ? String(body.imageUrl).trim() : null;
+        }
+        if (body.description !== undefined) {
+          updateFields.description = body.description ? String(body.description).trim() : null;
+        }
+        if (body.composition !== undefined) {
+          updateFields.composition = body.composition ? String(body.composition).trim() : null;
+        }
+        if (body.dosageForm !== undefined) {
+          updateFields.dosageForm = body.dosageForm ? String(body.dosageForm).trim() : null;
+        }
+        if (body.defaultDosage !== undefined || body.dosage !== undefined) {
+          const val = body.defaultDosage ?? body.dosage;
+          updateFields.defaultDosage = val ? String(val).trim() : null;
+        }
+        if (body.indications !== undefined || body.indication !== undefined) {
+          const val = body.indications ?? body.indication;
+          updateFields.indications = val ? String(val).trim() : null;
+        }
+        if (body.sideEffects !== undefined) {
+          updateFields.sideEffects = body.sideEffects ? String(body.sideEffects).trim() : null;
         }
         if (body.drugClass !== undefined) updateFields.drugClass = body.drugClass;
         if (body.baseUnit !== undefined) updateFields.baseUnit = targetBaseUnit;
@@ -1121,7 +1177,12 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         })
         .from(schema.salesTransactions)
         .leftJoin(schema.customers, eq(schema.salesTransactions.customerId, schema.customers.id))
-        .where(sql`${schema.salesTransactions.grandTotal} > ${schema.salesTransactions.paidAmount}`)
+        .where(
+          and(
+            eq(schema.salesTransactions.status, "COMPLETED"),
+            sql`${schema.salesTransactions.grandTotal} > ${schema.salesTransactions.paidAmount}`
+          )
+        )
         .orderBy(desc(schema.salesTransactions.createdAt));
 
       const mapped = unpaidSales.map((s) => {
@@ -1185,7 +1246,8 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         })
         .where(eq(schema.salesTransactions.id, transactionId));
 
-      const acc = (paymentMethod || "KAS_TUNAI").toUpperCase().includes("BCA") ? "BANK_BCA" : "KAS_LACI";
+      const upperMethod = (paymentMethod || "KAS_TUNAI").toUpperCase();
+      const acc = upperMethod.includes("TRANSFER") || upperMethod.includes("BANK") || upperMethod.includes("BCA") || upperMethod.includes("BRI") || upperMethod.includes("MANDIRI") ? "BANK_TRANSFER" : "KAS_LACI";
       await db.insert(schema.cashMutations).values({
         id: crypto.randomUUID(),
         tenantId: sale.tenantId,
@@ -1352,6 +1414,14 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         conditions.push(eq(schema.salesTransactions.branchId, targetBranch));
       }
 
+      const statusParam = (query as any)?.status;
+      if (statusParam) {
+        conditions.push(eq(schema.salesTransactions.status, statusParam));
+      } else if ((query as any)?.include_drafts !== "1" && (query as any)?.include_drafts !== "true") {
+        conditions.push(ne(schema.salesTransactions.status, "DRAFT"));
+      }
+
+      const voidUsers = alias(schema.users, "void_users");
       const salesData = await db
         .select({
           id: schema.salesTransactions.id,
@@ -1359,7 +1429,11 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           createdAt: schema.salesTransactions.createdAt,
           branchId: schema.salesTransactions.branchId,
           branchName: schema.branches.name,
+          branchCode: schema.branches.code,
+          branchAddress: schema.branches.address,
           branchPhone: schema.branches.phone,
+          branchSiaNumber: schema.branches.siaNumber,
+          branchPharmacistName: schema.branches.pharmacistName,
           customerType: schema.salesTransactions.customerType,
           customerId: schema.salesTransactions.customerId,
           customerName: schema.customers.name,
@@ -1370,7 +1444,9 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           shiftNumber: schema.cashierShifts.shiftNumber,
           paymentMethod: schema.salesTransactions.paymentMethod,
           subtotal: schema.salesTransactions.subtotal,
+          discountPercent: schema.salesTransactions.discountPercent,
           discountAmount: schema.salesTransactions.discountAmount,
+          taxPercent: schema.salesTransactions.taxPercent,
           taxAmount: schema.salesTransactions.taxAmount,
           tuslahAmount: schema.salesTransactions.tuslahAmount,
           embalaseAmount: schema.salesTransactions.embalaseAmount,
@@ -1380,7 +1456,8 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           status: schema.salesTransactions.status,
           voidReason: schema.salesTransactions.voidReason,
           voidedAt: schema.salesTransactions.voidedAt,
-          voidedBy: schema.salesTransactions.voidedBy
+          voidedBy: schema.salesTransactions.voidedBy,
+          voidedByName: voidUsers.fullName
         })
         .from(schema.salesTransactions)
         .leftJoin(
@@ -1399,6 +1476,10 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           schema.cashierShifts,
           eq(schema.salesTransactions.cashierShiftId, schema.cashierShifts.id)
         )
+        .leftJoin(
+          voidUsers,
+          eq(schema.salesTransactions.voidedBy, voidUsers.id)
+        )
         .where(conditions.length > 0 ? and(...conditions) : undefined)
         .orderBy(desc(schema.salesTransactions.createdAt))
         .limit(limit);
@@ -1414,6 +1495,8 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             transactionId: schema.salesTransactionItems.transactionId,
             productId: schema.salesTransactionItems.productId,
             productName: schema.products.name,
+            productSku: schema.products.sku,
+            productType: schema.products.productType,
             batchId: schema.salesTransactionItems.batchId,
             batchNo: schema.productBatches.batchNo,
             expDate: schema.productBatches.expiredDate,
@@ -1421,7 +1504,10 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             unitName: schema.salesTransactionItems.unitName,
             unitPrice: schema.salesTransactionItems.unitPrice,
             subtotal: schema.salesTransactionItems.subtotal,
-            dosageRules: schema.salesTransactionItems.dosageRules
+            dosageRules: schema.salesTransactionItems.dosageRules,
+            isVoided: schema.salesTransactionItems.isVoided,
+            originalQty: schema.salesTransactionItems.originalQty,
+            voidReason: schema.salesTransactionItems.voidReason
           })
           .from(schema.salesTransactionItems)
           .leftJoin(
@@ -1436,17 +1522,34 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
 
         for (const item of itemsData) {
           const list = itemsBySaleId.get(item.transactionId) || [];
+          const isService = item.productType === "SERVICE" || item.productSku === "SYS-JASA";
+          let displayProductName = item.productName || "Obat";
+          let cleanDosage = item.dosageRules;
+          if (isService && item.dosageRules && item.dosageRules.startsWith("[JASA] ")) {
+            const stripped = item.dosageRules.slice(7).trim();
+            const dashIdx = stripped.indexOf(" - ");
+            if (dashIdx !== -1) {
+              displayProductName = stripped.slice(0, dashIdx).trim();
+              cleanDosage = stripped.slice(dashIdx + 3).trim();
+            } else {
+              displayProductName = stripped;
+              cleanDosage = null;
+            }
+          }
           list.push({
             id: item.id,
             productId: item.productId,
-            productName: item.productName || "Obat",
-            batchNo: item.batchNo || "BATCH-REG",
-            expDate: item.expDate || "-",
+            productName: displayProductName,
+            batchNo: isService ? "LAYANAN" : (item.batchNo || "BATCH-REG"),
+            expDate: isService ? "-" : (item.expDate || "-"),
             qty: Number(item.qty),
             unit: item.unitName,
             price: Number(item.unitPrice),
             subtotal: Number(item.subtotal),
-            dosageRules: item.dosageRules
+            dosageRules: cleanDosage,
+            isVoided: Boolean(item.isVoided),
+            originalQty: item.originalQty ? Number(item.originalQty) : null,
+            voidReason: item.voidReason || null
           });
           itemsBySaleId.set(item.transactionId, list);
         }
@@ -1456,25 +1559,59 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         success: true,
         data: salesData.map((s) => {
           const items = itemsBySaleId.get(s.id) || [];
-          const paid = Number(s.paidAmount);
-          const total = Number(s.grandTotal);
+          const activeItems = items.filter((it) => !it.isVoided && Number(it.qty) > 0);
+          const hasVoided = items.some((it) => it.isVoided);
+
+          let subtotal = Number(s.subtotal);
+          let taxAmount = Number(s.taxAmount);
+          let total = Number(s.grandTotal);
+          let paid = Number(s.paidAmount);
+
+          // Jika ada item yang di-void / dinolkan via retur atau kasir, pastikan total bersih selalu sinkron
+          if (hasVoided && items.length > 0) {
+            const activeSubtotal = activeItems.reduce((acc, it) => acc + Number(it.subtotal || 0), 0);
+            if (activeSubtotal <= 0) {
+              subtotal = 0;
+              taxAmount = 0;
+              total = 0;
+              paid = 0;
+            } else if (Math.abs(activeSubtotal - subtotal) > 1) {
+              subtotal = activeSubtotal;
+              const taxRate = Number(s.taxPercent || 0);
+              taxAmount = taxRate > 0 ? Math.round(activeSubtotal * (taxRate / 100)) : 0;
+              const rawTotal = activeSubtotal - Number(s.discountAmount || 0) + taxAmount + Number(s.tuslahAmount || 0) + Number(s.embalaseAmount || 0);
+              total = Math.round(rawTotal / 100) * 100;
+              paid = total;
+            }
+          }
+
           let paymentStatus = "PAID";
-          if (s.status === "VOID") {
+          if (s.status === "VOID" || (hasVoided && activeItems.length === 0 && items.length > 0)) {
             paymentStatus = "VOID";
           } else if (paid < total) {
             paymentStatus = paid > 0 ? "PARTIAL" : "UNPAID";
           }
 
+          const saleBranchPharmacists = Array.isArray(s.branchPharmacistName)
+            ? s.branchPharmacistName.filter(Boolean)
+            : [];
+
           return {
             id: s.id,
             branchId: s.branchId,
             branchName: s.branchName || "Apotek Hafidz Farma",
+            branchAddress: s.branchAddress || "",
             branchPhone: s.branchPhone || "",
+            branchSiaNumber: s.branchSiaNumber || "",
+            sia: s.branchSiaNumber || "",
+            pharmacistName: saleBranchPharmacists[0] || "",
             invoiceNo: s.invoiceNo,
             invoiceNumber: s.invoiceNo,
-            status: s.status || "COMPLETED",
+            status: (hasVoided && activeItems.length === 0 && items.length > 0) ? "VOID" : (s.status || "COMPLETED"),
             voidReason: s.voidReason || null,
             voidedAt: s.voidedAt ? s.voidedAt.toISOString() : null,
+            voidedBy: s.voidedBy || null,
+            voidedByName: s.voidedByName || null,
             createdAt: s.createdAt.toLocaleString("id-ID", {
               dateStyle: "medium",
               timeStyle: "short"
@@ -1495,9 +1632,9 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             transactionType: s.customerType || "UMUM",
             paymentMethod: s.paymentMethod,
             paymentStatus,
-            subtotal: Number(s.subtotal),
+            subtotal,
             discountAmount: Number(s.discountAmount),
-            taxAmount: Number(s.taxAmount),
+            taxAmount,
             tuslahAmount: Number(s.tuslahAmount || 0),
             embalaseAmount: Number(s.embalaseAmount || 0),
             grandTotal: total,
@@ -1663,7 +1800,9 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           taxAmount: schema.purchaseInvoices.taxAmount,
           grandTotal: schema.purchaseInvoices.grandTotal,
           paidAmount: schema.purchaseInvoices.paidAmount,
-          isPaidOff: schema.purchaseInvoices.isPaidOff
+          isPaidOff: schema.purchaseInvoices.isPaidOff,
+          receivedBy: schema.purchaseInvoices.receivedBy,
+          receivedByName: schema.users.fullName
         })
         .from(schema.purchaseInvoices)
         .leftJoin(
@@ -1677,6 +1816,10 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         .leftJoin(
           schema.purchaseOrders,
           eq(schema.purchaseInvoices.purchaseOrderId, schema.purchaseOrders.id)
+        )
+        .leftJoin(
+          schema.users,
+          eq(schema.purchaseInvoices.receivedBy, schema.users.id)
         )
         .orderBy(desc(schema.purchaseInvoices.receiveDate), desc(schema.purchaseInvoices.createdAt))
         .limit(limit);
@@ -1720,6 +1863,8 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           totalAmount: Number(p.grandTotal),
           paidAmount: Number(p.paidAmount),
           isPaidOff: p.isPaidOff,
+          receivedBy: p.receivedBy,
+          receivedByName: p.receivedByName || "Petugas Gudang",
           itemsCount: itemsCountMap.get(p.id) || 1,
           taxPercent: 11,
           notes: "Faktur Pembelian PBF Terverifikasi"
@@ -1752,12 +1897,15 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           taxAmount: schema.purchaseInvoices.taxAmount,
           grandTotal: schema.purchaseInvoices.grandTotal,
           paidAmount: schema.purchaseInvoices.paidAmount,
-          isPaidOff: schema.purchaseInvoices.isPaidOff
+          isPaidOff: schema.purchaseInvoices.isPaidOff,
+          receivedBy: schema.purchaseInvoices.receivedBy,
+          receivedByName: schema.users.fullName
         })
         .from(schema.purchaseInvoices)
         .leftJoin(schema.suppliers, eq(schema.purchaseInvoices.supplierId, schema.suppliers.id))
         .leftJoin(schema.branches, eq(schema.purchaseInvoices.branchId, schema.branches.id))
         .leftJoin(schema.purchaseOrders, eq(schema.purchaseInvoices.purchaseOrderId, schema.purchaseOrders.id))
+        .leftJoin(schema.users, eq(schema.purchaseInvoices.receivedBy, schema.users.id))
         .where(eq(schema.purchaseInvoices.id, params.id))
         .limit(1);
 
@@ -1807,6 +1955,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           grandTotal: Number(invoice.grandTotal),
           totalAmount: Number(invoice.grandTotal),
           paidAmount: Number(invoice.paidAmount),
+          receivedByName: invoice.receivedByName || "Petugas Gudang",
           itemsCount: items.length,
           taxPercent: 11,
           notes: "Faktur Pembelian PBF Terverifikasi",
@@ -2084,7 +2233,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
   })
 
   // 5B. INPUT FAKTUR PEMBELIAN MASUK PBF (GOOD RECEIPT & AUTO-FILL STOK KELOMPOK C)
-  .post("/purchases", async ({ body }: { body: any }) => {
+  .post("/purchases", async ({ body, userId }: { body: any; userId?: string }) => {
     try {
       const isUuid = (val?: string) =>
         Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
@@ -2154,8 +2303,21 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
       }
 
       // 5. Resolve User (ReceivedBy)
-      const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
-      const receivedBy = u ? u.id : crypto.randomUUID();
+      let receivedByCandidate = isUuid(body.receivedBy)
+        ? body.receivedBy
+        : isUuid(userId)
+          ? userId
+          : undefined;
+
+      if (!receivedByCandidate && (userId === "usr-superadmin" || body.receivedBy === "usr-superadmin")) {
+        receivedByCandidate = "3432e172-c93c-4bbf-b920-83235c2cad79";
+      }
+
+      if (!receivedByCandidate) {
+        const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
+        receivedByCandidate = u ? u.id : crypto.randomUUID();
+      }
+      const receivedBy = receivedByCandidate;
 
       const invoiceId = crypto.randomUUID();
       const invoiceNumber = (body.invoiceNumber || `INV-${Date.now().toString().slice(-6)}`).trim().toUpperCase();
@@ -2315,42 +2477,54 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             subtotal: String(itemSubtotal)
           });
 
-          // D. Update or Insert ke branch_batch_stocks (buyPrice = harga pokok per satuan dasar)
-          const [existingBatchStock] = await tx
-            .select({ id: schema.branchBatchStocks.id, qtyBase: schema.branchBatchStocks.qtyBase })
-            .from(schema.branchBatchStocks)
-            .where(
-              and(
-                eq(schema.branchBatchStocks.branchId, branchId),
-                eq(schema.branchBatchStocks.locationId, locationId),
-                eq(schema.branchBatchStocks.productId, productId),
-                eq(schema.branchBatchStocks.batchId, batchId)
-              )
-            )
-            .limit(1);
+          // D. Auto-Rekonsiliasi Stok Minus & Update Saldo Cabang (branch_stocks)
+          const recon = await applyStockInflowWithReconciliation(tx, {
+            tenantId,
+            branchId,
+            locationId,
+            productId,
+            inflowQtyBase: qtyBase,
+            now
+          });
 
-          if (existingBatchStock) {
-            const newBatchQty = Number(existingBatchStock.qtyBase || 0) + qtyBase;
-            await tx
-              .update(schema.branchBatchStocks)
-              .set({
-                qtyBase: String(newBatchQty),
+          // D1. Update or Insert ke branch_batch_stocks (hanya tambah sisa fisik netBatchAdd setelah offset stok minus)
+          if (recon.netBatchAdd > 0) {
+            const [existingBatchStock] = await tx
+              .select({ id: schema.branchBatchStocks.id, qtyBase: schema.branchBatchStocks.qtyBase })
+              .from(schema.branchBatchStocks)
+              .where(
+                and(
+                  eq(schema.branchBatchStocks.branchId, branchId),
+                  eq(schema.branchBatchStocks.locationId, locationId),
+                  eq(schema.branchBatchStocks.productId, productId),
+                  eq(schema.branchBatchStocks.batchId, batchId)
+                )
+              )
+              .limit(1);
+
+            if (existingBatchStock) {
+              const newBatchQty = Number(existingBatchStock.qtyBase || 0) + recon.netBatchAdd;
+              await tx
+                .update(schema.branchBatchStocks)
+                .set({
+                  qtyBase: String(newBatchQty),
+                  buyPrice: String(costPerBase),
+                  updatedAt: new Date()
+                })
+                .where(eq(schema.branchBatchStocks.id, existingBatchStock.id));
+            } else {
+              await tx.insert(schema.branchBatchStocks).values({
+                id: crypto.randomUUID(),
+                tenantId,
+                branchId,
+                locationId,
+                productId,
+                batchId,
+                qtyBase: String(recon.netBatchAdd),
                 buyPrice: String(costPerBase),
                 updatedAt: new Date()
-              })
-              .where(eq(schema.branchBatchStocks.id, existingBatchStock.id));
-          } else {
-            await tx.insert(schema.branchBatchStocks).values({
-              id: crypto.randomUUID(),
-              tenantId,
-              branchId,
-              locationId,
-              productId,
-              batchId,
-              qtyBase: String(qtyBase),
-              buyPrice: String(costPerBase),
-              updatedAt: new Date()
-            });
+              });
+            }
           }
 
           // D2. Sinkronkan HNA referensi terbaru pada master produk & product_units
@@ -2376,41 +2550,11 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             }
           }
 
-          // E. Update or Insert ke branch_stocks (Saldo Total Stok per Produk di Lokasi)
-          const [existingBranchStock] = await tx
-            .select({ id: schema.branchStocks.id, totalQtyBase: schema.branchStocks.totalQtyBase })
-            .from(schema.branchStocks)
-            .where(
-              and(
-                eq(schema.branchStocks.locationId, locationId),
-                eq(schema.branchStocks.productId, productId)
-              )
-            )
-            .limit(1);
-
-          if (existingBranchStock) {
-            const newTotalQty = Number(existingBranchStock.totalQtyBase || 0) + qtyBase;
-            await tx
-              .update(schema.branchStocks)
-              .set({
-                totalQtyBase: String(newTotalQty),
-                updatedAt: new Date()
-              })
-              .where(eq(schema.branchStocks.id, existingBranchStock.id));
-          } else {
-            await tx.insert(schema.branchStocks).values({
-              id: crypto.randomUUID(),
-              tenantId,
-              branchId,
-              locationId,
-              productId,
-              totalQtyBase: String(qtyBase),
-              unbatchedQtyBase: "0",
-              updatedAt: new Date()
-            });
-          }
-
-          // F. Catat Buku Besar Audit Trail (stock_ledger)
+          // F. Catat Buku Besar Audit Trail (stock_ledger) tanpa double-deduction
+          const reconNote =
+            recon.reconciledOffset > 0
+              ? ` [auto-rekonsiliasi ${recon.reconciledOffset} satuan stok minus, sisa fisik batch: ${recon.netBatchAdd}]`
+              : "";
           await tx.insert(schema.stockLedger).values({
             id: crypto.randomUUID(),
             tenantId,
@@ -2422,7 +2566,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             quantityBase: String(qtyBase),
             costPerUnit: String(costPerBase),
             referenceId: invoiceId,
-            notes: `Penerimaan Faktur ${invoiceNumber} dari PBF (${qty} ${unitName} = ${qtyBase} satuan dasar)`,
+            notes: `Penerimaan Faktur ${invoiceNumber} dari PBF (${qty} ${unitName} = ${qtyBase} satuan dasar)${reconNote}`,
             createdBy: receivedBy,
             createdAt: now
           });
@@ -2564,11 +2708,21 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           supplierName: schema.suppliers.name,
           supplierId: schema.suppliers.id,
           branchName: schema.branches.name,
-          branchId: schema.branches.id
+          branchAddress: schema.branches.address,
+          branchPhone: schema.branches.phone,
+          branchId: schema.branches.id,
+          branchPharmacistName: schema.branches.pharmacistName,
+          branchSipaNumber: schema.branches.sipaNumber,
+          branchSiaNumber: schema.branches.siaNumber,
+          branchSignatureUrl: schema.branches.signatureUrl,
+          branchStampUrl: schema.branches.stampUrl,
+          createdBy: schema.purchaseOrders.createdBy,
+          createdByName: schema.users.fullName
         })
         .from(schema.purchaseOrders)
         .leftJoin(schema.suppliers, eq(schema.purchaseOrders.supplierId, schema.suppliers.id))
         .leftJoin(schema.branches, eq(schema.purchaseOrders.branchId, schema.branches.id))
+        .leftJoin(schema.users, eq(schema.purchaseOrders.createdBy, schema.users.id))
         .orderBy(desc(schema.purchaseOrders.orderDate))
         .limit(limit);
 
@@ -2616,15 +2770,13 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         }
       }
 
-      const [tenant] = await db.select().from(schema.tenants).limit(1);
-      const defaultPharmacist = tenant?.pharmacistName || "apt. Ghina Nadhifah, S.Farm.";
-      const defaultSipa = tenant?.sipaNumber || "500.16.7.2/0289/SIPA/DPMPTSP/II/2026";
-
       return {
         success: true,
         data: orders.map((o) => {
           const items = itemsMap.get(o.id) || [];
           const inferredType = inferPurchaseOrderType(o.poNumber, o.notes);
+          const branchPharmacists = Array.isArray(o.branchPharmacistName) ? o.branchPharmacistName.filter(Boolean) : [];
+          const branchSipas = Array.isArray(o.branchSipaNumber) ? o.branchSipaNumber.filter(Boolean) : [];
 
           return {
             id: o.id,
@@ -2634,10 +2786,19 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             supplierName: o.supplierName || "PT. Kimia Farma Trading & Distribution",
             branchId: o.branchId || "1",
             branchName: o.branchName || "Apotek Hafidz Farma 1",
+            branchAddress: o.branchAddress || "",
+            branchPhone: o.branchPhone || "",
+            branchSiaNumber: o.branchSiaNumber || "",
+            branchSignatureUrl: o.branchSignatureUrl || "",
+            branchStampUrl: o.branchStampUrl || "",
             orderDate: o.orderDate,
             status: o.status,
-            pharmacistName: defaultPharmacist,
-            sipa: defaultSipa,
+            pharmacistName: branchPharmacists[0] || "",
+            pharmacistNames: branchPharmacists,
+            sipa: branchSipas[0] || "",
+            sipaNumbers: branchSipas,
+            createdBy: o.createdBy,
+            createdByName: o.createdByName || "Petugas Pengadaan",
             totalItems: items.length > 0 ? items.length : 1,
             estimatedAmount: Number(o.totalAmount || 0),
             items
@@ -2664,11 +2825,20 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           supplierAddress: schema.suppliers.address,
           supplierPhone: schema.suppliers.phone,
           branchName: schema.branches.name,
-          branchAddress: schema.branches.address
+          branchAddress: schema.branches.address,
+          branchPhone: schema.branches.phone,
+          branchPharmacistName: schema.branches.pharmacistName,
+          branchSipaNumber: schema.branches.sipaNumber,
+          branchSiaNumber: schema.branches.siaNumber,
+          branchSignatureUrl: schema.branches.signatureUrl,
+          branchStampUrl: schema.branches.stampUrl,
+          createdBy: schema.purchaseOrders.createdBy,
+          createdByName: schema.users.fullName
         })
         .from(schema.purchaseOrders)
         .leftJoin(schema.suppliers, eq(schema.purchaseOrders.supplierId, schema.suppliers.id))
         .leftJoin(schema.branches, eq(schema.purchaseOrders.branchId, schema.branches.id))
+        .leftJoin(schema.users, eq(schema.purchaseOrders.createdBy, schema.users.id))
         .where(eq(schema.purchaseOrders.id, params.id))
         .limit(1);
 
@@ -2698,6 +2868,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         success: true,
         data: {
           ...order,
+          createdByName: order.createdByName || "Petugas Pengadaan",
           items: items.map((it) => {
             const ord = Number(it.qtyOrdered || 0);
             const rcv = Number(it.qtyReceived || 0);
@@ -2723,7 +2894,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
   })
 
   // 7. BUAT SURAT PESANAN (PO) BARU BESERTA DETAIL ITEMS
-  .post("/purchase-orders", async ({ body }: { body: any }) => {
+  .post("/purchase-orders", async ({ body, userId }: { body: any; userId?: string }) => {
     try {
       const isUuid = (val?: string) =>
         Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
@@ -2753,8 +2924,21 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         supplierId = anySup ? anySup.id : crypto.randomUUID();
       }
 
-      const [adminUser] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
-      const createdBy = adminUser ? adminUser.id : crypto.randomUUID();
+      let createdByCandidate = isUuid(body.createdBy)
+        ? body.createdBy
+        : isUuid(userId)
+          ? userId
+          : undefined;
+
+      if (!createdByCandidate && (userId === "usr-superadmin" || body.createdBy === "usr-superadmin")) {
+        createdByCandidate = "3432e172-c93c-4bbf-b920-83235c2cad79";
+      }
+
+      if (!createdByCandidate) {
+        const [adminUser] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
+        createdByCandidate = adminUser ? adminUser.id : crypto.randomUUID();
+      }
+      const createdBy = createdByCandidate;
       const poId = crypto.randomUUID();
 
       let poNumber = (
@@ -2785,7 +2969,13 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
       const rawItems = Array.isArray(body.items) ? body.items : [];
 
       const totalAmount = rawItems.reduce(
-        (sum: number, it: any) => sum + (Number(it.qty || 1) * Number(it.estimatedHna || it.buyPrice || 0)),
+        (sum: number, it: any) => {
+          const itemSubtotal = Number(it.subtotal || 0);
+          if (itemSubtotal > 0) return sum + itemSubtotal;
+          const qty = Number(it.qtyOrdered || it.qty || 1);
+          const price = Number(it.estimatedPrice || it.estimatedHna || it.buyPrice || 0);
+          return sum + (qty * price);
+        },
         0
       );
 
@@ -2927,6 +3117,474 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
       return {
         success: true,
         message: `Titipan konsinyasi ${result.receiptNumber} berhasil dibatalkan & saldo stok telah ditarik kembali.`
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  })
+
+  // 9. MANAJEMEN PAKET & BUNDLING PRODUK
+  .get("/bundles", async ({ tenantId, branchId, query }) => {
+    try {
+      const activeTenant = tenantId || (await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1))[0]?.id;
+      const rawBranch = (query as any)?.branch_id || branchId;
+      const targetBranch = (rawBranch && rawBranch !== "ALL")
+        ? rawBranch
+        : (await db.select({ id: schema.branches.id }).from(schema.branches).limit(1))[0]?.id;
+
+      const bundleProducts = await db
+        .select()
+        .from(schema.products)
+        .where(
+          and(
+            eq(schema.products.tenantId, activeTenant),
+            eq(schema.products.productType, "BUNDLE")
+          )
+        )
+        .orderBy(desc(schema.products.createdAt));
+
+      if (bundleProducts.length === 0) {
+        return { success: true, data: [] };
+      }
+
+      const bundleIds = bundleProducts.map((b) => b.id);
+
+      const bundleItems = await db
+        .select()
+        .from(schema.productBundleItems)
+        .where(inArray(schema.productBundleItems.bundleProductId, bundleIds));
+
+      const bundleUnits = await db
+        .select()
+        .from(schema.productUnits)
+        .where(inArray(schema.productUnits.productId, bundleIds));
+
+      const bundleUnitMap = new Map<string, any>();
+      for (const u of bundleUnits) {
+        if (!bundleUnitMap.has(u.productId) || u.isBaseUnit) {
+          bundleUnitMap.set(u.productId, u);
+        }
+      }
+
+      const componentProductIds = Array.from(new Set(bundleItems.map((bi) => bi.componentProductId)));
+      const componentProducts = componentProductIds.length > 0
+        ? await db
+            .select()
+            .from(schema.products)
+            .where(inArray(schema.products.id, componentProductIds))
+        : [];
+      const componentProductMap = new Map(componentProducts.map((p) => [p.id, p]));
+
+      const componentUnits = componentProductIds.length > 0
+        ? await db
+            .select()
+            .from(schema.productUnits)
+            .where(inArray(schema.productUnits.productId, componentProductIds))
+        : [];
+      const componentUnitMap = new Map<string, any>();
+      for (const cu of componentUnits) {
+        if (cu.isBaseUnit || !componentUnitMap.has(cu.productId)) {
+          componentUnitMap.set(cu.productId, cu);
+        }
+      }
+
+      const componentStocks = (componentProductIds.length > 0)
+        ? (targetBranch && targetBranch !== "ALL")
+          ? await db
+              .select()
+              .from(schema.branchStocks)
+              .where(
+                and(
+                  eq(schema.branchStocks.branchId, targetBranch),
+                  inArray(schema.branchStocks.productId, componentProductIds)
+                )
+              )
+          : await db
+              .select()
+              .from(schema.branchStocks)
+              .where(inArray(schema.branchStocks.productId, componentProductIds))
+        : [];
+      const componentStockMap = new Map<string, number>();
+      for (const cs of componentStocks) {
+        const prev = componentStockMap.get(cs.productId) || 0;
+        componentStockMap.set(cs.productId, prev + Number(cs.totalQtyBase || 0));
+      }
+
+      const itemsByBundleId = new Map<string, any[]>();
+      for (const bi of bundleItems) {
+        const list = itemsByBundleId.get(bi.bundleProductId) || [];
+        const compProd = componentProductMap.get(bi.componentProductId);
+        const compUnit = componentUnitMap.get(bi.componentProductId);
+        const compStock = componentStockMap.get(bi.componentProductId) || 0;
+
+        const compSalePrice = Number(compUnit?.salePriceGeneral || 0);
+        const compBuyPrice = Number(compUnit?.buyPrice || compProd?.referenceBuyPriceBase || 0);
+        const qty = Number(bi.quantity || 1);
+
+        list.push({
+          id: bi.id,
+          bundleProductId: bi.bundleProductId,
+          componentProductId: bi.componentProductId,
+          sku: compProd?.sku || "-",
+          name: compProd?.name || "Obat Komponen",
+          baseUnit: compProd?.baseUnit || compUnit?.unitName || "SATUAN",
+          quantity: qty,
+          regularPrice: compSalePrice,
+          buyPrice: compBuyPrice,
+          subtotalRegular: compSalePrice * qty,
+          currentStock: compStock,
+          sortOrder: bi.sortOrder
+        });
+        itemsByBundleId.set(bi.bundleProductId, list);
+      }
+
+      const formattedBundles = bundleProducts.map((b) => {
+        const items = itemsByBundleId.get(b.id) || [];
+        const unit = bundleUnitMap.get(b.id);
+        const bundleSalePrice = Number(unit?.salePriceGeneral || 0);
+        const totalRegularPrice = items.reduce((sum, item) => sum + item.subtotalRegular, 0);
+        const totalBuyPrice = items.reduce((sum, item) => sum + (item.buyPrice * item.quantity), 0);
+
+        let availableStock = items.length > 0 ? Infinity : 0;
+        for (const item of items) {
+          if (item.quantity > 0) {
+            const possibleBundles = Math.floor(item.currentStock / item.quantity);
+            if (possibleBundles < availableStock) {
+              availableStock = possibleBundles;
+            }
+          }
+        }
+        if (availableStock === Infinity) availableStock = 0;
+
+        const savingsAmount = Math.max(0, totalRegularPrice - bundleSalePrice);
+        const savingsPercent = totalRegularPrice > 0 ? Math.round((savingsAmount / totalRegularPrice) * 100) : 0;
+
+        return {
+          id: b.id,
+          sku: b.sku,
+          barcode: b.barcode || "",
+          name: b.name,
+          baseUnit: b.baseUnit,
+          salePrice: bundleSalePrice,
+          totalRegularPrice,
+          totalBuyPrice,
+          savingsAmount,
+          savingsPercent,
+          availableStock,
+          rackLocation: b.rackLocation || "",
+          indications: b.indications || "",
+          isActive: b.isActive,
+          itemsCount: items.length,
+          items,
+          createdAt: b.createdAt
+        };
+      });
+
+      return {
+        success: true,
+        data: formattedBundles
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message, data: [] };
+    }
+  })
+
+  // 9B. BUAT ATAU PERBARUI PAKET BUNDLING
+  .post("/bundles", async ({ tenantId, body }: { tenantId?: string; body: any }) => {
+    try {
+      const activeTenant = tenantId || (await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1))[0]?.id;
+      if (!activeTenant) throw new Error("Tenant ID tidak ditemukan.");
+
+      const { id, sku, barcode, name, salePrice, rackLocation, indications, items } = body;
+      if (!sku || !name) throw new Error("SKU dan Nama Paket wajib diisi.");
+      if (!Array.isArray(items) || items.length === 0) throw new Error("Paket harus memiliki minimal 1 obat/produk komponen.");
+
+      const parsedSalePrice = Math.max(0, Number(salePrice || 0));
+
+      const result = await db.transaction(async (tx) => {
+        let bundleProductId = id;
+
+        if (bundleProductId) {
+          // Update existing bundle product
+          await tx
+            .update(schema.products)
+            .set({
+              sku: sku.trim().toUpperCase(),
+              barcode: barcode?.trim() || null,
+              name: name.trim(),
+              productType: "BUNDLE",
+              rackLocation: rackLocation?.trim() || null,
+              indications: indications?.trim() || null,
+              updatedAt: new Date()
+            })
+            .where(eq(schema.products.id, bundleProductId));
+
+          // Update unit price
+          const existingUnit = await tx
+            .select()
+            .from(schema.productUnits)
+            .where(eq(schema.productUnits.productId, bundleProductId))
+            .limit(1);
+
+          if (existingUnit.length > 0) {
+            await tx
+              .update(schema.productUnits)
+              .set({
+                salePriceGeneral: String(parsedSalePrice),
+                salePriceResep: String(parsedSalePrice),
+                salePriceGrosir: String(parsedSalePrice),
+                salePriceDelivery: String(parsedSalePrice),
+                salePriceMember: String(parsedSalePrice)
+              })
+              .where(eq(schema.productUnits.id, existingUnit[0].id));
+          } else {
+            await tx.insert(schema.productUnits).values({
+              tenantId: activeTenant,
+              productId: bundleProductId,
+              unitName: "PAKET",
+              conversionFactor: "1",
+              salePriceGeneral: String(parsedSalePrice),
+              salePriceResep: String(parsedSalePrice),
+              salePriceGrosir: String(parsedSalePrice),
+              salePriceDelivery: String(parsedSalePrice),
+              salePriceMember: String(parsedSalePrice),
+              isBaseUnit: true,
+              isSellable: true,
+              isPurchaseUnit: false
+            });
+          }
+
+          // Hapus komponen lama
+          await tx
+            .delete(schema.productBundleItems)
+            .where(eq(schema.productBundleItems.bundleProductId, bundleProductId));
+        } else {
+          // Buat produk paket baru
+          const [newProd] = await tx
+            .insert(schema.products)
+            .values({
+              tenantId: activeTenant,
+              sku: sku.trim().toUpperCase(),
+              barcode: barcode?.trim() || null,
+              name: name.trim(),
+              drugClass: "BEBAS",
+              productType: "BUNDLE",
+              baseUnit: "PAKET",
+              defaultPurchaseUnit: "PAKET",
+              rackLocation: rackLocation?.trim() || null,
+              indications: indications?.trim() || null,
+              isActive: true
+            })
+            .returning();
+
+          bundleProductId = newProd.id;
+
+          // Buat satuan unit jual
+          await tx.insert(schema.productUnits).values({
+            tenantId: activeTenant,
+            productId: bundleProductId,
+            unitName: "PAKET",
+            conversionFactor: "1",
+            salePriceGeneral: String(parsedSalePrice),
+            salePriceResep: String(parsedSalePrice),
+            salePriceGrosir: String(parsedSalePrice),
+            salePriceDelivery: String(parsedSalePrice),
+            salePriceMember: String(parsedSalePrice),
+            isBaseUnit: true,
+            isSellable: true,
+            isPurchaseUnit: false
+          });
+        }
+
+        // Insert bundle components
+        let sortOrder = 1;
+        for (const item of items) {
+          if (!item.componentProductId || Number(item.quantity) <= 0) continue;
+          await tx.insert(schema.productBundleItems).values({
+            tenantId: activeTenant,
+            bundleProductId,
+            componentProductId: item.componentProductId,
+            quantity: String(Number(item.quantity || 1)),
+            sortOrder: sortOrder++
+          });
+        }
+
+        return { id: bundleProductId, name, sku };
+      });
+
+      return {
+        success: true,
+        message: `Paket produk "${result.name}" berhasil disimpan.`,
+        data: result
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  })
+
+  // 9C. HAPUS PAKET BUNDLING
+  .delete("/bundles/:id", async ({ params }: { params: { id: string } }) => {
+    try {
+      await db.delete(schema.products).where(eq(schema.products.id, params.id));
+      return {
+        success: true,
+        message: "Paket berhasil dihapus."
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  })
+
+  // 10. MASTER BIAYA JASA / TARIF TINDAKAN KLINIS & APOTEK
+  .get("/services", async ({ tenantId }) => {
+    try {
+      const activeTenant = tenantId || (await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1))[0]?.id;
+      const list = await db
+        .select()
+        .from(schema.clinicServices)
+        .where(eq(schema.clinicServices.tenantId, activeTenant))
+        .orderBy(schema.clinicServices.category, schema.clinicServices.name);
+
+      return {
+        success: true,
+        data: list.map((s) => ({
+          id: s.id,
+          code: s.code,
+          name: s.name,
+          category: s.category,
+          tariff: Number(s.tariff || 0),
+          description: s.description || "",
+          isActive: s.isActive,
+          createdAt: s.createdAt
+        }))
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message, data: [] };
+    }
+  })
+
+  .post("/services", async ({ tenantId, body }: { tenantId?: string; body: any }) => {
+    try {
+      const activeTenant = tenantId || (await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1))[0]?.id;
+      if (!activeTenant) throw new Error("Tenant ID tidak ditemukan.");
+
+      const { id, code, name, category, tariff, description, isActive } = body;
+      if (!code || !name) throw new Error("Kode dan Nama Layanan wajib diisi.");
+
+      if (id) {
+        await db
+          .update(schema.clinicServices)
+          .set({
+            code: code.trim().toUpperCase(),
+            name: name.trim(),
+            category: category?.trim().toUpperCase() || "TINDAKAN",
+            tariff: String(Math.max(0, Number(tariff || 0))),
+            description: description?.trim() || null,
+            isActive: isActive !== false
+          })
+          .where(eq(schema.clinicServices.id, id));
+      } else {
+        await db.insert(schema.clinicServices).values({
+          tenantId: activeTenant,
+          code: code.trim().toUpperCase(),
+          name: name.trim(),
+          category: category?.trim().toUpperCase() || "TINDAKAN",
+          tariff: String(Math.max(0, Number(tariff || 0))),
+          description: description?.trim() || null,
+          isActive: isActive !== false
+        });
+      }
+
+      return {
+        success: true,
+        message: `Layanan/Jasa "${name}" berhasil disimpan.`
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  })
+
+  .delete("/services/:id", async ({ params }: { params: { id: string } }) => {
+    try {
+      await db.delete(schema.clinicServices).where(eq(schema.clinicServices.id, params.id));
+      return {
+        success: true,
+        message: "Layanan jasa berhasil dihapus."
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  })
+
+  // 11. MASTER KURIR / EKSPEDISI ONGKIR
+  .get("/couriers", async ({ tenantId }) => {
+    try {
+      const activeTenant = tenantId || (await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1))[0]?.id;
+      const list = await db
+        .select()
+        .from(schema.deliveryCouriers)
+        .where(eq(schema.deliveryCouriers.tenantId, activeTenant))
+        .orderBy(schema.deliveryCouriers.name);
+
+      return {
+        success: true,
+        data: list.map((c) => ({
+          id: c.id,
+          code: c.code,
+          name: c.name,
+          defaultFee: Number(c.defaultFee || 0),
+          isActive: c.isActive,
+          createdAt: c.createdAt
+        }))
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message, data: [] };
+    }
+  })
+
+  .post("/couriers", async ({ tenantId, body }: { tenantId?: string; body: any }) => {
+    try {
+      const activeTenant = tenantId || (await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1))[0]?.id;
+      if (!activeTenant) throw new Error("Tenant ID tidak ditemukan.");
+
+      const { id, code, name, defaultFee, isActive } = body;
+      if (!code || !name) throw new Error("Kode dan Nama Kurir/Ekspedisi wajib diisi.");
+
+      if (id) {
+        await db
+          .update(schema.deliveryCouriers)
+          .set({
+            code: code.trim().toUpperCase(),
+            name: name.trim(),
+            defaultFee: String(Math.max(0, Number(defaultFee || 0))),
+            isActive: isActive !== false
+          })
+          .where(eq(schema.deliveryCouriers.id, id));
+      } else {
+        await db.insert(schema.deliveryCouriers).values({
+          tenantId: activeTenant,
+          code: code.trim().toUpperCase(),
+          name: name.trim(),
+          defaultFee: String(Math.max(0, Number(defaultFee || 0))),
+          isActive: isActive !== false
+        });
+      }
+
+      return {
+        success: true,
+        message: `Kurir/Ekspedisi "${name}" berhasil disimpan.`
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  })
+
+  .delete("/couriers/:id", async ({ params }: { params: { id: string } }) => {
+    try {
+      await db.delete(schema.deliveryCouriers).where(eq(schema.deliveryCouriers.id, params.id));
+      return {
+        success: true,
+        message: "Kurir berhasil dihapus."
       };
     } catch (err: any) {
       return { success: false, error: err.message };

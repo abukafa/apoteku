@@ -13,6 +13,7 @@ import {
 describe("RBAC Engine - Core Permission Checks", () => {
   it("SUPERADMIN has wildcard access to all permissions", () => {
     expect(hasPermission("SUPERADMIN", "pos:access")).toBe(true);
+    expect(hasPermission("SUPERADMIN", "inventory:adjust")).toBe(true);
     expect(hasPermission("SUPERADMIN", "finance:debt:pay")).toBe(true);
     expect(hasPermission("SUPERADMIN", "settings:users:manage")).toBe(true);
     expect(hasPermission("SUPERADMIN", "reports:sipnap:export")).toBe(true);
@@ -57,7 +58,9 @@ describe("RBAC Engine - Core Permission Checks", () => {
 
   it("INVENTORY has logistics, warehouse, and supplier order permissions", () => {
     expect(hasPermission("INVENTORY", "inventory:read")).toBe(true);
-    expect(hasPermission("INVENTORY", "inventory:adjust")).toBe(true);
+    // inventory:adjust bersifat High-Risk: default false (hanya Superadmin, kecuali diberikan izin khusus)
+    expect(hasPermission("INVENTORY", "inventory:adjust")).toBe(false);
+    expect(hasPermission("INVENTORY", "inventory:adjust", ["inventory:adjust"])).toBe(true);
     expect(hasPermission("INVENTORY", "inventory:transfer")).toBe(true);
     expect(hasPermission("INVENTORY", "purchase:read")).toBe(true);
 
@@ -112,11 +115,13 @@ describe("RBAC Engine - Core Permission Checks", () => {
 });
 
 describe("RBAC Engine - Web Route Access Control", () => {
-  it("allows CASHIER to access /pos, /penjualan, /retur, and /pengaturan for profile", () => {
+  it("allows CASHIER to access /pos, /penjualan, /retur, and /pengaturan for profile, plus /stok/opname for physical count", () => {
     expect(canAccessRoute("CASHIER", "/pos").allowed).toBe(true);
     expect(canAccessRoute("CASHIER", "/penjualan").allowed).toBe(true);
     expect(canAccessRoute("CASHIER", "/retur").allowed).toBe(true);
     expect(canAccessRoute("CASHIER", "/pengaturan").allowed).toBe(true);
+    expect(canAccessRoute("CASHIER", "/stok/opname").allowed).toBe(true);
+    expect(canAccessRoute("CASHIER", "/stok").allowed).toBe(false);
   });
 
   it("redirects CASHIER away from managerial routes to /pos", () => {
@@ -157,9 +162,12 @@ describe("RBAC Engine - Web Route Access Control", () => {
     expect(posCheck.redirectTo).toBe("/keuangan");
   });
 
-  it("restricts GUEST strictly to /pengaturan", () => {
+  it("restricts GUEST strictly to /pengaturan (blocks /stok/opname)", () => {
     expect(canAccessRoute("GUEST", "/pengaturan?tab=profil").allowed).toBe(true);
+    expect(canAccessRoute("GUEST", "/stok/opname").allowed).toBe(false);
+    expect(canAccessRoute("GUEST", "/stok/opname").redirectTo).toBe("/pengaturan?tab=profil");
     expect(canAccessRoute("GUEST", "/pos").allowed).toBe(false);
+    expect(canAccessRoute("GUEST", "/stok").allowed).toBe(false);
     expect(canAccessRoute("GUEST", "/").allowed).toBe(false);
     expect(canAccessRoute("GUEST", "/").redirectTo).toBe("/pengaturan?tab=profil");
   });
@@ -175,10 +183,22 @@ describe("RBAC Engine - API Access Control", () => {
   it("allows CASHIER to sync sales and close shifts, but blocks debt payments", () => {
     expect(canAccessApi("CASHIER", "/pos/sync-sales", "POST").allowed).toBe(true);
     expect(canAccessApi("CASHIER", "/shifts/close", "POST").allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/products", "GET").allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/inventory/transfers/branch-products", "GET").allowed).toBe(true);
+    // Cash mutation (kas keluar): diblokir untuk kasir biasa secara default
+    const cashMutationCheck = canAccessApi("CASHIER", "/finance/cash-mutations", "POST");
+    expect(cashMutationCheck.allowed).toBe(false);
+    expect(cashMutationCheck.requiredPermission).toBe("finance:cashflow:manage");
+    expect(cashMutationCheck.reason).toBe('Dibutuhkan akses "finance:cashflow:manage" untuk bisa melakukan aksi ini');
+
+    // Jika owner mendelegasikan izin khusus finance:cashflow:manage di pengaturan, baru kasir bisa input
+    expect(canAccessApi("CASHIER", "/finance/cash-mutations", "POST", ["finance:cashflow:manage"]).allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/products", "POST").allowed).toBe(false);
 
     const debtPayCheck = canAccessApi("CASHIER", "/finance/debt/pay", "POST");
     expect(debtPayCheck.allowed).toBe(false);
     expect(debtPayCheck.requiredPermission).toBe("finance:debt:pay");
+    expect(debtPayCheck.reason).toBe('Dibutuhkan akses "finance:debt:pay" untuk bisa melakukan aksi ini');
 
     const sipnapCheck = canAccessApi("CASHIER", "/reports/sipnap", "GET");
     expect(sipnapCheck.allowed).toBe(false);
@@ -219,6 +239,19 @@ describe("RBAC Engine - API Access Control", () => {
     const opnameRevoked = canAccessApi("CASHIER", "/inventory/opname", "POST", ["inventory:read"]);
     expect(opnameRevoked.allowed).toBe(false);
     expect(opnameRevoked.requiredPermission).toBe("inventory:opname");
+
+    // Staf operasional (seperti CASHIER) diizinkan search & submit lembar hitung fisik via /inventory/quick-count
+    expect(canAccessApi("CASHIER", "/inventory/quick-count/search", "GET").allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/inventory/quick-count/submit", "POST").allowed).toBe(true);
+    // GUEST TIDAK diizinkan search maupun submit lembar hitung fisik
+    expect(canAccessApi("GUEST", "/inventory/quick-count/search", "GET").allowed).toBe(false);
+    expect(canAccessApi("GUEST", "/inventory/quick-count/submit", "POST").allowed).toBe(false);
+
+    // Rekonsiliasi Stok Minus & Tukar Stok (Stock Swap)
+    expect(canAccessApi("PHARMACIST", "/inventory/deficit-reconciliation", "GET").allowed).toBe(true);
+    expect(canAccessApi("PHARMACIST", "/inventory/stock-swap", "POST").allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/inventory/stock-swap", "POST").allowed).toBe(false);
+    expect(canAccessApi("GUEST", "/inventory/deficit-reconciliation", "GET").allowed).toBe(false);
   });
 
   it("enforces granular report permissions (reports:sales, reports:inventory, reports:financial, reports:sipnap)", () => {

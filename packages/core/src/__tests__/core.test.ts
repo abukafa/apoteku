@@ -33,7 +33,8 @@ import {
   generateTransferNumber,
   generatePrescriptionNumber,
   generateSalesReturnNumber,
-  generatePurchaseReturnNumber
+  generatePurchaseReturnNumber,
+  generateStockSwapNumber
 } from "../generators/doc-numbers.js";
 import { calculateCashierShiftReconciliation, resolveShiftName } from "../calculations/shift.js";
 import {
@@ -54,6 +55,11 @@ import {
   formatPackHint,
   breakDownToPacks
 } from "../formatters/packs.js";
+import {
+  extractDomainFromUrl,
+  validateUsername,
+  synthesizeUserEmail
+} from "../formatters/domain.js";
 
 describe("calculateCartTotals", () => {
   it("calculates subtotal, discount, tax, and change accurately", () => {
@@ -87,6 +93,24 @@ describe("calculateCartTotals", () => {
     expect(result.grandTotal).toBe(11200);
     expect(result.roundingDifference).toBe(-11);
     expect(result.changeAmount).toBe(3800);
+  });
+
+  it("calculates shipping cost and service fee accurately", () => {
+    const result = calculateCartTotals(
+      [{ qty: 1, unitPrice: 50000 }],
+      {
+        taxRatePercent: 0,
+        shippingCost: 10000,
+        serviceFee: 15000,
+        paidAmount: 100000
+      }
+    );
+
+    expect(result.subtotal).toBe(50000);
+    expect(result.shippingCost).toBe(10000);
+    expect(result.serviceFee).toBe(15000);
+    expect(result.grandTotal).toBe(75000);
+    expect(result.changeAmount).toBe(25000);
   });
 });
 
@@ -298,6 +322,7 @@ describe("document number generators", () => {
     expect(generatePrescriptionNumber(4321, fixedDate)).toBe("RSP-20261105-4321");
     expect(generateSalesReturnNumber(888, fixedDate)).toBe("RET-JL-20261105-888");
     expect(generatePurchaseReturnNumber(999, fixedDate)).toBe("RET-BL-20261105-999");
+    expect(generateStockSwapNumber(555, fixedDate)).toBe("SWP-20261105-555");
   });
 });
 
@@ -513,6 +538,34 @@ describe("financial metrics & margin calculations", () => {
     expect(calculateGrowthPercentage(120, 100)).toBe(20);
     expect(calculateGrowthPercentage(80, 100)).toBe(-20);
     expect(calculateGrowthPercentage(100, 0)).toBeNull();
+  });
+});
+
+describe("domain formatting & user email synthesis", () => {
+  it("extracts clean domain from various website URLs", () => {
+    expect(extractDomainFromUrl("https://hafidzfarma.com")).toBe("hafidzfarma.com");
+    expect(extractDomainFromUrl("http://www.hafidzfarma.com/dashboard")).toBe("hafidzfarma.com");
+    expect(extractDomainFromUrl("hafidzfarma.com")).toBe("hafidzfarma.com");
+    expect(extractDomainFromUrl("https://subdomain.apotek.co.id:8080/path")).toBe("subdomain.apotek.co.id");
+    // Fallback when URL is empty, localhost, or invalid
+    expect(extractDomainFromUrl(null)).toBe("hafidzfarma.com");
+    expect(extractDomainFromUrl("http://localhost:5173")).toBe("hafidzfarma.com");
+    expect(extractDomainFromUrl("127.0.0.1")).toBe("hafidzfarma.com");
+  });
+
+  it("validates username format properly", () => {
+    expect(validateUsername("abukafa").valid).toBe(true);
+    expect(validateUsername("kasir_1").valid).toBe(true);
+    expect(validateUsername("apoteker.utama").valid).toBe(true);
+    expect(validateUsername("ab").valid).toBe(false); // too short
+    expect(validateUsername("user@domain").valid).toBe(false); // invalid symbol
+    expect(validateUsername("").valid).toBe(false); // empty
+  });
+
+  it("synthesizes self-domain user email reliably", () => {
+    expect(synthesizeUserEmail("abukafa", "https://hafidzfarma.com")).toBe("abukafa@hafidzfarma.com");
+    expect(synthesizeUserEmail("KASIR_1", "http://www.hafidzfarma.com/")).toBe("kasir_1@hafidzfarma.com");
+    expect(synthesizeUserEmail("admin", null)).toBe("admin@hafidzfarma.com");
   });
 });
 

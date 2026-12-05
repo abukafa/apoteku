@@ -14,9 +14,11 @@ export interface TenantProfile {
   legalName: string;
   tagline: string;
   logoUrl: string;
+  // Read-only fallback ringkasan legalitas dari cabang utama (master disimpan di tabel branches)
   pharmacistName: string;
-  responsiblePerson: string;
+  pharmacistNames?: string[];
   sipaNumber: string;
+  sipaNumbers?: string[];
   sipaExpiry: string;
   siaNumber: string;
   nib: string;
@@ -33,11 +35,14 @@ export interface TenantProfile {
   bankAccountNumber: string;
   bankAccountHolder: string;
   bankAccounts: BankAccountItem[];
+  // Read-only fallback TTD & Stempel dari cabang utama (master disimpan di tabel branches)
   signatureUrl: string;
   stampUrl: string;
-  receiptHeader: string;
-  receiptFooter: string;
   taxPercent: number;
+  defaultTuslah: number;
+  defaultEmbalase: number;
+  allowZeroStockNonSipnap: boolean;
+  allowZeroStockSipnap: boolean;
   isActive: boolean;
   createdAt?: string;
 }
@@ -46,48 +51,50 @@ const DEFAULT_TENANT_PROFILE: TenantProfile = {
   id: "bdc6fb84-837c-4c51-9744-b503b212c1fc",
   code: "AHF",
   name: "Apotek Hafidz Farma",
-  legalName: "PT Hafidz Farma Medika",
+  legalName: "PT Putra Mufti Sejahtera",
   tagline: "Ikhtiar Sehat Keluarga",
-  logoUrl: "/img/brand.png",
+  logoUrl: "/uploads/branding/1794931507963_ahf.png",
   pharmacistName: "apt. Ghina Nadhifah, S.Farm.",
-  responsiblePerson: "apt. Ghina Nadhifah, S.Farm.",
+  pharmacistNames: ["apt. Ghina Nadhifah, S.Farm."],
   sipaNumber: "500.16.7.2/0289/SIPA/DPMPTSP/II/2026",
+  sipaNumbers: ["500.16.7.2/0289/SIPA/DPMPTSP/II/2026"],
   sipaExpiry: "2029-12-31",
   siaNumber: "503/0124/SIA/DPMPTSP/2024",
   nib: "1234000567891",
   npwp: "01.234.567.8-123.000",
-  address: "Jl. Raya Cirebon - Kuningan No. 45, Cilimus",
-  city: "Kuningan",
+  address: "Jl. Letjen Ibrahim Adjie No. 125 Indihiang",
+  city: "Tasikmalaya",
   province: "Jawa Barat",
-  postalCode: "45553",
-  phone: "(0232) 876543",
-  whatsapp: "0812-3456-7890",
-  email: "info@hafidzfarma.com",
+  postalCode: "46151",
+  phone: "081221672110",
+  whatsapp: "081221672110",
+  email: "hafidzfarmaapotek@gmail.com",
   website: "https://hafidzfarma.com",
-  bankName: "BCA",
-  bankAccountNumber: "0541238910",
+  bankName: "BRI",
+  bankAccountNumber: "0123-01-000456-50-8",
   bankAccountHolder: "Apotek Hafidz Farma",
   bankAccounts: [
-    { bank: "BCA", accountNumber: "0541238910", accountHolder: "Apotek Hafidz Farma", isDefault: true },
-    { bank: "Mandiri", accountNumber: "1310098765432", accountHolder: "Apotek Hafidz Farma", isDefault: false },
-    { bank: "BSI", accountNumber: "7123456789", accountHolder: "Apotek Hafidz Farma", isDefault: false }
+    { bank: "BRI", accountNumber: "0123-01-000456-50-8", accountHolder: "Apotek Hafidz Farma", isDefault: true },
+    { bank: "Mandiri", accountNumber: "1310098765432", accountHolder: "Apotek Hafidz Farma", isDefault: false }
   ],
-  signatureUrl: "/signatures/apt-ghina.png",
-  stampUrl: "/stamps/apotek-hafidz-farma.png",
-  receiptHeader: "APOTEK HAFIDZ FARMA\nJl. Raya Cirebon - Kuningan No. 45\nTelp: (0232) 876543 / WA: 0812-3456-7890",
-  receiptFooter: "Semoga Lekas Sembuh • Terima Kasih atas Kepercayaan Anda\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
+  signatureUrl: "/uploads/signatures/1794931571561_Untitled_design.png",
+  stampUrl: "/uploads/branding/1794931676593_pngtree-example-sample-grungy-stamp-vector-png-image_15560590.png",
   taxPercent: 11,
+  defaultTuslah: 1000,
+  defaultEmbalase: 500,
+  allowZeroStockNonSipnap: false,
+  allowZeroStockSipnap: false,
   isActive: true
 };
 
 const STORAGE_KEY = "apoteku_tenant_profile_cache";
 
 function parseBankAccounts(raw: any): BankAccountItem[] {
-  if (Array.isArray(raw)) return raw;
+  if (Array.isArray(raw) && raw.length > 0) return raw;
   if (typeof raw === "string") {
     try {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     } catch {
       // ignore
     }
@@ -100,6 +107,11 @@ class TenantStore {
   isLoading = $state(false);
   error = $state<string | null>(null);
   private isInitialized = false;
+
+  get primaryBankAccount(): BankAccountItem {
+    const list = this.current.bankAccounts || [];
+    return list.find((a) => a.isDefault) || list[0] || DEFAULT_TENANT_PROFILE.bankAccounts[0];
+  }
 
   constructor() {
     if (typeof window !== "undefined") {
@@ -138,13 +150,14 @@ class TenantStore {
           legalName: d.legalName || this.current.legalName,
           tagline: d.tagline || this.current.tagline,
           logoUrl: d.logoUrl || this.current.logoUrl,
-          pharmacistName: d.pharmacistName || this.current.pharmacistName,
-          responsiblePerson: d.responsiblePerson || d.pharmacistName || this.current.responsiblePerson,
-          sipaNumber: d.sipaNumber || this.current.sipaNumber,
-          sipaExpiry: d.sipaExpiry || this.current.sipaExpiry,
-          siaNumber: d.siaNumber || this.current.siaNumber,
-          nib: d.nib || this.current.nib,
-          npwp: d.npwp || this.current.npwp,
+          pharmacistName: d.pharmacistName ?? this.current.pharmacistName,
+          pharmacistNames: Array.isArray(d.pharmacistNames) ? d.pharmacistNames : (d.pharmacistName ? [d.pharmacistName] : this.current.pharmacistNames),
+          sipaNumber: d.sipaNumber ?? this.current.sipaNumber,
+          sipaNumbers: Array.isArray(d.sipaNumbers) ? d.sipaNumbers : (d.sipaNumber ? [d.sipaNumber] : this.current.sipaNumbers),
+          sipaExpiry: d.sipaExpiry ?? this.current.sipaExpiry,
+          siaNumber: d.siaNumber ?? this.current.siaNumber,
+          nib: d.nib ?? this.current.nib,
+          npwp: d.npwp ?? this.current.npwp,
           address: d.address || this.current.address,
           city: d.city || this.current.city,
           province: d.province || this.current.province,
@@ -157,11 +170,13 @@ class TenantStore {
           bankAccountNumber: d.bankAccountNumber || this.current.bankAccountNumber,
           bankAccountHolder: d.bankAccountHolder || d.name || this.current.bankAccountHolder,
           bankAccounts: parseBankAccounts(d.bankAccounts),
-          signatureUrl: d.signatureUrl || this.current.signatureUrl,
-          stampUrl: d.stampUrl || this.current.stampUrl,
-          receiptHeader: d.receiptHeader || this.current.receiptHeader,
-          receiptFooter: d.receiptFooter || this.current.receiptFooter,
+          signatureUrl: d.signatureUrl ?? this.current.signatureUrl,
+          stampUrl: d.stampUrl ?? this.current.stampUrl,
           taxPercent: Number(d.taxPercent ?? this.current.taxPercent),
+          defaultTuslah: Number(d.defaultTuslah ?? this.current.defaultTuslah ?? 1000),
+          defaultEmbalase: Number(d.defaultEmbalase ?? this.current.defaultEmbalase ?? 500),
+          allowZeroStockNonSipnap: Boolean(d.allowZeroStockNonSipnap ?? this.current.allowZeroStockNonSipnap ?? false),
+          allowZeroStockSipnap: Boolean(d.allowZeroStockSipnap ?? this.current.allowZeroStockSipnap ?? false),
           isActive: d.isActive !== false,
           createdAt: d.createdAt
         };
@@ -198,10 +213,15 @@ class TenantStore {
 
       if (res?.success && res.data) {
         const d = res.data;
+        const finalAccounts = parseBankAccounts(d.bankAccounts ?? payload.bankAccounts);
+        const finalPrimary = finalAccounts.find((a) => a.isDefault) || finalAccounts[0] || DEFAULT_TENANT_PROFILE.bankAccounts[0];
         const updated: TenantProfile = {
           ...this.current,
           ...d,
-          bankAccounts: parseBankAccounts(d.bankAccounts ?? payload.bankAccounts)
+          bankName: d.bankName || finalPrimary.bank,
+          bankAccountNumber: d.bankAccountNumber || finalPrimary.accountNumber,
+          bankAccountHolder: d.bankAccountHolder || finalPrimary.accountHolder,
+          bankAccounts: finalAccounts
         };
         this.current = updated;
 

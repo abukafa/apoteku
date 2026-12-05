@@ -1,4 +1,6 @@
 import { Elysia, t } from "elysia";
+import { db, schema } from "@apoteku/db";
+import { eq } from "drizzle-orm";
 import { financeService } from "./finance.service.js";
 
 export const financeRoutes = new Elysia({ prefix: "/api/finance" })
@@ -91,9 +93,20 @@ export const financeRoutes = new Elysia({ prefix: "/api/finance" })
   // 2C. RECORD CASH MUTATION (KAS KECIL / BIAYA OPERASIONAL)
   .post(
     "/cash-mutations",
-    async ({ body, tenantId, branchId }) => {
+    async ({ body, tenantId, branchId, userId }) => {
       try {
         const targetBranch = body.branchId || branchId;
+        let operatorName = body.operator;
+        if (!operatorName && userId) {
+          const resolvedUserId = userId === "usr-superadmin" ? "3432e172-c93c-4bbf-b920-83235c2cad79" : userId;
+          const [u] = await db
+            .select({ fullName: schema.users.fullName })
+            .from(schema.users)
+            .where(eq(schema.users.id, resolvedUserId))
+            .limit(1);
+          if (u) operatorName = u.fullName;
+        }
+
         const res = await financeService.recordCashMutation({
           tenantId,
           branchId: targetBranch,
@@ -103,7 +116,7 @@ export const financeRoutes = new Elysia({ prefix: "/api/finance" })
           refNumber: body.refNumber,
           amount: Number(body.amount),
           description: body.description,
-          operator: body.operator
+          operator: operatorName
         });
         return res;
       } catch (err: any) {
@@ -153,7 +166,7 @@ export const financeRoutes = new Elysia({ prefix: "/api/finance" })
       }),
       detail: {
         tags: ["Keuangan & Hutang"],
-        summary: "Penarikan Dana / Settlement Saldo QRIS Xendit ke Rekening BCA"
+        summary: "Penarikan Dana / Settlement Saldo QRIS Xendit ke Rekening Bank Operasional"
       }
     }
   )

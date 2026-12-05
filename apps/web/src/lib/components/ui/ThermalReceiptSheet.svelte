@@ -19,6 +19,7 @@
   export interface ThermalReceiptData {
     storeName?: string;
     branchName?: string | null;
+    branchAddress?: string | null;
     branchPhone?: string | null;
     sia?: string | null;
     pharmacistName?: string | null;
@@ -36,6 +37,10 @@
     taxAmount?: number;
     tuslahAmount?: number;
     embalaseAmount?: number;
+    shippingCost?: number;
+    shippingCourier?: string | null;
+    serviceFee?: number;
+    serviceFeeNote?: string | null;
     roundingAmount?: number;
     grandTotal: number;
     paidAmount: number;
@@ -59,7 +64,9 @@
 
   export function mapCheckoutToThermalReceipt(result: any, branch?: any): ThermalReceiptData {
     const p = result?.payload ?? {};
-    const items: ThermalReceiptItem[] = (p.items || []).map((item: any) => ({
+    const items: ThermalReceiptItem[] = (p.items || [])
+      .filter((item: any) => !item.isVoided && Number(item.quantity ?? item.qty ?? 0) > 0)
+      .map((item: any) => ({
       name: item.name || "Obat",
       unit: item.selectedUnit || item.unit || "",
       quantity: Number(item.quantity || 0),
@@ -73,12 +80,17 @@
         : []
     }));
 
+    const primaryPharmacist = Array.isArray(branch?.pharmacistName)
+      ? (branch.pharmacistName[0] || "")
+      : (branch?.pharmacistName || "");
+
     return {
       storeName: (tenantStore.current?.name || "APOTEK HAFIDZ FARMA").toUpperCase(),
-      branchName: branch?.name || tenantStore.current?.city || "KOTA TASIKMALAYA",
+      branchName: branch?.name || tenantStore.current?.name || "APOTEK HAFIDZ FARMA",
+      branchAddress: branch?.address || tenantStore.current?.address || "",
       branchPhone: branch?.phone || tenantStore.current?.phone || "-",
-      sia: branch?.sia || tenantStore.current?.siaNumber || "-",
-      pharmacistName: branch?.pharmacistName || tenantStore.current?.pharmacistName || "-",
+      sia: branch?.siaNumber || branch?.sia || tenantStore.current?.siaNumber || "-",
+      pharmacistName: primaryPharmacist || tenantStore.current?.pharmacistName || "-",
       invoiceNumber: result?.invoiceNumber || "-",
       transactionTime: result?.transactionTime || new Date().toISOString(),
       cashierName: p.cashierName || "Kasir Utama",
@@ -96,6 +108,10 @@
       taxAmount: Number(p.taxAmount || 0),
       tuslahAmount: Number(p.tuslahAmount || 0),
       embalaseAmount: Number(p.embalaseAmount || 0),
+      shippingCost: Number(p.shippingCost || 0),
+      shippingCourier: p.shippingCourier || p.deliveryCourier || null,
+      serviceFee: Number(p.serviceFee || 0),
+      serviceFeeNote: p.serviceFeeNote || null,
       roundingAmount: Number(p.roundingAmount || 0),
       grandTotal: Number(p.grandTotal || 0),
       paidAmount: Number(p.cashPaid || 0),
@@ -105,7 +121,9 @@
   }
 
   export function mapSaleToThermalReceipt(trx: any, branchFallback?: any): ThermalReceiptData {
-    const items: ThermalReceiptItem[] = (trx?.items || []).map((item: any) => ({
+    const items: ThermalReceiptItem[] = (trx?.items || [])
+      .filter((item: any) => !item.isVoided && Number(item.qty ?? item.quantity ?? 0) > 0)
+      .map((item: any) => ({
       name: item.productName || item.name || "Obat",
       unit: item.unit || item.unitName || "",
       quantity: Number(item.qty ?? item.quantity ?? 0),
@@ -116,12 +134,36 @@
         : []
     }));
 
+    const activeSubtotal = items.reduce((acc, it) => acc + it.subtotal, 0);
+    const hasVoided = (trx?.items || []).some((it: any) => it.isVoided);
+    let subtotal = Number(trx?.subtotal || 0);
+    let taxAmount = Number(trx?.taxAmount || 0);
+    let grandTotal = Number(trx?.grandTotal || 0);
+    let paidAmount = Number(trx?.paidAmount || 0);
+
+    if (hasVoided && items.length > 0 && Math.abs(activeSubtotal - subtotal) > 1) {
+      subtotal = activeSubtotal;
+      const taxRate = Number(trx?.taxPercent || 11);
+      taxAmount = taxRate > 0 ? Math.round(activeSubtotal * (taxRate / 100)) : 0;
+      const rawTotal = activeSubtotal - Number(trx?.discountAmount || 0) + taxAmount + Number(trx?.tuslahAmount || 0) + Number(trx?.embalaseAmount || 0);
+      grandTotal = Math.round(rawTotal / 100) * 100;
+      paidAmount = grandTotal;
+    }
+
+    const fallbackPharmacist = Array.isArray(branchFallback?.pharmacistName)
+      ? (branchFallback.pharmacistName[0] || "")
+      : (branchFallback?.pharmacistName || "");
+    const trxPharmacist = Array.isArray(trx?.pharmacistName)
+      ? (trx.pharmacistName[0] || "")
+      : (trx?.pharmacistName || "");
+
     return {
       storeName: (tenantStore.current?.name || "APOTEK HAFIDZ FARMA").toUpperCase(),
-      branchName: trx?.branchName || branchFallback?.name || tenantStore.current?.city || "KOTA TASIKMALAYA",
+      branchName: trx?.branchName || branchFallback?.name || tenantStore.current?.name || "APOTEK HAFIDZ FARMA",
+      branchAddress: trx?.branchAddress || branchFallback?.address || tenantStore.current?.address || "",
       branchPhone: trx?.branchPhone || branchFallback?.phone || tenantStore.current?.phone || "-",
-      sia: trx?.sia || branchFallback?.sia || tenantStore.current?.siaNumber || null,
-      pharmacistName: trx?.pharmacistName || branchFallback?.pharmacistName || tenantStore.current?.pharmacistName || null,
+      sia: trx?.sia || trx?.branchSiaNumber || branchFallback?.siaNumber || branchFallback?.sia || tenantStore.current?.siaNumber || null,
+      pharmacistName: trxPharmacist || fallbackPharmacist || tenantStore.current?.pharmacistName || null,
       invoiceNumber: trx?.invoiceNo || trx?.invoiceNumber || "-",
       transactionTime: trx?.transactionTime || trx?.createdAt || new Date().toISOString(),
       cashierName: trx?.cashierName || "Kasir Utama",
@@ -131,14 +173,18 @@
       doctorName: trx?.doctorName || null,
       paymentMethod: trx?.paymentMethod || "CASH",
       items,
-      subtotal: Number(trx?.subtotal || 0),
+      subtotal,
       discountAmount: Number(trx?.discountAmount || 0),
-      taxAmount: Number(trx?.taxAmount || 0),
+      taxAmount,
       tuslahAmount: Number(trx?.tuslahAmount || 0),
       embalaseAmount: Number(trx?.embalaseAmount || 0),
+      shippingCost: Number(trx?.shippingCost || 0),
+      shippingCourier: trx?.shippingCourier || null,
+      serviceFee: Number(trx?.serviceFee || 0),
+      serviceFeeNote: trx?.serviceFeeNote || null,
       roundingAmount: Number(trx?.roundingAmount || 0),
-      grandTotal: Number(trx?.grandTotal || 0),
-      paidAmount: Number(trx?.paidAmount || 0),
+      grandTotal,
+      paidAmount,
       changeAmount: Number(trx?.changeAmount || 0),
       isReprint: true
     };
@@ -203,9 +249,11 @@
     aria-hidden="true"
   >
     <div class="text-center space-y-0.5 mb-1.5">
-      <div class="font-bold text-[12px] tracking-wide">{receipt.storeName || tenantStore.current.name}</div>
-      <div class="font-semibold text-[10.5px]">{receipt.branchName || tenantStore.current.city}</div>
-      <div class="text-[9.5px]">Telp: {receipt.branchPhone || tenantStore.current.phone}</div>
+      <div class="font-bold text-[12px] tracking-wide">{receipt.branchName || tenantStore.current.name}</div>
+      {#if receipt.branchAddress || tenantStore.current.address}
+        <div class="font-semibold text-[10.5px]">{receipt.branchAddress || tenantStore.current.address}</div>
+      {/if}
+      <div class="text-[9.5px]">Telp/WA: {receipt.branchPhone || tenantStore.current.phone}</div>
       {#if receipt.sia || tenantStore.current.siaNumber}
         <div class="text-[9.5px]">SIA: {receipt.sia || tenantStore.current.siaNumber}</div>
       {/if}
@@ -309,6 +357,18 @@
         <div class="thermal-receipt-row">
           <span>Embalase / Wadah</span>
           <span>{formatThermalRupiah(receipt.embalaseAmount)}</span>
+        </div>
+      {/if}
+      {#if (receipt.serviceFee ?? 0) > 0}
+        <div class="thermal-receipt-row">
+          <span>Jasa / Tindakan{receipt.serviceFeeNote ? ` (${receipt.serviceFeeNote})` : ""}</span>
+          <span>{formatThermalRupiah(receipt.serviceFee)}</span>
+        </div>
+      {/if}
+      {#if (receipt.shippingCost ?? 0) > 0}
+        <div class="thermal-receipt-row">
+          <span>Ongkir{receipt.shippingCourier ? ` (${receipt.shippingCourier})` : ""}</span>
+          <span>{formatThermalRupiah(receipt.shippingCost)}</span>
         </div>
       {/if}
       {#if (receipt.roundingAmount ?? 0) !== 0}

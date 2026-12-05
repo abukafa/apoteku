@@ -28,7 +28,7 @@
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import { portal } from "$lib/actions/portal";
   import { api } from "$lib/services/api";
-  import { selectFefoBatches, formatPackHint } from "@apoteku/core";
+  import { selectFefoBatches, formatPackHint, formatRupiah } from "@apoteku/core";
 
   interface ProductUnitMeta {
     id?: string;
@@ -71,6 +71,12 @@
     name: string;
     address?: string;
     phone?: string;
+    pharmacistName?: string[] | string;
+    sipaNumber?: string[];
+    siaNumber?: string;
+    sia?: string;
+    nib?: string;
+    npwp?: string;
   }
 
   interface TransferItem {
@@ -86,6 +92,8 @@
     discrepancyQty?: number;
     discrepancyReason?: string;
     costPerUnit?: number;
+    subtotal?: number;
+    receivedSubtotal?: number;
     unit: string;
     units?: Array<{ unitName: string; conversionFactor: number; isBaseUnit: boolean }>;
     status: "REQUESTED" | "IN_TRANSIT" | "RECEIVED" | "RECEIVED_DISCREPANCY";
@@ -107,6 +115,8 @@
     status: "REQUESTED" | "IN_TRANSIT" | "RECEIVED" | "RECEIVED_DISCREPANCY";
     notes: string;
     receiptNotes?: string;
+    totalValue?: number;
+    totalReceivedValue?: number;
     items: TransferItem[];
   }
 
@@ -122,6 +132,7 @@
     conversionFactor: number;
     qtyBase: number;
     baseUnit: string;
+    buyPriceBase: number;
   }
 
   // State
@@ -154,6 +165,16 @@
   let userResolvedBranchId = $derived(
     resolveBranchId(authStore.user?.branchId, branches) || branches[0]?.id || ""
   );
+
+  let detailOriginBranch = $derived.by(() => {
+    if (!selectedTransferForDetail) return null;
+    return (
+      branches.find((b) => b.id === selectedTransferForDetail?.fromBranchId) ||
+      branches.find((b) => b.name === selectedTransferForDetail?.fromBranchName) ||
+      branches[0] ||
+      null
+    );
+  });
 
   function resolveBranchId(candidate: string | undefined, list: BranchInfo[]): string {
     if (!candidate || list.length === 0) return "";
@@ -188,6 +209,35 @@
   function formatQty(val: number): string {
     if (!Number.isFinite(val)) return "0";
     return Number(val.toFixed(4)).toLocaleString("id-ID");
+  }
+
+  function getItemUnitCost(item: TransferItem): number {
+    const cost = Number(item.costPerUnit || 0);
+    return Number.isFinite(cost) ? cost : 0;
+  }
+
+  function getItemSubtotal(item: TransferItem): number {
+    if (item.subtotal !== undefined && Number.isFinite(Number(item.subtotal))) {
+      return Number(item.subtotal);
+    }
+    return Number(item.qty || 0) * getItemUnitCost(item);
+  }
+
+  function getTransferTotalValue(t: TransferDoc): number {
+    if (t.totalValue !== undefined && Number.isFinite(Number(t.totalValue))) {
+      return Number(t.totalValue);
+    }
+    return t.items.reduce((sum, item) => sum + getItemSubtotal(item), 0);
+  }
+
+  function getTransferReceivedTotalValue(t: TransferDoc): number {
+    if (t.totalReceivedValue !== undefined && Number.isFinite(Number(t.totalReceivedValue))) {
+      return Number(t.totalReceivedValue);
+    }
+    return t.items.reduce(
+      (sum, item) => sum + Number(item.receivedQty ?? item.qty ?? 0) * getItemUnitCost(item),
+      0
+    );
   }
 
   function formatDateTime(iso?: string): string {
@@ -361,6 +411,11 @@
           valA = a.transferDate;
           valB = b.transferDate;
           type = "date";
+          break;
+        case "totalValue":
+          valA = getTransferTotalValue(a);
+          valB = getTransferTotalValue(b);
+          type = "number";
           break;
         case "status":
           valA = a.status;
@@ -707,7 +762,10 @@
           unit: canUseSelectedUnit ? draftUnit : selectedDraftProduct.baseUnit,
           conversionFactor: canUseSelectedUnit ? factor : 1,
           qtyBase: roundQty(alloc.allocatedQtyBase),
-          baseUnit: selectedDraftProduct.baseUnit
+          baseUnit: selectedDraftProduct.baseUnit,
+          buyPriceBase:
+            Number(batchMeta?.buyPrice || 0) ||
+            Number(selectedDraftProduct.referenceBuyPriceBase || 0)
         });
       }
     } else if (selectedBatchObj) {
@@ -722,7 +780,10 @@
         unit: draftUnit,
         conversionFactor: factor,
         qtyBase: neededBase,
-        baseUnit: selectedDraftProduct.baseUnit
+        baseUnit: selectedDraftProduct.baseUnit,
+        buyPriceBase:
+          Number(selectedBatchObj.buyPrice || 0) ||
+          Number(selectedDraftProduct.referenceBuyPriceBase || 0)
       });
     }
 
@@ -1001,54 +1062,58 @@
 <div class="space-y-6">
   <!-- PAGE HEADER -->
   <PageHeader
-    title="Pengiriman & Mutasi Antar Cabang"
-    subtitle="Surat jalan pengiriman (RKB), verifikasi terima fisik (RTB), dan audit selisih mutasi"
+    title="Pengiriman Antar Cabang"
+    subtitle="Surat jalan, verifikasi terima, dan audit selisih"
     icon={ArrowLeftRight}
     breadcrumbs={[{ label: "Pengiriman" }]}
   >
     {#snippet actions()}
-      <!-- Branch selector (for Superadmin/Owner) or locked badge (for Staff) -->
-      {#if isAdminRole}
-        <Select
-          bind:value={selectedBranchFilter}
-          icon={Store}
-          variant="soft"
-          size="sm"
-          align="right"
-          onchange={() => loadTransfers()}
-          options={[
-            { value: "ALL", label: "Semua Cabang (Konsolidasi)" },
-            ...branches.map((b) => ({
-              value: b.id,
-              label: b.name,
-              sublabel: b.address || b.code
-            }))
-          ]}
-        />
-      {:else}
-        <div
-          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs"
-          title="Cabang Penugasan"
-        >
-          <Store class="w-3.5 h-3.5 text-brand-blue" />
-          <span>
-            {authStore.user?.branchName ||
-              branches.find((b) => b.id === selectedBranchFilter)?.name ||
-              "Cabang Aktif"}
-          </span>
+      <div class="grid grid-rows-2 sm:justify-items-end gap-2">
+        <div class="flex sm:justify-end gap-2">
+          {#if canTransfer}
+            <button
+              type="button"
+              onclick={openAddTransferModal}
+              class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm"
+            >
+              <Plus class="w-4 h-4" />
+              <span>Kirim Barang Baru</span>
+            </button>
+          {/if}
         </div>
-      {/if}
-
-      {#if canTransfer}
-        <button
-          type="button"
-          onclick={openAddTransferModal}
-          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm"
-        >
-          <Plus class="w-4 h-4" />
-          <span>Kirim Barang Baru</span>
-        </button>
-      {/if}
+        
+        <!-- Branch selector (for Superadmin/Owner) or locked badge (for Staff) -->
+        {#if isAdminRole}
+          <Select
+            bind:value={selectedBranchFilter}
+            icon={Store}
+            variant="soft"
+            size="sm"
+            align="right"
+            onchange={() => loadTransfers()}
+            options={[
+              { value: "ALL", label: "Semua Cabang (Konsolidasi)" },
+              ...branches.map((b) => ({
+                value: b.id,
+                label: b.name,
+                sublabel: b.address || b.code
+              }))
+            ]}
+          />
+        {:else}
+          <div
+            class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs"
+            title="Cabang Penugasan"
+          >
+            <Store class="w-3.5 h-3.5 text-brand-blue" />
+            <span>
+              {authStore.user?.branchName ||
+                branches.find((b) => b.id === selectedBranchFilter)?.name ||
+                "Cabang Aktif"}
+            </span>
+          </div>
+        {/if}
+      </div>  
     {/snippet}
   </PageHeader>
 
@@ -1112,13 +1177,13 @@
   </div>
 
   <!-- TAB NAVIGATION -->
-  <div class="flex items-center gap-2 border-b border-slate-200 text-xs font-bold overflow-x-auto scrollbar-none">
+  <div class="flex items-center gap-2 border-b border-slate-200 text-xs font-bold overflow-x-auto no-scrollbar">
     <button
       type="button"
       onclick={() => (activeTab = "semua")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'semua' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Semua Pengiriman ({branchTransfers.length})</span>
+      <span>Pengiriman ({branchTransfers.length})</span>
       {#if activeTab === "semua"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1140,7 +1205,7 @@
       onclick={() => (activeTab = "requested")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'requested' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Permintaan Mutasi ({requestedCount})</span>
+      <span>Mutasi ({requestedCount})</span>
       {#if activeTab === "requested"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1151,7 +1216,7 @@
       onclick={() => (activeTab = "received")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'received' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Selesai Diterima ({receivedCount})</span>
+      <span>Diterima ({receivedCount})</span>
       {#if activeTab === "received"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1182,7 +1247,7 @@
           <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <span>Riwayat Surat Jalan & Mutasi Cabang</span>
             <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-[#1d63d8] border border-blue-200/60">
-              {sortedTransfers.length} Dokumen
+              {sortedTransfers.length}
             </span>
           </h3>
           <p class="text-[11px] text-slate-500 font-medium">Log pengiriman obat antar unit apotek, nomor resi kurir, dan konfirmasi selisih fisik</p>
@@ -1196,6 +1261,7 @@
       <SortableTh key="toBranchName" label="Cabang Tujuan" sortKey={transferSortKey} sortDirection={transferSortDirection} onsort={handleTransferSort} />
       <SortableTh key="transferDate" label="Waktu" dataType="date" sortKey={transferSortKey} sortDirection={transferSortDirection} onsort={handleTransferSort} />
       <th class="py-3 px-4">Rincian Barang</th>
+      <SortableTh key="totalValue" label="Total" dataType="number" align="right" sortKey={transferSortKey} sortDirection={transferSortDirection} onsort={handleTransferSort} />
       <SortableTh key="status" label="Status" align="center" sortKey={transferSortKey} sortDirection={transferSortDirection} onsort={handleTransferSort} />
       <th class="py-3 px-4 text-center">Aksi</th>
     {/snippet}
@@ -1203,14 +1269,14 @@
     {#snippet rows()}
       {#if isLoadingTransfers}
         <tr>
-          <td colspan="7" class="text-center py-12 text-slate-400">
+          <td colspan="8" class="text-center py-12 text-slate-400">
             <Loader2 class="w-8 h-8 mx-auto mb-2 animate-spin text-brand-blue" />
             <p class="font-medium text-xs">Memuat riwayat surat jalan dari database...</p>
           </td>
         </tr>
       {:else if paginatedTransfers.length === 0}
         <tr>
-          <td colspan="7" class="text-center py-12 text-slate-400">
+          <td colspan="8" class="text-center py-12 text-slate-400">
             <Truck class="w-10 h-10 mx-auto mb-2 opacity-30" />
             <p class="font-medium text-sm">Tidak ada data surat jalan atau mutasi cabang</p>
             <p class="text-xs text-slate-400">Gunakan tombol "Kirim Barang Baru" untuk memulai pengiriman antarcabang.</p>
@@ -1218,6 +1284,7 @@
         </tr>
       {:else}
         {#each paginatedTransfers as t}
+          {@const transferTotalVal = getTransferTotalValue(t)}
           <tr class="hover:bg-blue-50/40 transition-colors">
             <td class="py-3.5 px-4">
               <div class="font-mono font-bold text-brand-blue">{t.transferNumber}</div>
@@ -1261,6 +1328,25 @@
                   </div>
                 {/each}
               </div>
+            </td>
+            <td class="py-3.5 px-4 text-right whitespace-nowrap">
+              <div class="font-mono font-bold text-slate-900 text-xs">
+                {formatRupiah(transferTotalVal)}
+              </div>
+              <div class="space-y-0.5 mt-0.5">
+                {#each t.items as item}
+                  {@const itemCost = getItemUnitCost(item)}
+                  <div class="text-[10px] font-mono text-slate-500">
+                    @ {formatRupiah(itemCost)}/{item.unit}{#if t.items.length > 1} &times; {formatQty(item.qty)}{/if}
+                  </div>
+                {/each}
+              </div>
+              {#if t.status === "RECEIVED_DISCREPANCY"}
+                {@const recTotalVal = getTransferReceivedTotalValue(t)}
+                <div class="text-[10px] font-mono text-brand-red-600 mt-0.5">
+                  Diterima: {formatRupiah(recTotalVal)}
+                </div>
+              {/if}
             </td>
             <td class="py-3.5 px-4 text-center">
               {#if t.status === "RECEIVED"}
@@ -1576,19 +1662,23 @@
                 <th class="py-2 px-3">Nama Obat</th>
                 <th class="py-2 px-3">No. Batch & ED</th>
                 <th class="py-2 px-3 text-right">Qty Dikirim</th>
+                <th class="py-2 px-3 text-right">Harga Beli</th>
+                <th class="py-2 px-3 text-right">Total</th>
                 <th class="py-2 px-3 text-center w-12">Hapus</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100 bg-white">
               {#if formItems.length === 0}
                 <tr>
-                  <td colspan="4" class="py-6 text-center text-slate-400">
+                  <td colspan="6" class="py-6 text-center text-slate-400">
                     <Package class="w-6 h-6 mx-auto mb-1 opacity-40" />
                     <span>Belum ada item obat yang ditambahkan ke Surat Jalan.</span>
                   </td>
                 </tr>
               {:else}
                 {#each formItems as item, idx}
+                  {@const unitBuyPrice = item.buyPriceBase * (item.conversionFactor || 1)}
+                  {@const lineTotal = item.qtyBase * item.buyPriceBase}
                   <tr>
                     <td class="py-2 px-3 font-bold text-slate-800">{item.productName}</td>
                     <td class="py-2 px-3 font-mono text-slate-600 text-[11px]">
@@ -1607,6 +1697,13 @@
                         </div>
                       {/if}
                     </td>
+                    <td class="py-2 px-3 text-right font-mono text-slate-700 whitespace-nowrap">
+                      <div>{formatRupiah(unitBuyPrice)}</div>
+                      <div class="text-[10px] text-slate-400">/{item.unit}</div>
+                    </td>
+                    <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                      {formatRupiah(lineTotal)}
+                    </td>
                     <td class="py-2 px-3 text-center">
                       <button
                         type="button"
@@ -1621,6 +1718,19 @@
                 {/each}
               {/if}
             </tbody>
+            {#if formItems.length > 0}
+              <tfoot class="bg-slate-50 border-t border-slate-200">
+                <tr>
+                  <td colspan="4" class="py-2 px-3 text-right font-bold text-slate-600 text-[11px] uppercase">
+                    Estimasi Total Nilai Pengiriman
+                  </td>
+                  <td class="py-2 px-3 text-right font-mono font-black text-slate-900 whitespace-nowrap">
+                    {formatRupiah(formItems.reduce((sum, it) => sum + it.qtyBase * it.buyPriceBase, 0))}
+                  </td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            {/if}
           </table>
         </div>
       </div>
@@ -1818,12 +1928,19 @@
     }}
     role="presentation"
   >
-    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-4 my-auto text-xs max-h-[92vh] overflow-y-auto scrollbar-minimalist print-sheet-card">
-      <!-- KOP APOTEK RESMI -->
+    <div class="bg-white rounded-2xl max-w-3xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-4 my-auto text-xs max-h-[92vh] overflow-y-auto scrollbar-minimalist print-sheet-card">
+      <!-- KOP APOTEK RESMI (DINAMIS DARI CABANG PENGIRIM) -->
       <div class="border-b-2 border-slate-900 pb-3 text-center space-y-0.5">
-        <div class="font-black text-sm uppercase tracking-wide text-slate-900">{tenantStore.current.name}</div>
-        <div class="text-[11px] text-slate-600">SIA: {tenantStore.current.siaNumber} &bull; {tenantStore.current.address}, {tenantStore.current.city}</div>
-        <div class="text-[10px] text-slate-500 font-mono">Telp: {tenantStore.current.phone} &bull; Logistik Farmasi & Distribusi Antar Cabang</div>
+        <div class="font-black text-sm uppercase tracking-wide text-slate-900">
+          {detailOriginBranch?.name || selectedTransferForDetail.fromBranchName || tenantStore.current.name}
+        </div>
+        <div class="text-[11px] text-slate-600">
+          SIA: {detailOriginBranch?.siaNumber || detailOriginBranch?.sia || tenantStore.current.siaNumber || "-"}
+          &bull; {detailOriginBranch?.address || (tenantStore.current.city ? `${tenantStore.current.address}, ${tenantStore.current.city}` : tenantStore.current.address)}
+        </div>
+        <div class="text-[10px] text-slate-500 font-mono">
+          Telp: {detailOriginBranch?.phone || tenantStore.current.phone || "-"} &bull; Logistik Farmasi & Distribusi Antar Cabang
+        </div>
       </div>
 
       <div class="flex items-start justify-between border-b border-slate-200 pb-2">
@@ -1875,17 +1992,21 @@
       <table class="w-full text-left border-collapse border border-slate-200 text-xs">
         <thead class="bg-slate-100 text-slate-600 font-bold text-[10px] uppercase">
           <tr>
-            <th class="py-2 px-3 border-b border-slate-200">Nama Obat</th>
-            <th class="py-2 px-3 border-b border-slate-200">Batch & ED</th>
-            <th class="py-2 px-3 border-b border-slate-200 text-right">Qty Kirim</th>
-            <th class="py-2 px-3 border-b border-slate-200 text-right">Qty Terima</th>
+            <th class="py-2 px-2.5 border-b border-slate-200">Nama Obat</th>
+            <th class="py-2 px-2.5 border-b border-slate-200">Batch & ED</th>
+            <th class="py-2 px-2.5 border-b border-slate-200 text-right">Qty Kirim</th>
+            <th class="py-2 px-2.5 border-b border-slate-200 text-right">Qty Terima</th>
+            <th class="py-2 px-2.5 border-b border-slate-200 text-right">Harga Beli</th>
+            <th class="py-2 px-2.5 border-b border-slate-200 text-right">Total</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100">
           {#each selectedTransferForDetail.items as item}
             {@const sentHint = formatPackHint(item.qty, item.unit, item.units)}
+            {@const itemCost = getItemUnitCost(item)}
+            {@const itemSubtotal = getItemSubtotal(item)}
             <tr>
-              <td class="py-2 px-3">
+              <td class="py-2 px-2.5">
                 <div class="font-bold text-slate-800">{item.productName}</div>
                 {#if item.discrepancyReason}
                   <div class="text-[10px] text-brand-red-600 mt-0.5">
@@ -1893,24 +2014,56 @@
                   </div>
                 {/if}
               </td>
-              <td class="py-2 px-3 font-mono text-slate-600 text-[11px]">
+              <td class="py-2 px-2.5 font-mono text-slate-600 text-[11px]">
                 <div>{item.batchNumber}</div>
                 {#if item.expiryDate}
                   <div class="text-[10px] text-slate-400">ED: {item.expiryDate}</div>
                 {/if}
               </td>
-              <td class="py-2 px-3 text-right font-mono font-bold">
+              <td class="py-2 px-2.5 text-right font-mono font-bold whitespace-nowrap">
                 <div>{formatQty(item.qty)} {item.unit}</div>
                 {#if sentHint}
                   <div class="text-[10px] font-normal text-slate-400">&approx; {sentHint}</div>
                 {/if}
               </td>
-              <td class="py-2 px-3 text-right font-mono font-bold">
+              <td class="py-2 px-2.5 text-right font-mono font-bold whitespace-nowrap">
                 {item.receivedQty !== undefined ? `${formatQty(item.receivedQty)} ${item.unit}` : "-"}
+              </td>
+              <td class="py-2 px-2.5 text-right font-mono text-slate-700 whitespace-nowrap">
+                <div>{formatRupiah(itemCost)}</div>
+                <div class="text-[9px] text-slate-400">/{item.unit}</div>
+              </td>
+              <td class="py-2 px-2.5 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                <div>{formatRupiah(itemSubtotal)}</div>
+                {#if item.receivedQty !== undefined && item.discrepancyQty !== undefined && item.discrepancyQty !== 0}
+                  <div class="text-[9px] font-semibold text-brand-red-600">
+                    Terima: {formatRupiah(item.receivedQty * itemCost)}
+                  </div>
+                {/if}
               </td>
             </tr>
           {/each}
         </tbody>
+        <tfoot class="bg-slate-50 border-t-2 border-slate-200">
+          <tr>
+            <td colspan="5" class="py-2.5 px-2.5 text-right font-bold text-slate-700 uppercase text-[10px] tracking-wide">
+              Total Nilai Mutasi (Harga Beli)
+            </td>
+            <td class="py-2.5 px-2.5 text-right font-mono font-black text-slate-900 text-xs whitespace-nowrap">
+              {formatRupiah(getTransferTotalValue(selectedTransferForDetail))}
+            </td>
+          </tr>
+          {#if selectedTransferForDetail.status === "RECEIVED_DISCREPANCY"}
+            <tr class="border-t border-slate-200/80 bg-red-50/40">
+              <td colspan="5" class="py-2 px-2.5 text-right font-bold text-brand-red-700 uppercase text-[10px] tracking-wide">
+                Total Nilai Fisik Diterima
+              </td>
+              <td class="py-2 px-2.5 text-right font-mono font-black text-brand-red-700 text-xs whitespace-nowrap">
+                {formatRupiah(getTransferReceivedTotalValue(selectedTransferForDetail))}
+              </td>
+            </tr>
+          {/if}
+        </tfoot>
       </table>
 
       {#if selectedTransferForDetail.notes || selectedTransferForDetail.receiptNotes}

@@ -1,5 +1,5 @@
 import { db, schema } from "@apoteku/db";
-import { eq, and, gt, sql, or, gte } from "drizzle-orm";
+import { eq, and, gt, sql, or, gte, desc, inArray } from "drizzle-orm";
 import type { Static } from "elysia";
 import type { SyncSalesBodySchema } from "./pos.schema.js";
 import { calculateCashierShiftReconciliation, resolveShiftName } from "@apoteku/core";
@@ -99,46 +99,69 @@ export class PosService {
       // If database has records, build from DB
       if (tenantData.length > 0 && branchData.length > 0) {
         const t0 = tenantData[0];
+        const b0 = branchData[0];
+        const b0Pharmacists = Array.isArray(b0.pharmacistName) ? b0.pharmacistName.filter(Boolean) : [];
+        const b0Sipas = Array.isArray(b0.sipaNumber) ? b0.sipaNumber.filter(Boolean) : [];
         const tenant = {
           id: t0.id,
           name: t0.name,
-          legalName: t0.legalName || "PT Hafidz Farma Medika",
+          legalName: t0.legalName || "PT Putra Mufti Sejahtera",
           tagline: t0.tagline || "Ikhtiar Sehat Keluarga",
-          logoUrl: t0.logoUrl || "/img/brand.png",
-          pharmacistName: t0.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
-          responsiblePerson: t0.responsiblePerson || t0.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
-          sipaNumber: t0.sipaNumber || "500.16.7.2/0289/SIPA/DPMPTSP/II/2026",
-          sipaExpiry: t0.sipaExpiry || "2029-12-31",
-          siaNumber: t0.siaNumber || "503/0124/SIA/DPMPTSP/2024",
-          nib: t0.nib || "1234000567891",
-          npwp: t0.npwp || "01.234.567.8-123.000",
-          address: t0.address || "Jl. Raya Cirebon - Kuningan No. 45, Cilimus",
-          city: t0.city || "Kuningan",
+          logoUrl: t0.logoUrl || "/uploads/branding/1794931507963_ahf.png",
+          pharmacistName: b0Pharmacists[0] || "",
+          pharmacistNames: b0Pharmacists,
+          sipaNumber: b0Sipas[0] || "",
+          sipaNumbers: b0Sipas,
+          sipaExpiry: b0.sipaExpiry || "",
+          siaNumber: b0.siaNumber || "",
+          nib: b0.nib || "",
+          npwp: b0.npwp || "",
+          address: t0.address || "Jl. Letjen Ibrahim Adjie No. 125 Indihiang",
+          city: t0.city || "Tasikmalaya",
           province: t0.province || "Jawa Barat",
-          postalCode: t0.postalCode || "45553",
-          phone: t0.phone || "(0232) 876543",
-          whatsapp: t0.whatsapp || "0812-3456-7890",
-          email: t0.email || "info@hafidzfarma.com",
+          postalCode: t0.postalCode || "46151",
+          phone: t0.phone || "081221672110",
+          whatsapp: t0.whatsapp || "081221672110",
+          email: t0.email || "hafidzfarmaapotek@gmail.com",
           website: t0.website || "https://hafidzfarma.com",
-          bankName: t0.bankName || "BCA",
-          bankAccountNumber: t0.bankAccountNumber || "0541238910",
-          bankAccountHolder: t0.bankAccountHolder || t0.name,
-          bankAccounts: t0.bankAccounts || "[]",
-          signatureUrl: t0.signatureUrl || "/signatures/apt-ghina.png",
-          stampUrl: t0.stampUrl || "/stamps/apotek-hafidz-farma.png",
-          receiptHeader: t0.receiptHeader || "APOTEK HAFIDZ FARMA\nJl. Raya Cirebon - Kuningan No. 45\nTelp: (0232) 876543 / WA: 0812-3456-7890",
-          receiptFooter: t0.receiptFooter || "Semoga Lekas Sembuh • Terima Kasih atas Kepercayaan Anda\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
+          ...(() => {
+            const rawBankAccounts = Array.isArray(t0.bankAccounts)
+              ? t0.bankAccounts
+              : (typeof t0.bankAccounts === "string" ? JSON.parse(t0.bankAccounts || "[]") : []);
+            const primaryAcc = rawBankAccounts.find((a: any) => a?.isDefault) || rawBankAccounts[0] || {
+              bank: "BRI",
+              accountNumber: "0123-01-000456-50-8",
+              accountHolder: t0.name || "Apotek Hafidz Farma",
+              isDefault: true
+            };
+            return {
+              bankName: primaryAcc.bank || "BRI",
+              bankAccountNumber: primaryAcc.accountNumber || "0123-01-000456-50-8",
+              bankAccountHolder: primaryAcc.accountHolder || t0.name || "Apotek Hafidz Farma",
+              bankAccounts: rawBankAccounts
+            };
+          })(),
+          signatureUrl: b0.signatureUrl || "",
+          stampUrl: b0.stampUrl || "",
           taxPercent: Number(t0.taxPercent || 11)
         };
 
         const branch = {
-          id: branchData[0].id,
-          code: branchData[0].code,
-          name: branchData[0].name,
-          address: branchData[0].address || t0.address || "Jl. Raya Cirebon - Kuningan No. 45, Cilimus",
-          phone: branchData[0].phone || t0.phone || "(0232) 876543",
-          receiptHeader: branchData[0].receiptHeader || t0.receiptHeader || "APOTEK HAFIDZ FARMA",
-          receiptFooter: branchData[0].receiptFooter || t0.receiptFooter || "Semoga Lekas Sembuh"
+          id: b0.id,
+          code: b0.code,
+          name: b0.name,
+          address: b0.address || t0.address || "Jl. Letjen Ibrahim Adjie No. 125 Indihiang",
+          phone: b0.phone || t0.phone || "081221672110",
+          pharmacistName: b0Pharmacists,
+          sipaNumber: b0Sipas,
+          sipaExpiry: b0.sipaExpiry || "",
+          siaNumber: b0.siaNumber || "",
+          sia: b0.siaNumber || "",
+          sipa: b0Sipas[0] || "",
+          nib: b0.nib || "",
+          npwp: b0.npwp || "",
+          signatureUrl: b0.signatureUrl || "",
+          stampUrl: b0.stampUrl || ""
         };
 
         // Shift kasir aktif
@@ -157,18 +180,28 @@ export class PosService {
           activeShift.length > 0
             ? {
                 id: activeShift[0].id,
+                branchId: activeShift[0].branchId,
+                userId: activeShift[0].userId,
                 shiftNumber: activeShift[0].shiftNumber,
+                shiftName: resolveShiftName(activeShift[0].shiftNumber, activeShift[0].notes),
                 startTime: activeShift[0].startTime.toISOString(),
                 initialCash: Number(activeShift[0].initialCash),
-                isOpen: activeShift[0].isOpen
+                startingCash: Number(activeShift[0].initialCash),
+                isOpen: activeShift[0].isOpen,
+                status: "OPEN" as const
               }
             : null;
 
-        // Fetch Products with Units (indexed O(N + M) via Map)
+        // Fetch Products with Units (hanya produk aktif; kecualikan anchor sistem non-aktif seperti SYS-JASA)
         const productsList = await db
           .select()
           .from(schema.products)
-          .where(eq(schema.products.tenantId, tenantId));
+          .where(
+            and(
+              eq(schema.products.tenantId, tenantId),
+              eq(schema.products.isActive, true)
+            )
+          );
 
         const unitsList = await db
           .select()
@@ -187,11 +220,17 @@ export class PosService {
           sku: p.sku,
           barcode: p.barcode,
           name: p.name,
+          imageUrl: p.imageUrl,
+          description: p.description,
+          composition: p.composition,
           activeSubstance: p.activeSubstance,
           dosageForm: p.dosageForm,
           defaultDosage: p.defaultDosage,
+          indications: p.indications,
+          sideEffects: p.sideEffects,
           rackLocation: p.rackLocation,
           drugClass: p.drugClass,
+          productType: p.productType || "REGULAR",
           baseUnit: p.baseUnit,
           defaultPurchaseUnit: p.defaultPurchaseUnit,
           referenceBuyPriceBase: Number(p.referenceBuyPriceBase || 0),
@@ -212,17 +251,28 @@ export class PosService {
           .from(schema.customers)
           .where(eq(schema.customers.tenantId, tenantId));
 
-        const formattedBranches = branchesList.map((b) => ({
-          id: b.id,
-          code: b.code,
-          name: b.name,
-          isCenter: b.code === "1" || b.code === "GUDANG",
-          phone: b.phone || "",
-          address: b.address || "",
-          sia: "SIA/440/123/DISKES",
-          sipa: "SIPA/19870505/2012/1001",
-          pharmacistName: "apt. Hafidz, S.Farm"
-        }));
+        const formattedBranches = branchesList.map((b) => {
+          const pharmacists = Array.isArray(b.pharmacistName) ? b.pharmacistName.filter(Boolean) : [];
+          const sipas = Array.isArray(b.sipaNumber) ? b.sipaNumber.filter(Boolean) : [];
+          return {
+            id: b.id,
+            code: b.code,
+            name: b.name,
+            isCenter: b.code === "1" || b.code === "GUDANG",
+            phone: b.phone || "",
+            address: b.address || "",
+            pharmacistName: pharmacists,
+            sipaNumber: sipas,
+            sipaExpiry: b.sipaExpiry || "",
+            siaNumber: b.siaNumber || "",
+            sia: b.siaNumber || "",
+            sipa: sipas[0] || "",
+            nib: b.nib || "",
+            npwp: b.npwp || "",
+            signatureUrl: b.signatureUrl || "",
+            stampUrl: b.stampUrl || ""
+          };
+        });
 
         const formattedCustomers = customersList.map((c) => ({
           id: c.id,
@@ -278,6 +328,88 @@ export class PosService {
           )
           .where(eq(schema.branchBatchStocks.branchId, branchId));
 
+        // Fetch Couriers, Services & Bundles
+        const couriersList = await db
+          .select()
+          .from(schema.deliveryCouriers)
+          .where(
+            and(
+              eq(schema.deliveryCouriers.tenantId, tenantId),
+              eq(schema.deliveryCouriers.isActive, true)
+            )
+          );
+
+        const servicesList = await db
+          .select()
+          .from(schema.clinicServices)
+          .where(
+            and(
+              eq(schema.clinicServices.tenantId, tenantId),
+              eq(schema.clinicServices.isActive, true)
+            )
+          );
+
+        const bundleItemsList = await db
+          .select()
+          .from(schema.productBundleItems)
+          .where(eq(schema.productBundleItems.tenantId, tenantId));
+
+        // 5. Calculate virtual available stock for BUNDLE products in this branch
+        const defaultLocationId = locationsList.find((l) => l.isDefault)?.id || locationsList[0]?.id || null;
+        const bundleProducts = formattedProducts.filter((p) => p.productType === "BUNDLE");
+        if (bundleProducts.length > 0 && bundleItemsList.length > 0) {
+          const compStockMap = new Map<string, number>();
+          for (const s of branchStocksData) {
+            const prev = compStockMap.get(s.productId) || 0;
+            compStockMap.set(s.productId, prev + (Number(s.totalQtyBase) || 0));
+          }
+
+          const bundleItemsMap = new Map<string, typeof bundleItemsList>();
+          for (const bi of bundleItemsList) {
+            const list = bundleItemsMap.get(bi.bundleProductId) || [];
+            list.push(bi);
+            bundleItemsMap.set(bi.bundleProductId, list);
+          }
+
+          for (const bp of bundleProducts) {
+            const items = bundleItemsMap.get(bp.id) || [];
+            let availableBundleStock = items.length > 0 ? Infinity : 0;
+            for (const item of items) {
+              const reqQty = Number(item.quantity) || 1;
+              const currentStock = compStockMap.get(item.componentProductId) || 0;
+              const possible = reqQty > 0 ? Math.floor(currentStock / reqQty) : 0;
+              if (possible < availableBundleStock) {
+                availableBundleStock = possible;
+              }
+            }
+            if (availableBundleStock === Infinity) availableBundleStock = 0;
+
+            // Push virtual stock row to branchStocksData
+            branchStocksData.push({
+              id: `virt-stock-${bp.id}`,
+              tenantId,
+              branchId,
+              productId: bp.id,
+              locationId: defaultLocationId,
+              totalQtyBase: String(availableBundleStock),
+              unbatchedQtyBase: String(availableBundleStock),
+              createdAt: new Date(),
+              updatedAt: new Date()
+            } as any);
+
+            // Push virtual batch row to branchBatchesData so FEFO in POS has a valid batch to allocate
+            branchBatchesData.push({
+              productId: bp.id,
+              locationId: defaultLocationId,
+              batchId: `virt-batch-${bp.id}`,
+              qtyBase: String(availableBundleStock),
+              buyPrice: "0",
+              batchNo: "PAKET-BUNDLE",
+              expiredDate: "2029-12-31"
+            } as any);
+          }
+        }
+
         return {
           success: true,
           timestamp,
@@ -308,6 +440,27 @@ export class PosService {
               expiredDate: b.expiredDate,
               qtyBase: Number(b.qtyBase),
               buyPrice: Number(b.buyPrice)
+            })),
+            couriers: couriersList.map((c) => ({
+              id: c.id,
+              code: c.code,
+              name: c.name,
+              defaultFee: Number(c.defaultFee || 0)
+            })),
+            services: servicesList.map((s) => ({
+              id: s.id,
+              code: s.code,
+              name: s.name,
+              category: s.category,
+              tariff: Number(s.tariff || 0),
+              description: s.description || ""
+            })),
+            bundleItems: bundleItemsList.map((b) => ({
+              id: b.id,
+              bundleProductId: b.bundleProductId,
+              componentProductId: b.componentProductId,
+              quantity: Number(b.quantity),
+              sortOrder: b.sortOrder
             }))
           }
         };
@@ -330,9 +483,7 @@ export class PosService {
           code: "-",
           name: "-",
           address: "",
-          phone: "",
-          receiptHeader: "",
-          receiptFooter: ""
+          phone: ""
         },
         branches: [],
         customers: [],
@@ -354,7 +505,7 @@ export class PosService {
       clientTransactionId: string;
       serverTransactionId: string;
       invoiceNo: string;
-      status: "SYNCED" | "ALREADY_EXISTS" | "FAILED";
+      status: "SYNCED" | "ALREADY_EXISTS" | "FAILED" | "CANCELLED";
       errorMessage?: string;
     }> = [];
 
@@ -371,7 +522,7 @@ export class PosService {
     let duplicateCount = 0;
     let failedCount = 0;
 
-    const isValidUuid = (str: string | null | undefined): boolean =>
+    const isValidUuid = (str: string | null | undefined): str is string =>
       Boolean(str && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str));
 
     // Validasi shift kasir aktif
@@ -419,25 +570,51 @@ export class PosService {
 
     for (const trx of payload.transactions) {
       try {
-        // 1. Idempotency check: cek apakah ID transaksi sudah ada di DB
+        // 1. Idempotency & Lifecycle check: cek apakah ID transaksi atau nomor invoice sudah ada di DB
         let existingTrx: any[] = [];
         try {
           existingTrx = await db
-            .select({ id: schema.salesTransactions.id })
+            .select({
+              id: schema.salesTransactions.id,
+              status: schema.salesTransactions.status
+            })
             .from(schema.salesTransactions)
-            .where(eq(schema.salesTransactions.id, trx.id))
+            .where(
+              or(
+                eq(schema.salesTransactions.id, trx.id),
+                trx.invoiceNo
+                  ? eq(schema.salesTransactions.invoiceNo, trx.invoiceNo)
+                  : sql`false`
+              )
+            )
             .limit(1);
         } catch (_) {}
 
+        const newStatus = (trx.status || "COMPLETED") as
+          | "COMPLETED"
+          | "VOID"
+          | "HOLD"
+          | "DRAFT"
+          | "PARKED"
+          | "CANCELLED";
+
         if (existingTrx.length > 0) {
-          duplicateCount++;
-          results.push({
-            clientTransactionId: trx.id,
-            serverTransactionId: trx.id,
-            invoiceNo: trx.invoiceNo,
-            status: "ALREADY_EXISTS"
-          });
-          continue;
+          const oldStatus = existingTrx[0].status;
+
+          // Jika status lama sudah COMPLETED dan status baru tetap COMPLETED, skip (idempotent duplicate)
+          if (
+            (oldStatus === "COMPLETED" && newStatus === "COMPLETED") ||
+            (oldStatus === "VOID" && newStatus === "VOID")
+          ) {
+            duplicateCount++;
+            results.push({
+              clientTransactionId: trx.id,
+              serverTransactionId: existingTrx[0].id,
+              invoiceNo: trx.invoiceNo,
+              status: "ALREADY_EXISTS"
+            });
+            continue;
+          }
         }
 
         // Sanitasi Foreign Key Pelanggan & Kasir
@@ -455,8 +632,21 @@ export class PosService {
           }
         }
 
-        const validCashierUserId = isValidUuid(trx.cashierUserId) ? trx.cashierUserId : null;
-        const cashierAuditUserId = validCashierUserId || "01931818-8000-7000-8000-000000000003";
+        let validCashierUserId = isValidUuid(trx.cashierUserId)
+          ? trx.cashierUserId
+          : isValidUuid(payload.cashierUserId)
+            ? payload.cashierUserId
+            : null;
+
+        if (!validCashierUserId && (trx.cashierUserId === "usr-superadmin" || payload.cashierUserId === "usr-superadmin")) {
+          validCashierUserId = "3432e172-c93c-4bbf-b920-83235c2cad79";
+        }
+
+        if (!validCashierUserId) {
+          const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
+          validCashierUserId = u ? u.id : "3432e172-c93c-4bbf-b920-83235c2cad79";
+        }
+        const cashierAuditUserId = validCashierUserId;
 
         // 1B. Validasi satuan jual POS: tolak jika item secara eksplisit ditandai isSellable = false
         for (const item of trx.items) {
@@ -482,37 +672,182 @@ export class PosService {
           }
         }
 
-        // 2. Commit transaction record to PostgreSQL
-        try {
-          await db.insert(schema.salesTransactions).values({
-            id: trx.id,
-            tenantId,
-            branchId: payload.branchId,
-            cashierShiftId: validShiftId,
+        // Jika status transaksi adalah CANCELLED (draft dibatalkan/dibersihkan di kasir)
+        if (newStatus === "CANCELLED") {
+          if (existingTrx.length > 0) {
+            // Hapus baris item dan header draft dari database agar tidak mengotori buku penjualan dengan faktur VOID palsu
+            await db
+              .delete(schema.salesTransactionItems)
+              .where(eq(schema.salesTransactionItems.transactionId, trx.id));
+            await db
+              .delete(schema.salesTransactions)
+              .where(eq(schema.salesTransactions.id, trx.id));
+          }
+          processedCount++;
+          results.push({
+            clientTransactionId: trx.id,
+            serverTransactionId: trx.id,
             invoiceNo: trx.invoiceNo,
-            cashierUserId: validCashierUserId,
-            customerType: trx.customerType,
-            customerId: validCustomerId,
-            patientName: trx.patientName,
-            doctorName: trx.doctorName,
-            paymentMethod: trx.paymentMethod,
-            subtotal: String(trx.subtotal),
-            discountPercent: String(trx.discountPercent),
-            discountAmount: String(trx.discountAmount),
-            taxPercent: String(trx.taxPercent),
-            taxAmount: String(trx.taxAmount),
-            tuslahAmount: String(trx.tuslahAmount),
-            embalaseAmount: String(trx.embalaseAmount),
-            grandTotal: String(trx.grandTotal),
-            paidAmount: String(trx.paidAmount),
-            changeAmount: String(trx.changeAmount),
-            createdAt: new Date(trx.createdAt)
+            status: "CANCELLED",
+            errorMessage: "Draft transaksi kasir dibatalkan dan dibersihkan dari server."
           });
+          continue;
+        }
+
+        // Jangan simpan draft kosong tanpa item obat
+        if ((newStatus === "DRAFT" || newStatus === "PARKED" || newStatus === "HOLD") && (!trx.items || trx.items.length === 0)) {
+          continue;
+        }
+
+        // 2. Commit transaction record to PostgreSQL (Insert atau Update Draft/Parked)
+        // Catatan: Transaksi resmi VOID hanya boleh dilakukan melalui endpoint resmi /sales/:id/void oleh supervisor
+        const finalStatus = newStatus === "VOID" ? "DRAFT" : newStatus;
+        const voidReasonVal = null;
+        const voidedAtVal = null;
+        const voidedByVal = null;
+
+        const rawType = String(trx.customerType || "UMUM").toUpperCase();
+        const normalizedCustomerType =
+          rawType.includes("RESEP") || rawType.includes("PRESCRIPTION") ? "RESEP" :
+          rawType.includes("GROSIR") || rawType.includes("WHOLESALE") ? "GROSIR" :
+          rawType.includes("MEMBER") ? "MEMBER" :
+          rawType.includes("DELIVERY") || rawType.includes("ANTAR") ? "DELIVERY" :
+          "UMUM";
+
+        const rawPayment = String(trx.paymentMethod || "CASH").toUpperCase();
+        const normalizedPaymentMethod =
+          rawPayment === "DEBIT" || rawPayment === "EDC_DEBIT" ? "EDC_DEBIT" :
+          rawPayment === "CREDIT" || rawPayment === "EDC_CREDIT" ? "EDC_CREDIT" :
+          rawPayment === "QRIS" ? "QRIS" :
+          rawPayment === "TRANSFER" ? "TRANSFER" :
+          rawPayment === "TEMPO" ? "TEMPO" :
+          "CASH";
+
+        try {
+          if (existingTrx.length > 0) {
+            // Update transaksi draft/parkir yang sudah ada sebelumnya
+            await db
+              .update(schema.salesTransactions)
+              .set({
+                customerType: normalizedCustomerType,
+                customerId: validCustomerId,
+                patientName: trx.patientName,
+                doctorName: trx.doctorName,
+                deliveryAddress: trx.deliveryAddress || null,
+                deliveryPhone: trx.deliveryPhone || null,
+                notes: trx.notes || null,
+                paymentMethod: normalizedPaymentMethod,
+                subtotal: String(trx.subtotal),
+                discountPercent: String(trx.discountPercent),
+                discountAmount: String(trx.discountAmount),
+                taxPercent: String(trx.taxPercent),
+                taxAmount: String(trx.taxAmount),
+                tuslahAmount: String(trx.tuslahAmount),
+                embalaseAmount: String(trx.embalaseAmount),
+                shippingCost: String(trx.shippingCost || 0),
+                shippingCourier: trx.shippingCourier || null,
+                serviceFee: String(trx.serviceFee || 0),
+                serviceFeeNote: trx.serviceFeeNote || null,
+                grandTotal: String(trx.grandTotal),
+                paidAmount: String(trx.paidAmount),
+                changeAmount: String(trx.changeAmount),
+                status: finalStatus,
+                voidReason: voidReasonVal,
+                voidedAt: voidedAtVal,
+                voidedBy: voidedByVal,
+                syncedAt: new Date()
+              })
+              .where(eq(schema.salesTransactions.id, trx.id));
+
+            // Hapus baris item lama agar tersinkronisasi bersih dengan baris item terbaru
+            await db
+              .delete(schema.salesTransactionItems)
+              .where(eq(schema.salesTransactionItems.transactionId, trx.id));
+          } else {
+            // Insert baru
+            await db.insert(schema.salesTransactions).values({
+              id: trx.id,
+              tenantId,
+              branchId: payload.branchId,
+              cashierShiftId: validShiftId,
+              invoiceNo: trx.invoiceNo,
+              cashierUserId: validCashierUserId,
+              customerType: normalizedCustomerType,
+              customerId: validCustomerId,
+              patientName: trx.patientName,
+              doctorName: trx.doctorName,
+              deliveryAddress: trx.deliveryAddress || null,
+              deliveryPhone: trx.deliveryPhone || null,
+              notes: trx.notes || null,
+              paymentMethod: normalizedPaymentMethod,
+              subtotal: String(trx.subtotal),
+              discountPercent: String(trx.discountPercent),
+              discountAmount: String(trx.discountAmount),
+              taxPercent: String(trx.taxPercent),
+              taxAmount: String(trx.taxAmount),
+              tuslahAmount: String(trx.tuslahAmount),
+              embalaseAmount: String(trx.embalaseAmount),
+              shippingCost: String(trx.shippingCost || 0),
+              shippingCourier: trx.shippingCourier || null,
+              serviceFee: String(trx.serviceFee || 0),
+              serviceFeeNote: trx.serviceFeeNote || null,
+              grandTotal: String(trx.grandTotal),
+              paidAmount: String(trx.paidAmount),
+              changeAmount: String(trx.changeAmount),
+              status: finalStatus,
+              voidReason: voidReasonVal,
+              voidedAt: voidedAtVal,
+              voidedBy: voidedByVal,
+              createdAt: new Date(trx.createdAt),
+              syncedAt: new Date()
+            });
+          }
+
+          // Helper internal: pastikan produk anchor sistem SYS-JASA (isActive: false, productType: SERVICE) tersedia untuk item jasa virtual
+          let cachedServiceAnchorId: string | null = null;
+          const resolveServiceAnchorProductId = async (): Promise<string> => {
+            if (cachedServiceAnchorId) return cachedServiceAnchorId;
+            const [existingAnchor] = await db
+              .select({ id: schema.products.id })
+              .from(schema.products)
+              .where(
+                and(
+                  eq(schema.products.tenantId, tenantId),
+                  eq(schema.products.sku, "SYS-JASA")
+                )
+              )
+              .limit(1);
+            if (existingAnchor) {
+              cachedServiceAnchorId = existingAnchor.id;
+              return existingAnchor.id;
+            }
+            const newId = crypto.randomUUID();
+            await db.insert(schema.products).values({
+              id: newId,
+              tenantId,
+              sku: "SYS-JASA",
+              name: "Biaya Jasa & Tindakan Klinik",
+              drugClass: "BEBAS",
+              baseUnit: "TINDAKAN",
+              productType: "SERVICE",
+              isActive: false
+            });
+            cachedServiceAnchorId = newId;
+            return newId;
+          };
 
           // Insert items
           let lineNo = 1;
           for (const item of trx.items) {
-            let validBatchId: string | null = isValidUuid(item.batchId) ? item.batchId : null;
+            const isVirtualServiceItem = Boolean(
+              item.isService ||
+              item.sku === "SYS-JASA" ||
+              String(item.productId || "").startsWith("srv-") ||
+              String(item.productId || "").startsWith("service-") ||
+              String(item.batchId || "").startsWith("service-")
+            );
+
+            let validBatchId: string | null = !isVirtualServiceItem && isValidUuid(item.batchId) ? item.batchId : null;
             if (validBatchId) {
               try {
                 const batchRec = await db
@@ -544,7 +879,9 @@ export class PosService {
 
             // Validasi & Sanitasi Foreign Key Product
             let validProductId: string | null = null;
-            if (isValidUuid(item.productId)) {
+            if (isVirtualServiceItem) {
+              validProductId = await resolveServiceAnchorProductId();
+            } else if (isValidUuid(item.productId)) {
               try {
                 const prodRec = await db
                   .select({ id: schema.products.id })
@@ -572,6 +909,13 @@ export class PosService {
               ? item.id
               : crypto.randomUUID();
 
+            const isVoided = Boolean(item.isVoided || Number(item.qty || 0) <= 0);
+            const effectiveDosageRules = isVirtualServiceItem
+              ? (item.dosageRules && item.dosageRules.startsWith("[JASA]")
+                  ? item.dosageRules
+                  : `[JASA] ${item.productName || "Biaya Jasa & Tindakan"}${item.dosageRules ? ` - ${item.dosageRules}` : ""}`)
+              : (item.dosageRules || null);
+
             await db.insert(schema.salesTransactionItems).values({
               id: validItemId,
               transactionId: trx.id,
@@ -579,19 +923,112 @@ export class PosService {
               lineNo: lineNo++,
               batchId: validBatchId,
               locationId: itemLocationId,
-              unitName: item.unitName || "TABLET",
+              unitName: item.unitName || (isVirtualServiceItem ? "Tindakan" : "TABLET"),
               conversionFactor: String(item.conversionFactor || 1),
-              qty: String(item.qty || 1),
-              qtyBase: String(item.qtyBase || 1),
+              qty: String(item.qty || 0),
+              qtyBase: String(item.qtyBase || 0),
               unitPrice: String(item.unitPrice || 0),
               discountPercent: String(item.discountPercent || 0),
               discountAmount: String(item.discountAmount || 0),
               subtotal: String(item.subtotal || 0),
-              dosageRules: item.dosageRules || null
+              dosageRules: effectiveDosageRules,
+              isVoided,
+              originalQty: item.originalQty ? String(item.originalQty) : null,
+              voidReason: item.voidReason || null
             });
 
-            // 3. Stock Deductions & Deficit Oversell Handling (Section 2.2 dokumen_plan.md)
-            if (validBatchId && itemLocationId) {
+            // 3. Stock Deductions & Deficit Oversell Handling (Hanya jika status COMPLETED, bukan item void, dan bukan item jasa virtual)
+            if (!isVoided && !isVirtualServiceItem && Number(item.qty || 0) > 0 && finalStatus === "COMPLETED") {
+              const [prodRec] = await db
+                .select({ productType: schema.products.productType, name: schema.products.name })
+                .from(schema.products)
+                .where(eq(schema.products.id, validProductId))
+                .limit(1);
+
+              if (prodRec?.productType === "SERVICE") {
+                // Layanan Jasa / Ongkir: tidak ada pengurangan stok fisik
+              } else if (prodRec?.productType === "BUNDLE") {
+                const bundleComponents = await db
+                  .select()
+                  .from(schema.productBundleItems)
+                  .where(eq(schema.productBundleItems.bundleProductId, validProductId));
+
+                for (const bc of bundleComponents) {
+                  const compRequiredQtyBase = Number(bc.quantity) * Number(item.qtyBase || item.qty || 1);
+                  if (compRequiredQtyBase <= 0) continue;
+
+                  // FEFO Batches deduction
+                  const compBatches = await db
+                    .select({
+                      batchId: schema.branchBatchStocks.batchId,
+                      locationId: schema.branchBatchStocks.locationId,
+                      qtyBase: schema.branchBatchStocks.qtyBase
+                    })
+                    .from(schema.branchBatchStocks)
+                    .innerJoin(schema.productBatches, eq(schema.branchBatchStocks.batchId, schema.productBatches.id))
+                    .where(
+                      and(
+                        eq(schema.branchBatchStocks.branchId, payload.branchId),
+                        eq(schema.branchBatchStocks.productId, bc.componentProductId),
+                        itemLocationId ? eq(schema.branchBatchStocks.locationId, itemLocationId) : sql`true`,
+                        gt(schema.branchBatchStocks.qtyBase, "0")
+                      )
+                    )
+                    .orderBy(schema.productBatches.expiredDate);
+
+                  let remainingToDeduct = compRequiredQtyBase;
+                  for (const b of compBatches) {
+                    if (remainingToDeduct <= 0) break;
+                    const availableInBatch = Number(b.qtyBase);
+                    const take = Math.min(availableInBatch, remainingToDeduct);
+                    const newBatchQty = availableInBatch - take;
+
+                    await db
+                      .update(schema.branchBatchStocks)
+                      .set({ qtyBase: String(newBatchQty), updatedAt: new Date() })
+                      .where(
+                        and(
+                          eq(schema.branchBatchStocks.branchId, payload.branchId),
+                          eq(schema.branchBatchStocks.productId, bc.componentProductId),
+                          eq(schema.branchBatchStocks.batchId, b.batchId),
+                          eq(schema.branchBatchStocks.locationId, b.locationId)
+                        )
+                      );
+
+                    remainingToDeduct -= take;
+                  }
+
+                  // Update branchStocks for component product
+                  await db
+                    .update(schema.branchStocks)
+                    .set({
+                      totalQtyBase: sql`${schema.branchStocks.totalQtyBase} - ${compRequiredQtyBase}`,
+                      updatedAt: new Date()
+                    })
+                    .where(
+                      and(
+                        eq(schema.branchStocks.branchId, payload.branchId),
+                        eq(schema.branchStocks.productId, bc.componentProductId),
+                        itemLocationId ? eq(schema.branchStocks.locationId, itemLocationId) : sql`true`
+                      )
+                    );
+
+                  // Audit trail for bundle component in stockLedger
+                  await db.insert(schema.stockLedger).values({
+                    tenantId,
+                    branchId: payload.branchId,
+                    locationId: itemLocationId || defaultLocationId!,
+                    productId: bc.componentProductId,
+                    batchId: compBatches[0]?.batchId || null,
+                    mutationType: "POS_SALE",
+                    quantityBase: String(-compRequiredQtyBase),
+                    costPerUnit: "0",
+                    referenceId: trx.id,
+                    notes: `Penjualan paket ${trx.invoiceNo} (${prodRec?.name || "Paket"} -> komponen)`,
+                    createdBy: cashierAuditUserId
+                  });
+                }
+              } else if (validBatchId && itemLocationId) {
               const batchRecords = await db
                 .select()
                 .from(schema.branchBatchStocks)
@@ -709,20 +1146,53 @@ export class PosService {
                 }
               }
             } else if (itemLocationId) {
-              // Pemotongan jika tidak ada batchId spesifik (unbatched deduction)
-              await db
-                .update(schema.branchStocks)
-                .set({
-                  totalQtyBase: sql`${schema.branchStocks.totalQtyBase} - ${item.qtyBase}`,
-                  updatedAt: new Date()
-                })
+              // Pemotongan jika tidak ada batchId spesifik (unbatched deduction & transaksi stok 0)
+              const [existingBranchStock] = await db
+                .select({ id: schema.branchStocks.id, totalQtyBase: schema.branchStocks.totalQtyBase })
+                .from(schema.branchStocks)
                 .where(
                   and(
                     eq(schema.branchStocks.branchId, payload.branchId),
                     eq(schema.branchStocks.productId, validProductId),
                     eq(schema.branchStocks.locationId, itemLocationId)
                   )
-                );
+                )
+                .limit(1);
+
+              const isZeroStockItem =
+                item.batchId === "PENDING-RECON" ||
+                !existingBranchStock ||
+                Number(existingBranchStock.totalQtyBase || 0) < Number(item.qtyBase || 0);
+
+              if (existingBranchStock) {
+                await db
+                  .update(schema.branchStocks)
+                  .set({
+                    totalQtyBase: sql`${schema.branchStocks.totalQtyBase} - ${item.qtyBase}`,
+                    unbatchedQtyBase: isZeroStockItem
+                      ? sql`${schema.branchStocks.unbatchedQtyBase} + ${item.qtyBase}`
+                      : schema.branchStocks.unbatchedQtyBase,
+                    updatedAt: new Date()
+                  })
+                  .where(eq(schema.branchStocks.id, existingBranchStock.id));
+              } else {
+                await db.insert(schema.branchStocks).values({
+                  tenantId,
+                  branchId: payload.branchId,
+                  locationId: itemLocationId,
+                  productId: validProductId,
+                  totalQtyBase: String(-Number(item.qtyBase || 0)),
+                  unbatchedQtyBase: String(Number(item.qtyBase || 0)),
+                  updatedAt: new Date()
+                });
+              }
+
+              const mutation = isZeroStockItem ? "DEFICIT_OVERSELL" : "POS_SALE";
+              const noteText = item.batchId === "PENDING-RECON"
+                ? `Stok minus (perlu rekonsiliasi): penjualan saat stok 0 nota ${trx.invoiceNo}`
+                : isZeroStockItem
+                ? `Defisit stok kasir: penjualan nota ${trx.invoiceNo} melebihi saldo`
+                : `Penjualan POS nota ${trx.invoiceNo} (unbatched)`;
 
               await db.insert(schema.stockLedger).values({
                 tenantId,
@@ -730,14 +1200,62 @@ export class PosService {
                 locationId: itemLocationId,
                 productId: validProductId,
                 batchId: null,
-                mutationType: "POS_SALE",
+                mutationType: mutation,
                 quantityBase: String(-item.qtyBase),
                 costPerUnit: "0",
                 referenceId: trx.id,
-                notes: `Penjualan POS nota ${trx.invoiceNo} (unbatched)`,
+                notes: noteText,
                 createdBy: cashierAuditUserId
               });
+
+              if (isZeroStockItem) {
+                inventoryAlerts.push({
+                  productId: validProductId,
+                  locationId: itemLocationId,
+                  batchId: null,
+                  remainingStock: 0,
+                  isDeficit: true,
+                  message: `Perlu rekonsiliasi stok minus: Produk ${validProductId} terjual ${item.qtyBase} unit saat stok 0 pada nota ${trx.invoiceNo}. Selesaikan melalui Faktur, Adjust, atau Tukar Stok.`
+                });
+              }
             }
+          }
+        }
+
+          // Sinkronisasi otomatis ke profil resep (schema.prescriptionProfiles) jika transaksi bertipe RESEP
+          if (trx.customerType === "RESEP") {
+            try {
+              const existingProfile = await db
+                .select({ id: schema.prescriptionProfiles.id })
+                .from(schema.prescriptionProfiles)
+                .where(eq(schema.prescriptionProfiles.transactionId, trx.id))
+                .limit(1);
+
+              if (existingProfile.length === 0) {
+                await db.insert(schema.prescriptionProfiles).values({
+                  tenantId,
+                  transactionId: trx.id,
+                  prescriptionType: "NON_RACIKAN",
+                  etiketType: "PUTIH",
+                  signa: trx.items?.find((i) => i.dosageRules)?.dosageRules || "3 x Sehari 1",
+                  instruction: "Sesudah Makan",
+                  status: finalStatus === "COMPLETED" ? "DISPENSED" : "DRAFT",
+                  adminComplete: true,
+                  doseVerified: true,
+                  noInteraction: true,
+                  notes: trx.notes || `Pelayanan Resep Kasir (Nota ${trx.invoiceNo})`,
+                  updatedAt: new Date()
+                });
+              } else {
+                await db
+                  .update(schema.prescriptionProfiles)
+                  .set({
+                    status: finalStatus === "COMPLETED" ? "DISPENSED" : "DRAFT",
+                    updatedAt: new Date()
+                  })
+                  .where(eq(schema.prescriptionProfiles.transactionId, trx.id));
+              }
+            } catch (_) {}
           }
         } catch (dbErr) {
           console.error("[PosService] DB write error during transaction sync:", dbErr);
@@ -779,6 +1297,19 @@ export class PosService {
     const serverTimestamp = new Date().toISOString();
 
     try {
+      const isUuid = (val?: string | null) =>
+        Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim()));
+
+      let targetBranchId = branchId;
+      if (!isUuid(targetBranchId)) {
+        const [b] = await db
+          .select({ id: schema.branches.id })
+          .from(schema.branches)
+          .where(eq(schema.branches.tenantId, tenantId))
+          .limit(1);
+        if (b) targetBranchId = b.id;
+      }
+
       const sinceDate = since ? new Date(since) : new Date(0);
 
       const updatedProducts = await db
@@ -796,7 +1327,7 @@ export class PosService {
         .from(schema.branchStocks)
         .where(
           and(
-            eq(schema.branchStocks.branchId, branchId),
+            eq(schema.branchStocks.branchId, targetBranchId),
             gt(schema.branchStocks.updatedAt, sinceDate)
           )
         );
@@ -819,7 +1350,7 @@ export class PosService {
         )
         .where(
           and(
-            eq(schema.branchBatchStocks.branchId, branchId),
+            eq(schema.branchBatchStocks.branchId, targetBranchId),
             gt(schema.branchBatchStocks.updatedAt, sinceDate)
           )
         );
@@ -913,9 +1444,36 @@ export class PosService {
         .limit(1);
 
       if (shiftRows.length === 0) {
+        // Ambil 1 shift terakhir yang baru ditutup untuk referensi modal estafet kasir
+        let lastClosedShift = null;
+        try {
+          const [lastClosed] = await db
+            .select({
+              id: schema.cashierShifts.id,
+              shiftNumber: schema.cashierShifts.shiftNumber,
+              endTime: schema.cashierShifts.endTime,
+              actualCash: schema.cashierShifts.actualCash,
+              expectedCash: schema.cashierShifts.expectedCash,
+              notes: schema.cashierShifts.notes,
+              userName: schema.users.fullName
+            })
+            .from(schema.cashierShifts)
+            .leftJoin(schema.users, eq(schema.cashierShifts.userId, schema.users.id))
+            .where(
+              and(
+                eq(schema.cashierShifts.branchId, targetBranch),
+                eq(schema.cashierShifts.isOpen, false)
+              )
+            )
+            .orderBy(desc(schema.cashierShifts.endTime))
+            .limit(1);
+          if (lastClosed) lastClosedShift = lastClosed;
+        } catch (_) {}
+
         return {
           success: true,
-          shift: null
+          shift: null,
+          lastClosedShift
         };
       }
 
@@ -1289,6 +1847,119 @@ export class PosService {
     } catch (err: any) {
       console.error("[PosService] closeShift error:", err);
       return { success: false, error: err?.message };
+    }
+  }
+
+  /**
+   * Mengambil daftar transaksi kasir yang sedang diparkir / pending di cabang ini
+   */
+  async getParkedTransactions(tenantId: string, branchId: string) {
+    try {
+      const parked = await db
+        .select({
+          id: schema.salesTransactions.id,
+          invoiceNo: schema.salesTransactions.invoiceNo,
+          customerType: schema.salesTransactions.customerType,
+          customerId: schema.salesTransactions.customerId,
+          customerName: schema.customers.name,
+          patientName: schema.salesTransactions.patientName,
+          notes: schema.salesTransactions.notes,
+          subtotal: schema.salesTransactions.subtotal,
+          grandTotal: schema.salesTransactions.grandTotal,
+          status: schema.salesTransactions.status,
+          createdAt: schema.salesTransactions.createdAt
+        })
+        .from(schema.salesTransactions)
+        .leftJoin(schema.customers, eq(schema.salesTransactions.customerId, schema.customers.id))
+        .where(
+          and(
+            eq(schema.salesTransactions.branchId, branchId),
+            inArray(schema.salesTransactions.status, ["DRAFT", "PARKED", "HOLD"])
+          )
+        )
+        .orderBy(desc(schema.salesTransactions.createdAt));
+
+      if (parked.length === 0) return { success: true, data: [] };
+
+      const parkedIds = parked.map((p) => p.id);
+      const items = await db
+        .select({
+          id: schema.salesTransactionItems.id,
+          transactionId: schema.salesTransactionItems.transactionId,
+          productId: schema.salesTransactionItems.productId,
+          productName: schema.products.name,
+          unitName: schema.salesTransactionItems.unitName,
+          conversionFactor: schema.salesTransactionItems.conversionFactor,
+          qty: schema.salesTransactionItems.qty,
+          unitPrice: schema.salesTransactionItems.unitPrice,
+          discountAmount: schema.salesTransactionItems.discountAmount,
+          subtotal: schema.salesTransactionItems.subtotal,
+          isVoided: schema.salesTransactionItems.isVoided,
+          originalQty: schema.salesTransactionItems.originalQty,
+          voidReason: schema.salesTransactionItems.voidReason,
+          batchId: schema.salesTransactionItems.batchId,
+          batchNo: schema.productBatches.batchNo,
+          dosageRules: schema.salesTransactionItems.dosageRules
+        })
+        .from(schema.salesTransactionItems)
+        .leftJoin(schema.products, eq(schema.salesTransactionItems.productId, schema.products.id))
+        .leftJoin(schema.productBatches, eq(schema.salesTransactionItems.batchId, schema.productBatches.id))
+        .where(inArray(schema.salesTransactionItems.transactionId, parkedIds));
+
+      const itemsMap = new Map<string, any[]>();
+      for (const item of items) {
+        let finalProductName = item.productName || "Obat";
+        if (item.dosageRules && item.dosageRules.includes("[RACIKAN:")) {
+          const match = item.dosageRules.match(/\[RACIKAN:\s*([^\]]+)\]/);
+          if (match && match[1]) {
+            finalProductName = match[1].trim();
+          }
+        }
+        const mappedItem = {
+          ...item,
+          productName: finalProductName
+        };
+        const arr = itemsMap.get(item.transactionId) || [];
+        arr.push(mappedItem);
+        itemsMap.set(item.transactionId, arr);
+      }
+
+      return {
+        success: true,
+        data: parked
+          .map((p) => ({
+            ...p,
+            items: itemsMap.get(p.id) || []
+          }))
+          .filter((p) => p.items.length > 0)
+      };
+    } catch (err: any) {
+      console.error("[PosService] Failed to get parked transactions:", err);
+      return { success: false, data: [] };
+    }
+  }
+
+  /**
+   * Hapus Draft Transaksi Kasir (Clean Discard)
+   */
+  async deleteDraft(tenantId: string, draftId: string) {
+    try {
+      await db
+        .delete(schema.salesTransactionItems)
+        .where(eq(schema.salesTransactionItems.transactionId, draftId));
+      await db
+        .delete(schema.salesTransactions)
+        .where(
+          and(
+            eq(schema.salesTransactions.id, draftId),
+            eq(schema.salesTransactions.tenantId, tenantId),
+            inArray(schema.salesTransactions.status, ["DRAFT", "PARKED", "HOLD"])
+          )
+        );
+      return { success: true, message: "Draft berhasil dihapus" };
+    } catch (err: any) {
+      console.error("[PosService] Failed to delete draft:", err);
+      return { success: false, error: err.message };
     }
   }
 }

@@ -14,6 +14,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "dashboard:view",
     "pos:access",
     "pos:checkout",
+    "pos:shift:open",
+    "pos:shift:close",
     "sales:read",
     "sales:refund",
     "sales:void",
@@ -55,6 +57,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "dashboard:view",
     "pos:access",
     "pos:checkout",
+    "pos:shift:open",
+    "pos:shift:close",
     "sales:read",
     "sales:refund",
     "prescription:read",
@@ -62,7 +66,6 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "prescription:verify",
     "prescription:compound",
     "inventory:read",
-    "inventory:adjust",
     "inventory:opname",
     "inventory:transfer",
     "inventory:fefo",
@@ -94,7 +97,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "returns:read",
     "returns:customer:process",
     "customer:read",
-    "settings:view"
+    "settings:view",
+    "settings:devices:manage"
   ],
 
   // INVENTORY: Staf Logistik & Gudang
@@ -103,7 +107,6 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
   INVENTORY: [
     "dashboard:view",
     "inventory:read",
-    "inventory:adjust",
     "inventory:opname",
     "inventory:transfer",
     "inventory:fefo",

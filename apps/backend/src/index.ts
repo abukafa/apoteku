@@ -11,6 +11,7 @@ import { shiftRoutes } from "./modules/shift/shift.routes.js";
 import { prescriptionRoutes } from "./modules/prescription/prescription.routes.js";
 import { transferRoutes } from "./modules/inventory/transfer.routes.js";
 import { opnameRoutes } from "./modules/inventory/opname.routes.js";
+import { reconciliationRoutes } from "./modules/inventory/reconciliation.routes.js";
 import { financeRoutes } from "./modules/finance/finance.routes.js";
 import { returnsRoutes } from "./modules/returns/returns.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
@@ -86,14 +87,18 @@ export const app = new Elysia()
   .use(prescriptionRoutes)
   .use(transferRoutes)
   .use(opnameRoutes)
+  .use(reconciliationRoutes)
   .use(financeRoutes)
   .use(returnsRoutes)
   .use(authRoutes)
   .use(reportsRoutes)
   .use(notificationRoutes)
-  .listen(PORT, ({ hostname, port }) => {
+  .listen({ port: PORT, idleTimeout: 60 }, ({ hostname, port }) => {
     console.log(`🚀 [Apoteku Backend] Server running at http://${hostname}:${port}`);
     console.log(`📚 [Swagger Docs] Available at http://${hostname}:${port}/swagger`);
   });
 
 export type App = typeof app;
+// Reload trigger: RBAC strict finance:cashflow:manage audit verification
+
+

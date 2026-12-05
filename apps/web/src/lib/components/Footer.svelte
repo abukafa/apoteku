@@ -6,7 +6,7 @@
 <footer class="mt-8 pt-4 pb-6 border-t border-slate-200/60 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
   <div class="flex items-center gap-1.5 font-medium text-slate-600">
     <ShieldCheck class="w-4 h-4 text-[#0c2e7a]" />
-    <span>&copy; {new Date().getFullYear()} Apotek {tenantStore.current.name || "Hafidz Farma"}. All rights reserved.</span>
+    <span>&copy; {new Date().getFullYear()} {tenantStore.current.name.toLowerCase().includes("apotek") ? tenantStore.current.name : `Apotek ${tenantStore.current.name}`}. All rights reserved.</span>
   </div>
 
   <div class="flex items-center gap-2">

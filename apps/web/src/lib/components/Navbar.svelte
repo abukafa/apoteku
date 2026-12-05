@@ -2,7 +2,6 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import {
-    Search,
     Bell,
     ChevronDown,
     Calendar,
@@ -21,9 +20,11 @@
 
   interface Props {
     onToggleMobileMenu?: () => void;
+    onToggleSidebar?: () => void;
+    isSidebarOpen?: boolean;
   }
 
-  let { onToggleMobileMenu }: Props = $props();
+  let { onToggleMobileMenu, onToggleSidebar, isSidebarOpen = true }: Props = $props();
 
   let showProfileMenu = $state(false);
   let showNotificationMenu = $state(false);
@@ -158,25 +159,17 @@
 </script>
 
 <header class="bg-white border-b border-surface-border sticky top-0 z-30 px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-4 shadow-sm">
-  <!-- LEFT: Mobile Menu Button & Search Bar -->
-  <div class="flex items-center gap-3 flex-1 max-w-xl">
+  <!-- LEFT: Sidebar Toggle Hamburger Button -->
+  <div class="flex items-center gap-3">
     <button
-      onclick={() => onToggleMobileMenu?.()}
-      class="lg:hidden p-2 text-slate-600 hover:text-brand-blue hover:bg-slate-100 rounded-lg transition-colors"
-      aria-label="Buka Menu"
+      type="button"
+      onclick={() => (onToggleSidebar ? onToggleSidebar() : onToggleMobileMenu?.())}
+      class="p-2 text-slate-600 hover:text-brand-blue hover:bg-slate-100 rounded-xl transition-colors cursor-pointer flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-brand-blue-500/20"
+      aria-label="Toggle Sidebar"
+      title={isSidebarOpen ? "Sembunyikan Sidebar" : "Tampilkan Sidebar"}
     >
       <Menu class="w-5 h-5" />
     </button>
-
-    <!-- Search Input matching mockup -->
-    <div class="relative w-full">
-      <Search class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-      <input
-        type="text"
-        placeholder="Cari obat, pelanggan, transaksi, atau menu..."
-        class="w-full bg-[#f4f7fb] pl-10 pr-4 py-2 text-xs sm:text-sm rounded-xl border border-transparent focus:border-brand-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue-500/20 text-slate-700 placeholder-slate-400 transition-all"
-      />
-    </div>
   </div>
 
   <!-- RIGHT: Notification, Profile, Date/Time -->
@@ -341,7 +334,7 @@
             class="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 text-slate-700 transition-colors"
           >
             <User class="w-4 h-4 text-slate-400" />
-            <span>Profil & PIN Saya</span>
+            <span>Profil & Akun Saya</span>
           </a>
           {#if authStore.can("settings:tenant:edit") || authStore.can("settings:users:manage") || authStore.user?.role === "SUPERADMIN" || authStore.user?.role === "OWNER"}
             <a

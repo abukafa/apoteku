@@ -56,7 +56,7 @@
         <div class="font-script text-[#0c2e7a] text-2xl lg:text-3xl font-extrabold leading-snug">
           Sehat<br />
           Bersama<br />
-          {tenantStore.current.name || "Hafidz Farma"}
+          {tenantStore.current.name.toLowerCase().includes("apotek") ? tenantStore.current.name.replace(/apotek/gi, "").trim() : tenantStore.current.name}
         </div>
       </div>
     </div>

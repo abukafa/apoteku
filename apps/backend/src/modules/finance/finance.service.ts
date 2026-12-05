@@ -78,11 +78,15 @@ class FinanceService {
     const paymentDateStr = payload.paymentDate || now.toISOString().slice(0, 10);
 
     // Pastikan paidBy & branchId valid dengan relasi foreign key
-    let paidBy = isUuid(payload.paidBy) ? (payload.paidBy as string) : undefined;
-    if (!paidBy) {
-      const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
-      paidBy = u ? u.id : crypto.randomUUID();
+    let paidByCandidate = isUuid(payload.paidBy) ? (payload.paidBy as string) : undefined;
+    if (!paidByCandidate && payload.paidBy === "usr-superadmin") {
+      paidByCandidate = "3432e172-c93c-4bbf-b920-83235c2cad79";
     }
+    if (!paidByCandidate) {
+      const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
+      paidByCandidate = u ? u.id : crypto.randomUUID();
+    }
+    const paidBy = paidByCandidate;
 
     let branchId = (isUuid(payload.branchId) ? payload.branchId : invoice.branchId) || undefined;
     if (!branchId) {
@@ -167,7 +171,9 @@ class FinanceService {
         createdAt: schema.debtPayments.createdAt,
         invoiceNumber: schema.purchaseInvoices.invoiceNumber,
         supplierName: schema.suppliers.name,
-        branchName: schema.branches.name
+        branchName: schema.branches.name,
+        paidBy: schema.debtPayments.paidBy,
+        paidByName: schema.users.fullName
       })
       .from(schema.debtPayments)
       .leftJoin(
@@ -176,6 +182,7 @@ class FinanceService {
       )
       .leftJoin(schema.suppliers, eq(schema.purchaseInvoices.supplierId, schema.suppliers.id))
       .leftJoin(schema.branches, eq(schema.debtPayments.branchId, schema.branches.id))
+      .leftJoin(schema.users, eq(schema.debtPayments.paidBy, schema.users.id))
       .where(whereClause)
       .orderBy(desc(schema.debtPayments.createdAt))
       .limit(limit);
@@ -191,7 +198,8 @@ class FinanceService {
       invoiceNumber: p.invoiceNumber || "-",
       supplierName: p.supplierName || "Distributor PBF",
       branchName: p.branchName || "Cabang",
-      paidByName: "Bagian Keuangan"
+      paidBy: p.paidBy,
+      paidByName: p.paidByName || "Bagian Keuangan"
     }));
   }
 
@@ -445,10 +453,10 @@ class FinanceService {
         branchId,
         type: "IN",
         category: "Settlement QRIS",
-        account: "BANK_BCA",
+        account: "BANK_TRANSFER",
         refNumber,
         amount: String(amount),
-        description: "Penarikan Dana QRIS (Xendit) ke Rekening BCA Apotek",
+        description: "Penarikan Dana QRIS (Xendit) ke Rekening Bank Operasional Apotek",
         operator: payload.operator || "Sistem Otomatis (Xendit)",
         transactionDate: new Date()
       })
@@ -456,7 +464,7 @@ class FinanceService {
 
     return {
       success: true,
-      message: `Penarikan dana QRIS sebesar Rp ${amount.toLocaleString("id-ID")} berhasil disetorkan ke Rekening BCA.`,
+      message: `Penarikan dana QRIS sebesar Rp ${amount.toLocaleString("id-ID")} berhasil disetorkan ke Rekening Bank Operasional.`,
       data: {
         ...created,
         branchName: branch?.name || "Apotek Hafidz Farma",
@@ -548,29 +556,29 @@ class FinanceService {
     let cashOutLaci = 0;
     let cashInBrankas = 0;
     let cashOutBrankas = 0;
-    let cashInBca = 0;
-    let cashOutBca = 0;
+    let cashInBank = 0;
+    let cashOutBank = 0;
 
     for (const m of mutations) {
       const amt = Number(m.amount || 0);
       const acc = (m.account || "KAS_LACI").toUpperCase();
       if (m.type === "IN") {
         if (acc.includes("BRANKAS")) cashInBrankas += amt;
-        else if (acc.includes("BCA") || acc.includes("BANK")) cashInBca += amt;
+        else if (acc.includes("BCA") || acc.includes("BANK") || acc.includes("TRANSFER") || acc.includes("BRI") || acc.includes("MANDIRI")) cashInBank += amt;
         else cashInLaci += amt;
       } else {
         if (acc.includes("BRANKAS")) cashOutBrankas += amt;
-        else if (acc.includes("BCA") || acc.includes("BANK")) cashOutBca += amt;
+        else if (acc.includes("BCA") || acc.includes("BANK") || acc.includes("TRANSFER") || acc.includes("BRI") || acc.includes("MANDIRI")) cashOutBank += amt;
         else cashOutLaci += amt;
       }
     }
 
-    const totalDebtPaidBca = recentDebtPayments.reduce((sum, p) => sum + p.amountPaid, 0);
+    const totalDebtPaidBank = recentDebtPayments.reduce((sum, p) => sum + p.amountPaid, 0);
 
     const kasLaci = Math.max(0, posCashTotal + cashInLaci - cashOutLaci);
     const kasBrankas = Math.max(0, cashInBrankas - cashOutBrankas);
-    const bcaBalance = Math.max(0, posOtherNonCash + cashInBca - totalDebtPaidBca - cashOutBca);
-    const totalKasBank = kasLaci + kasBrankas + bcaBalance;
+    const bankBalance = Math.max(0, posOtherNonCash + cashInBank - totalDebtPaidBank - cashOutBank);
+    const totalKasBank = kasLaci + kasBrankas + bankBalance;
 
     // 5. Susun Seluruh Entri Riwayat Kas (Entries)
     const combinedEntries: Array<{
@@ -580,7 +588,7 @@ class FinanceService {
       time: string;
       type: "IN" | "OUT";
       category: string;
-      account: "KAS_LACI" | "KAS_BRANKAS" | "BANK_BCA";
+      account: "KAS_LACI" | "KAS_BRANKAS" | "BANK_TRANSFER" | "BANK_BCA";
       refNumber: string;
       amount: number;
       balance: number;
@@ -591,8 +599,12 @@ class FinanceService {
     // Tambah mutasi kas kecil
     for (const m of mutations) {
       const acc = (m.account || "KAS_LACI").toUpperCase();
-      const normAcc: "KAS_LACI" | "KAS_BRANKAS" | "BANK_BCA" =
-        acc.includes("BRANKAS") ? "KAS_BRANKAS" : acc.includes("BCA") || acc.includes("BANK") ? "BANK_BCA" : "KAS_LACI";
+      const normAcc: "KAS_LACI" | "KAS_BRANKAS" | "BANK_TRANSFER" | "BANK_BCA" =
+        acc.includes("BRANKAS")
+          ? "KAS_BRANKAS"
+          : (acc.includes("BCA") || acc.includes("BANK") || acc.includes("TRANSFER") || acc.includes("BRI") || acc.includes("MANDIRI"))
+          ? "BANK_TRANSFER"
+          : "KAS_LACI";
 
       combinedEntries.push({
         id: m.id,
@@ -613,8 +625,10 @@ class FinanceService {
     // Tambah pembayaran hutang PBF
     for (const p of recentDebtPayments) {
       const method = (p.paymentMethod || "").toUpperCase();
-      const normAcc: "KAS_LACI" | "KAS_BRANKAS" | "BANK_BCA" =
-        method.includes("BCA") || method.includes("TRANSFER") ? "BANK_BCA" : "KAS_LACI";
+      const normAcc: "KAS_LACI" | "KAS_BRANKAS" | "BANK_TRANSFER" | "BANK_BCA" =
+        (method.includes("BCA") || method.includes("TRANSFER") || method.includes("BANK") || method.includes("BRI") || method.includes("MANDIRI"))
+          ? "BANK_TRANSFER"
+          : "KAS_LACI";
 
       combinedEntries.push({
         id: `dp-${p.id}`,
@@ -649,7 +663,8 @@ class FinanceService {
     return {
       kasLaci,
       kasBrankas,
-      bcaBalance,
+      bankBalance,
+      bcaBalance: bankBalance,
       qrisBalance,
       totalKasBank,
       totalDebt: debtSummary.totalRemainingDebt,

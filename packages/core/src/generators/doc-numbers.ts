@@ -103,3 +103,16 @@ export function generatePurchaseReturnNumber(
   return `RET-BL-${yyyymmdd}-${seq}`;
 }
 
+/**
+ * Menerbitkan nomor Dokumen Tukar Stok / Reklasifikasi Obat Identik
+ * Format: SWP-YYYYMMDD-XXXX
+ */
+export function generateStockSwapNumber(
+  sequence?: number,
+  date: Date = new Date()
+): string {
+  const yyyymmdd = date.toISOString().slice(0, 10).replace(/-/g, "");
+  const seq = sequence ?? Math.floor(1000 + Math.random() * 9000);
+  return `SWP-${yyyymmdd}-${seq}`;
+}
+

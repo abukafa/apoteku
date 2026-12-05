@@ -63,14 +63,10 @@ async function main() {
     whatsapp: "0812-3456-7890",
     email: "info@hafidzfarma.com",
     website: "https://hafidzfarma.com",
-    bankName: "BCA",
-    bankAccountNumber: "0541238910",
-    bankAccountHolder: "Apotek Hafidz Farma",
-    bankAccounts: JSON.stringify([
-      { bank: "BCA", accountNumber: "0541238910", accountHolder: "Apotek Hafidz Farma", isDefault: true },
-      { bank: "Mandiri", accountNumber: "1310098765432", accountHolder: "Apotek Hafidz Farma", isDefault: false },
-      { bank: "BSI", accountNumber: "7123456789", accountHolder: "Apotek Hafidz Farma", isDefault: false }
-    ]),
+    bankAccounts: [
+      { bank: "BRI", accountNumber: "0123-01-000456-50-8", accountHolder: "Apotek Hafidz Farma", isDefault: true },
+      { bank: "Mandiri", accountNumber: "1310098765432", accountHolder: "Apotek Hafidz Farma", isDefault: false }
+    ],
     signatureUrl: "/signatures/apt-ghina.png",
     stampUrl: "/stamps/apotek-hafidz-farma.png",
     receiptHeader: "APOTEK HAFIDZ FARMA\nJl. Raya Cirebon - Kuningan No. 45\nTelp: (0232) 876543 / WA: 0812-3456-7890",
@@ -86,8 +82,7 @@ async function main() {
     tagline: verify.tagline,
     pharmacistName: verify.pharmacistName,
     sipaNumber: verify.sipaNumber,
-    bankName: verify.bankName,
-    bankAccountNumber: verify.bankAccountNumber,
+    bankAccounts: verify.bankAccounts,
     address: verify.address
   });
 

@@ -1,5 +1,5 @@
 import { db, schema } from "@apoteku/db";
-import { eq, and, desc, asc, sql, inArray } from "drizzle-orm";
+import { eq, and, desc, asc, sql, inArray, or } from "drizzle-orm";
 import { generatePrescriptionNumber, calculateCartTotals } from "@apoteku/core";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -106,7 +106,35 @@ class PrescriptionService {
     return trxs.map((t) => {
       const items = allItems.filter((i) => i.transactionId === t.id);
       const compound = allCompounds.find((c) => c.transactionId === t.id);
-      const isRacikan = t.profileType ? t.profileType === "RACIKAN" : !!compound;
+      const racikanItem =
+        items.find((i) => i.dosageNote?.includes("[RACIKAN:")) ||
+        items.find(
+          (i) => i.unit === "Bungkus" || i.unit === "Kapsul" || i.unit === "Puyer"
+        );
+      const isRacikan = t.profileType
+        ? t.profileType === "RACIKAN"
+        : Boolean(compound || racikanItem || Number(t.tuslah || 0) > 0);
+
+      let racikanTitle: string | undefined;
+      let racikanInstruction: string | undefined;
+      let parsedDosageForm = "KAPSUL";
+      if (racikanItem?.dosageNote) {
+        const match = racikanItem.dosageNote.match(/\[RACIKAN:\s*([^\]]+)\]\s*(.*)/);
+        if (match) {
+          racikanTitle = match[1].trim();
+          racikanInstruction = match[2]?.trim();
+          if (racikanTitle.toLowerCase().includes("puyer") || racikanItem.unit === "Bungkus") {
+            parsedDosageForm = "PUYER";
+          } else if (racikanTitle.toLowerCase().includes("kapsul") || racikanItem.unit === "Kapsul") {
+            parsedDosageForm = "KAPSUL";
+          } else if (racikanTitle.toLowerCase().includes("sirup") || racikanTitle.toLowerCase().includes("drop")) {
+            parsedDosageForm = "SIRUP";
+          } else if (racikanTitle.toLowerCase().includes("salep") || racikanTitle.toLowerCase().includes("krim")) {
+            parsedDosageForm = "SALEP";
+          }
+        }
+      }
+
       const statusRaw = String(t.profileStatus || "DRAFT").toUpperCase();
       const status =
         statusRaw === "DISPENSED" || statusRaw === "VERIFIED" || statusRaw === "DRAFT"
@@ -127,10 +155,10 @@ class PrescriptionService {
         patientName: t.patientName || "Pasien Resep",
         date: formatDateTimeMinute(t.date),
         type: isRacikan ? ("RACIKAN" as const) : ("NON_RACIKAN" as const),
-        compoundForm: t.compoundForm || compound?.dosageForm || (isRacikan ? "KAPSUL" : undefined),
-        compoundQty: t.compoundQty ?? (compound ? Number(compound.quantity) : undefined),
+        compoundForm: t.compoundForm || compound?.dosageForm || (isRacikan ? parsedDosageForm : undefined),
+        compoundQty: t.compoundQty ?? (compound ? Number(compound.quantity) : (isRacikan ? (Number(racikanItem?.qty) || 10) : undefined)),
         etiketType: (t.etiketType === "BIRU" ? "BIRU" : "PUTIH") as "PUTIH" | "BIRU",
-        signa: t.signa || compound?.dosageRules || items[0]?.dosageNote || "Sesuai aturan pakai",
+        signa: t.signa || racikanInstruction || compound?.dosageRules || items[0]?.dosageNote || "Sesuai aturan pakai",
         instruction: t.instruction || "Sesudah Makan",
         budDate: t.budDate || defaultBud,
         rCount: items.length || (isRacikan ? 1 : 0),
@@ -139,10 +167,11 @@ class PrescriptionService {
         drugSubtotal: Number(t.subtotal || 0),
         totalPrice: Number(t.grandTotal || 0),
         status,
+        dispensedAt: t.dispensedAt ? new Date(t.dispensedAt).toISOString() : null,
         prescriptionImageUrl: t.prescriptionImageUrl || null,
         notes:
           t.profileNotes ||
-          (compound ? `${compound.compoundName} (${Number(compound.quantity)} ${compound.dosageForm})` : itemSummary || "Resep Non-Racikan"),
+          (racikanTitle ? `${racikanTitle} (${itemSummary})` : (compound ? `${compound.compoundName} (${Number(compound.quantity)} ${compound.dosageForm})` : itemSummary || "Resep Non-Racikan")),
         clinicalScreening: {
           adminComplete: Boolean(t.adminComplete),
           doseVerified: Boolean(t.doseVerified),
@@ -188,6 +217,7 @@ class PrescriptionService {
       budDate: schema.prescriptionProfiles.budDate,
       profileNotes: schema.prescriptionProfiles.notes,
       profileStatus: schema.prescriptionProfiles.status,
+      dispensedAt: schema.prescriptionProfiles.dispensedAt,
       adminComplete: schema.prescriptionProfiles.adminComplete,
       doseVerified: schema.prescriptionProfiles.doseVerified,
       noInteraction: schema.prescriptionProfiles.noInteraction,
@@ -213,16 +243,42 @@ class PrescriptionService {
     return hydrated[0] || null;
   }
 
+  private async resolveBranchId(tenantId: string, branchId?: string): Promise<string | null> {
+    if (!branchId || branchId === "ALL") return null;
+    if (UUID_RE.test(branchId)) return branchId;
+    try {
+      const rows = await db
+        .select({ id: schema.branches.id })
+        .from(schema.branches)
+        .where(
+          and(
+            eq(schema.branches.tenantId, tenantId),
+            or(
+              eq(schema.branches.code, branchId),
+              eq(schema.branches.code, `HF${branchId}`),
+              sql`LOWER(${schema.branches.name}) LIKE ${'%' + branchId.toLowerCase() + '%'}`
+            )
+          )
+        )
+        .limit(1);
+      return rows[0]?.id || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   async getPrescriptions(tenantId?: string, branchId?: string, limit = 100) {
     const resolvedTenantId = await this.getTenantId(tenantId);
     const conditions: any[] = [
       eq(schema.salesTransactions.tenantId, resolvedTenantId),
-      sql`(${schema.salesTransactions.customerType} = 'RESEP' OR ${schema.salesTransactions.doctorName} IS NOT NULL OR ${schema.salesTransactions.prescriptionImageUrl} IS NOT NULL)`
+      sql`(${schema.salesTransactions.customerType} = 'RESEP' OR ${schema.salesTransactions.doctorName} IS NOT NULL OR ${schema.salesTransactions.prescriptionImageUrl} IS NOT NULL OR ${schema.salesTransactions.tuslahAmount} > 0)`
     ];
 
     if (branchId && branchId !== "ALL") {
-      if (!UUID_RE.test(branchId)) return [];
-      conditions.push(eq(schema.salesTransactions.branchId, branchId));
+      const resolvedBranch = await this.resolveBranchId(resolvedTenantId, branchId);
+      if (resolvedBranch) {
+        conditions.push(eq(schema.salesTransactions.branchId, resolvedBranch));
+      }
     }
 
     const trxs = await db
@@ -660,8 +716,10 @@ class PrescriptionService {
     const conditions: any[] = [eq(schema.prescriptionCounselings.tenantId, resolvedTenantId)];
 
     if (branchId && branchId !== "ALL") {
-      if (!UUID_RE.test(branchId)) return [];
-      conditions.push(eq(schema.prescriptionCounselings.branchId, branchId));
+      const resolvedBranch = await this.resolveBranchId(resolvedTenantId, branchId);
+      if (resolvedBranch) {
+        conditions.push(eq(schema.prescriptionCounselings.branchId, resolvedBranch));
+      }
     }
 
     const rows = await db

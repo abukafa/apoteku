@@ -42,6 +42,53 @@ function getStoredAuthHeaders(): Record<string, string> {
   return authHeaders;
 }
 
+function humanizeApiError(status: number, statusText: string, errorText: string): Error {
+  try {
+    const parsed = JSON.parse(errorText);
+
+    // 1. Tangani error 403 Forbidden / Hak Akses Wewenang
+    if (status === 403 || parsed.error === "FORBIDDEN") {
+      const permMatch =
+        (parsed.message && String(parsed.message).match(/tidak memiliki hak akses '([^']+)'/i)) ||
+        (parsed.message && String(parsed.message).match(/tidak memiliki izin '([^']+)'/i)) ||
+        (parsed.message && String(parsed.message).match(/akses "([^"]+)"/i));
+      const perm = parsed.requiredPermission || (permMatch ? permMatch[1] : null);
+
+      if (perm) {
+        return new Error(`Dibutuhkan akses "${perm}" untuk bisa melakukan aksi ini`);
+      }
+      if (parsed.message) {
+        return new Error(parsed.message);
+      }
+    }
+
+    // 2. Tangani pesan error standar dari response JSON backend
+    if (parsed.message && typeof parsed.message === "string") {
+      return new Error(parsed.message);
+    }
+    if (parsed.error && typeof parsed.error === "string") {
+      return new Error(parsed.error);
+    }
+  } catch (_) {}
+
+  // Tangani respons HTML dari gateway/proxy (ngrok ERR_NGROK_3004, 502/503/504)
+  const trimmed = (errorText || "").trim();
+  const isHtmlResponse = trimmed.startsWith("<!DOCTYPE") || trimmed.startsWith("<html");
+  if (isHtmlResponse || status === 502 || status === 503 || status === 504) {
+    if (trimmed.includes("ERR_NGROK_3004")) {
+      return new Error(
+        "Koneksi ke server sempat terputus di gateway ngrok (503). Silakan coba ulangi aksi Anda."
+      );
+    }
+    return new Error(
+      `Server sedang sibuk atau koneksi gateway terputus (${status}). Silakan coba beberapa saat lagi.`
+    );
+  }
+
+  // Fallback pesan error jaringan umum
+  return new Error(`API ${status} [${statusText}]: ${errorText}`);
+}
+
 export async function apiFetch<T>(
   path: string,
   options: ApiFetchOptions = {}
@@ -59,15 +106,26 @@ export async function apiFetch<T>(
   if (userId) reqHeaders["x-user-id"] = userId;
 
   const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+  const method = (rest.method || "GET").toUpperCase();
+  const canRetryTransient = method === "GET" || method === "PUT" || method === "HEAD" || method === "OPTIONS";
 
-  const res = await fetch(url, {
+  let res = await fetch(url, {
     ...rest,
     headers: reqHeaders
   });
 
+  // Auto-retry 1x untuk gangguan gateway sementara (502/503/504 seperti stale keep-alive / ERR_NGROK_3004)
+  if (!res.ok && canRetryTransient && (res.status === 502 || res.status === 503 || res.status === 504)) {
+    await new Promise((r) => setTimeout(r, 350));
+    res = await fetch(url, {
+      ...rest,
+      headers: reqHeaders
+    });
+  }
+
   if (!res.ok) {
     const errorText = await res.text().catch(() => "Unknown network error");
-    throw new Error(`API ${res.status} [${res.statusText}]: ${errorText}`);
+    throw humanizeApiError(res.status, res.statusText, errorText);
   }
 
   return (await res.json()) as T;
@@ -98,6 +156,20 @@ export const api = {
       const query = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
       return await apiFetch<any>(`/api/pos/shifts/active${query}`, { branchId });
     },
+    async getParkedSales(branchId?: string) {
+      const query = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+      return await apiFetch<any>(`/api/pos/parked${query}`, { branchId });
+    },
+    async getDrafts(branchId?: string) {
+      const query = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+      return await apiFetch<any>(`/api/pos/drafts${query}`, { branchId });
+    },
+    async deleteDraft(id: string, branchId?: string) {
+      return await apiFetch<any>(`/api/pos/drafts/${id}`, {
+        method: "DELETE",
+        branchId
+      });
+    },
     async openShift(payload: { branchId: string; initialCash: number; shiftNumber?: number; notes?: string }) {
       return await apiFetch<any>("/api/pos/shifts/open", {
         method: "POST",
@@ -115,7 +187,7 @@ export const api = {
   media: {
     async uploadFile(
       file: File,
-      category: "prescriptions" | "invoices" | "general" | "branding" | "signatures" = "general"
+      category: "prescriptions" | "invoices" | "products" | "general" | "branding" | "signatures" = "general"
     ) {
       const formData = new FormData();
       formData.append("file", file);
@@ -231,6 +303,49 @@ export const api = {
     },
     async deleteConsignment(id: string) {
       return await apiFetch<any>(`/api/consignments/${id}`, {
+        method: "DELETE"
+      });
+    },
+    async getBundles(branchId?: string) {
+      const qs = branchId && branchId !== "ALL" ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+      return await apiFetch<any>(`/api/bundles${qs}`);
+    },
+    async saveBundle(payload: any) {
+      return await apiFetch<any>("/api/bundles", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    },
+    async deleteBundle(id: string) {
+      return await apiFetch<any>(`/api/bundles/${id}`, {
+        method: "DELETE"
+      });
+    },
+    async getServices() {
+      return await apiFetch<any>("/api/services");
+    },
+    async saveService(payload: any) {
+      return await apiFetch<any>("/api/services", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    },
+    async deleteService(id: string) {
+      return await apiFetch<any>(`/api/services/${id}`, {
+        method: "DELETE"
+      });
+    },
+    async getCouriers() {
+      return await apiFetch<any>("/api/couriers");
+    },
+    async saveCourier(payload: any) {
+      return await apiFetch<any>("/api/couriers", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    },
+    async deleteCourier(id: string) {
+      return await apiFetch<any>(`/api/couriers/${id}`, {
         method: "DELETE"
       });
     }
@@ -359,7 +474,7 @@ export const api = {
     }
   },
   auth: {
-    async login(payload: { identifier: string; pin: string; branchId?: string }) {
+    async login(payload: { identifier: string; password?: string; pin?: string; branchId?: string }) {
       return await apiFetch<any>("/api/auth/login", {
         method: "POST",
         body: JSON.stringify(payload)
@@ -368,14 +483,32 @@ export const api = {
     async register(payload: {
       fullName: string;
       username: string;
-      pin: string;
+      password?: string;
+      pin?: string;
       email?: string;
       phone?: string;
-      password?: string;
       branchId?: string;
       role?: string;
     }) {
       return await apiFetch<any>("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    },
+    async getDomainInfo() {
+      return await apiFetch<{
+        success: boolean;
+        data: { domain: string; website: string; pharmacyName: string; logoUrl?: string };
+      }>("/api/auth/domain");
+    },
+    async changePassword(payload: { oldPassword: string; newPassword: string }) {
+      return await apiFetch<any>("/api/auth/change-password", {
+        method: "PUT",
+        body: JSON.stringify(payload)
+      });
+    },
+    async verifyPassword(payload: { password: string; userId?: string }) {
+      return await apiFetch<any>("/api/auth/verify-password", {
         method: "POST",
         body: JSON.stringify(payload)
       });
@@ -385,17 +518,6 @@ export const api = {
     },
     async me() {
       return await apiFetch<{ success: boolean; data?: { user: any }; error?: string }>("/api/auth/me");
-    },
-    async getGoogleConfig() {
-      return await apiFetch<{ success: boolean; data: { clientId: string; isConfigured: boolean } }>(
-        "/api/auth/google/config"
-      );
-    },
-    async google(payload: { credential?: string; idToken?: string; accessToken?: string; branchId?: string }) {
-      return await apiFetch<any>("/api/auth/google", {
-        method: "POST",
-        body: JSON.stringify(payload)
-      });
     }
   },
   users: {
@@ -431,13 +553,6 @@ export const api = {
       legalName?: string;
       tagline?: string;
       logoUrl?: string;
-      pharmacistName?: string;
-      responsiblePerson?: string;
-      sipaNumber?: string;
-      sipaExpiry?: string;
-      siaNumber?: string;
-      nib?: string;
-      npwp?: string;
       address?: string;
       city?: string;
       province?: string;
@@ -450,10 +565,6 @@ export const api = {
       bankAccountNumber?: string;
       bankAccountHolder?: string;
       bankAccounts?: any;
-      signatureUrl?: string;
-      stampUrl?: string;
-      receiptHeader?: string;
-      receiptFooter?: string;
       taxPercent?: number;
       isActive?: boolean;
       [key: string]: any;
@@ -473,8 +584,14 @@ export const api = {
       name: string;
       address?: string;
       phone?: string;
-      receiptHeader?: string;
-      receiptFooter?: string;
+      pharmacistName?: string[];
+      sipaNumber?: string[];
+      sipaExpiry?: string;
+      siaNumber?: string;
+      nib?: string;
+      npwp?: string;
+      signatureUrl?: string;
+      stampUrl?: string;
       createDefaultLocation?: boolean;
       defaultLocationCode?: string;
       defaultLocationName?: string;
@@ -484,7 +601,24 @@ export const api = {
         body: JSON.stringify(payload)
       });
     },
-    async update(id: string, payload: any) {
+    async update(
+      id: string,
+      payload: {
+        code?: string;
+        name?: string;
+        address?: string;
+        phone?: string;
+        pharmacistName?: string[];
+        sipaNumber?: string[];
+        sipaExpiry?: string;
+        siaNumber?: string;
+        nib?: string;
+        npwp?: string;
+        signatureUrl?: string;
+        stampUrl?: string;
+        [key: string]: any;
+      }
+    ) {
       return await apiFetch<any>(`/api/branches/${id}`, {
         method: "PUT",
         body: JSON.stringify(payload)
@@ -631,9 +765,47 @@ export const api = {
         body: JSON.stringify(payload)
       });
     },
-    async getOpnameHistory(params: { branchId?: string; limit?: number } = {}) {
+    async approveOpname(id: string) {
+      return await apiFetch<any>(`/api/inventory/opname/${id}/approve`, {
+        method: "POST"
+      });
+    },
+    async rejectOpname(id: string, notes?: string) {
+      return await apiFetch<any>(`/api/inventory/opname/${id}/reject`, {
+        method: "POST",
+        body: JSON.stringify({ notes })
+      });
+    },
+    async recountOpname(id: string, notes?: string) {
+      return await apiFetch<any>(`/api/inventory/opname/${id}/recount`, {
+        method: "POST",
+        body: JSON.stringify({ notes })
+      });
+    },
+    async searchQuickCount(q: string, branchId?: string) {
+      const sp = new URLSearchParams({ q });
+      if (branchId) sp.append("branch_id", branchId);
+      return await apiFetch<any>(`/api/inventory/quick-count/search?${sp.toString()}`);
+    },
+    async getQuickCountNetworkInfo() {
+      return await apiFetch<any>("/api/inventory/quick-count/network-info");
+    },
+    async submitQuickCountTally(payload: any) {
+      return await apiFetch<any>("/api/inventory/quick-count/submit", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    },
+    async submitQuickCount(payload: any) {
+      return await apiFetch<any>("/api/inventory/quick-count/submit", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    },
+    async getOpnameHistory(params: { branchId?: string; status?: string; limit?: number } = {}) {
       const sp = new URLSearchParams();
       if (params.branchId) sp.append("branch_id", params.branchId);
+      if (params.status) sp.append("status", params.status);
       if (params.limit) sp.append("limit", String(params.limit));
       const qs = sp.toString() ? `?${sp.toString()}` : "";
       return await apiFetch<any>(`/api/inventory/opname${qs}`);
@@ -645,6 +817,48 @@ export const api = {
       if (params.limit) sp.append("limit", String(params.limit));
       const qs = sp.toString() ? `?${sp.toString()}` : "";
       return await apiFetch<any>(`/api/inventory/ledger${qs}`);
+    },
+    async getDeficitReconciliation(branchId?: string) {
+      const qs = branchId ? `?branchId=${branchId}` : "";
+      return await apiFetch<{
+        success: boolean;
+        data: Array<{
+          id: string;
+          branchId: string;
+          locationId: string;
+          productId: string;
+          productName: string;
+          sku: string;
+          barcode: string;
+          drugClass: string;
+          baseUnit: string;
+          totalStock: number;
+          unbatchedQty?: number;
+          deficitQty: number;
+          lastDeficitNote?: string | null;
+          lastDeficitAt?: string | null;
+          updatedAt: string;
+        }>;
+        error?: string;
+      }>(`/api/inventory/deficit-reconciliation${qs}`);
+    },
+    async executeStockSwap(payload: {
+      branchId: string;
+      sourceProductId: string;
+      sourceBatchId?: string | null;
+      targetProductId: string;
+      qtyBase: number;
+      notes: string;
+    }) {
+      return await apiFetch<{
+        success: boolean;
+        message?: string;
+        data?: any;
+        error?: string;
+      }>("/api/inventory/stock-swap", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
     }
   },
   finance: {
@@ -768,6 +982,17 @@ export const api = {
       compensationType: "REFUND_TUNAI" | "TUKAR_BARANG";
       reason?: string;
       cashier?: string;
+      replacementItems?: Array<{
+        productId: string;
+        productName: string;
+        batchNo?: string;
+        qty: number;
+        unit: string;
+        unitPrice: number;
+        subtotal: number;
+      }>;
+      additionalPaid?: number;
+      paymentMethod?: string;
     }) {
       return await apiFetch<any>("/api/returns/customer", {
         method: "POST",

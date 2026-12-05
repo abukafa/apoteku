@@ -3,6 +3,27 @@ import { localDb, type LocalPendingSale } from "@apoteku/db/client-indexeddb";
 import { api } from "../services/api.js";
 import { alertStore } from "./alertStore.svelte.js";
 
+function normalizeCustomerType(raw: any): "UMUM" | "RESEP" | "GROSIR" | "MEMBER" | "DELIVERY" {
+  if (!raw || typeof raw !== "string") return "UMUM";
+  const s = raw.toUpperCase().trim();
+  if (s.includes("RESEP") || s.includes("PRESCRIPTION")) return "RESEP";
+  if (s.includes("GROSIR") || s.includes("WHOLESALE")) return "GROSIR";
+  if (s.includes("MEMBER")) return "MEMBER";
+  if (s.includes("DELIVERY") || s.includes("ANTAR")) return "DELIVERY";
+  return "UMUM";
+}
+
+function normalizePaymentMethod(raw: any): "CASH" | "QRIS" | "EDC_DEBIT" | "EDC_CREDIT" | "TRANSFER" | "TEMPO" {
+  if (!raw || typeof raw !== "string") return "CASH";
+  const s = raw.toUpperCase().trim();
+  if (s === "QRIS") return "QRIS";
+  if (s === "DEBIT" || s === "EDC_DEBIT") return "EDC_DEBIT";
+  if (s === "CREDIT" || s === "EDC_CREDIT") return "EDC_CREDIT";
+  if (s === "TRANSFER") return "TRANSFER";
+  if (s === "TEMPO") return "TEMPO";
+  return "CASH";
+}
+
 export class NetworkState {
   isOnline = $state(true);
   isSimulatedOffline = $state(false);
@@ -89,13 +110,21 @@ export class NetworkState {
     if (cleanPayload?.items && Array.isArray(cleanPayload.items)) {
       try {
         for (const item of cleanPayload.items) {
+          const isServiceItem = Boolean(
+            item.sku === "SYS-JASA" ||
+            item.sku === "SYS-ONGKIR" ||
+            String(item.productId || "").startsWith("srv-") ||
+            String(item.productId || "").startsWith("service-")
+          );
+          if (isServiceItem) continue;
+
           const multiplier = item.multiplier || 1;
           const totalQtyBase = (item.quantity || 1) * multiplier;
 
           // 1. Potong batch lokal yang dialokasikan FEFO
           if (item.batches && Array.isArray(item.batches)) {
             for (const b of item.batches) {
-              if (b.batchId && b.batchId !== "batch-local-01") {
+              if (b.batchId && b.batchId !== "batch-local-01" && b.batchId !== "PENDING-RECON" && !b.batchId.startsWith("service-")) {
                 const batchRecord = await localDb.batchStocks.where("batchId").equals(b.batchId).first();
                 if (batchRecord) {
                   const newQty = Math.max(0, batchRecord.qtyBase - (b.quantity || 0));
@@ -112,10 +141,19 @@ export class NetworkState {
           if (item.productId) {
             const branchStock = await localDb.branchStocks.where("productId").equals(item.productId).first();
             if (branchStock) {
-              const newTotal = Math.max(0, branchStock.totalQtyBase - totalQtyBase);
+              const newTotal = branchStock.totalQtyBase - totalQtyBase;
               await localDb.branchStocks.put({
                 ...branchStock,
                 totalQtyBase: newTotal,
+                updatedAt: new Date().toISOString()
+              });
+            } else {
+              // Jika produk belum punya branch_stock lokal, inisialisasi saldo minus
+              await localDb.branchStocks.put({
+                productId: item.productId,
+                locationId: "loc-main",
+                totalQtyBase: -totalQtyBase,
+                unbatchedQtyBase: totalQtyBase,
                 updatedAt: new Date().toISOString()
               });
             }
@@ -190,7 +228,75 @@ export class NetworkState {
               : null;
           const mult = it.multiplier || 1;
           const uPrice = it.unitPrice || 0;
-          const dosage = it.dosageRules || it.dosage || null;
+          const dosage = it.dosageInstruction || it.dosageRules || it.dosage || null;
+          const isServiceItem = Boolean(
+            it.sku === "SYS-JASA" ||
+            String(it.productId || "").startsWith("srv-") ||
+            String(it.productId || "").startsWith("service-")
+          );
+          const isItemVoided = Boolean(it.isVoided || Number(it.quantity || 0) <= 0);
+          const origQty = it.originalQty && Number(it.originalQty) > 0 ? Number(it.originalQty) : (it.quantity > 0 ? it.quantity : 1);
+          const vReason = it.voidReason || (isItemVoided ? "Dinolkan di keranjang kasir" : null);
+
+          // 1. KASUS KHUSUS: Baris obat dinolkan / di-void di keranjang kasir (Log Audit Fraud Prevention)
+          if (isItemVoided) {
+            trxItems.push({
+              id:
+                typeof crypto !== "undefined" && crypto.randomUUID
+                  ? crypto.randomUUID()
+                  : `01931818-a000-7000-8000-${String(seq++).padStart(12, "0")}`,
+              productId: it.productId,
+              sku: it.sku,
+              productName: it.name,
+              isService: isServiceItem,
+              batchId: null,
+              locationId: itemLocationId,
+              unitName: it.selectedUnit || (isServiceItem ? "Tindakan" : "Tablet"),
+              conversionFactor: mult,
+              qty: 0,
+              qtyBase: 0,
+              unitPrice: uPrice,
+              discountPercent: it.discountPercent || 0,
+              discountAmount: 0,
+              subtotal: 0,
+              dosageRules: dosage,
+              isVoided: true,
+              originalQty: origQty,
+              voidReason: vReason
+            });
+            continue;
+          }
+
+          // 1b. KASUS KHUSUS: Virtual Service Item (Biaya Jasa & Tindakan Klinik — tanpa potongan stok)
+          if (isServiceItem) {
+            trxItems.push({
+              id:
+                typeof crypto !== "undefined" && crypto.randomUUID
+                  ? crypto.randomUUID()
+                  : `01931818-a000-7000-8000-${String(seq++).padStart(12, "0")}`,
+              productId: it.productId,
+              sku: it.sku || "SYS-JASA",
+              productName: it.name || "Biaya Jasa & Tindakan",
+              isService: true,
+              batchId: "service-jasa",
+              locationId: itemLocationId,
+              unitName: it.selectedUnit || "Tindakan",
+              conversionFactor: 1,
+              qty: it.quantity || 1,
+              qtyBase: it.quantity || 1,
+              unitPrice: uPrice,
+              discountPercent: it.discountPercent || 0,
+              discountAmount: it.discountAmount || 0,
+              subtotal: it.subtotal || Math.round((it.quantity || 1) * uPrice) - (it.discountAmount || 0),
+              dosageRules: dosage,
+              isVoided: false,
+              originalQty: null,
+              voidReason: null
+            });
+            continue;
+          }
+
+          // 2. KASUS NORMAL: Item aktif dengan kuantitas > 0
           const expectedTotalBase = (it.quantity || 1) * mult;
 
           if (
@@ -215,7 +321,10 @@ export class NetworkState {
               discountPercent: it.discountPercent || 0,
               discountAmount: it.discountAmount || 0,
               subtotal: it.subtotal || Math.round((it.quantity || 1) * uPrice),
-              dosageRules: dosage
+              dosageRules: dosage,
+              isVoided: false,
+              originalQty: null,
+              voidReason: null
             });
           } else if (it.batches && it.batches.length > 0) {
             let totalBatchQtyBase = 0;
@@ -241,7 +350,10 @@ export class NetworkState {
                   discountPercent: it.discountPercent || 0,
                   discountAmount: it.discountAmount || 0,
                   subtotal: batchSubtotal,
-                  dosageRules: dosage
+                  dosageRules: dosage,
+                  isVoided: false,
+                  originalQty: null,
+                  voidReason: null
                 });
               }
             }
@@ -269,7 +381,10 @@ export class NetworkState {
                 discountPercent: it.discountPercent || 0,
                 discountAmount: it.discountAmount || 0,
                 subtotal: deficitSubtotal,
-                dosageRules: dosage
+                dosageRules: dosage,
+                isVoided: false,
+                originalQty: null,
+                voidReason: null
               });
             }
           } else {
@@ -284,13 +399,16 @@ export class NetworkState {
               locationId: itemLocationId,
               unitName: it.selectedUnit || "Tablet",
               conversionFactor: mult,
-              qty: it.quantity || 1,
+              qty: it.quantity !== undefined ? it.quantity : 1,
               qtyBase: singleQtyBase,
               unitPrice: uPrice,
               discountPercent: it.discountPercent || 0,
               discountAmount: it.discountAmount || 0,
-              subtotal: it.subtotal || (it.quantity || 1) * uPrice,
-              dosageRules: dosage
+              subtotal: it.subtotal || 0,
+              dosageRules: dosage,
+              isVoided: false,
+              originalQty: null,
+              voidReason: null
             });
           }
         }
@@ -298,24 +416,27 @@ export class NetworkState {
         return {
           id: u.id,
           invoiceNo: u.invoiceNo,
+          status: (p.status || "COMPLETED") as
+            | "COMPLETED"
+            | "VOID"
+            | "HOLD"
+            | "DRAFT"
+            | "PARKED"
+            | "CANCELLED",
           cashierUserId:
             p.cashierId || "01931818-8000-7000-8000-000000000003",
-          customerType: (p.customerType || "UMUM") as
-            | "UMUM"
-            | "RESEP"
-            | "GROSIR"
-            | "MEMBER"
-            | "DELIVERY",
+          customerType: normalizeCustomerType(p.customerType),
           customerId: p.customerId || null,
           patientName: p.patientName || p.customerName || null,
           doctorName: p.doctorName || null,
-          paymentMethod: (p.paymentMethod || "CASH") as
-            | "CASH"
-            | "QRIS"
-            | "EDC_DEBIT"
-            | "EDC_CREDIT"
-            | "TRANSFER"
-            | "TEMPO",
+          deliveryAddress: p.deliveryAddress || p.deliveryRecipientAddress || null,
+          deliveryPhone: p.deliveryRecipientPhone || p.deliveryPhone || null,
+          notes: p.notes || null,
+          shippingCost: Number(p.shippingCost || 0),
+          shippingCourier: p.shippingCourier || p.deliveryCourier || null,
+          serviceFee: Number(p.serviceFee || 0),
+          serviceFeeNote: p.serviceFeeNote || null,
+          paymentMethod: normalizePaymentMethod(p.paymentMethod),
           subtotal: Number(p.subtotal || 0),
           discountPercent: Number(p.discountPercent || 0),
           discountAmount: Number(p.invoiceDiscount || p.discountAmount || 0),

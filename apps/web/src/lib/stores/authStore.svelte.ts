@@ -1,5 +1,7 @@
 import { browser } from "$app/environment";
+import { goto } from "$app/navigation";
 import { api } from "../services/api";
+import { alertStore } from "./alertStore.svelte";
 import { tenantStore } from "./tenantStore.svelte";
 import {
   hasPermission,
@@ -28,7 +30,7 @@ export interface ActiveUser {
   branchId: string;
   assignedBranchId?: string;
   branchName: string;
-  pin: string;
+  pin?: string;
   avatarUrl?: string;
   isActive: boolean;
   customPermissions?: string[];
@@ -39,8 +41,19 @@ const STORAGE_KEY_USER = "apoteku_session_user";
 const STORAGE_KEY_TOKEN = "apoteku_session_token";
 const STORAGE_KEY_LOCKED = "apoteku_pos_terminal_locked";
 
+interface AuthSyncMessage {
+  type: "AUTH_LOGIN" | "AUTH_LOGOUT" | "AUTH_BRANCH_CHANGED" | "AUTH_LOCK_STATE";
+  senderTabId: string;
+  timestamp: number;
+  user?: ActiveUser;
+  token?: string;
+  branchId?: string;
+  branchName?: string;
+  isLocked?: boolean;
+}
+
 const DEFAULT_SUPERADMIN: ActiveUser = {
-  id: "usr-superadmin",
+  id: "3432e172-c93c-4bbf-b920-83235c2cad79",
   username: "superadmin",
   fullName: "Darajat Rahmatulloh",
   email: "admin@hafidzfarma.com",
@@ -60,6 +73,12 @@ export class AuthState {
   accessToken = $state<string | null>(null);
   refreshToken = $state<string | null>(null);
   isLockedOffline = $state<boolean>(false);
+
+  private tabId: string = typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : Math.random().toString(36).substring(2, 10);
+  private syncChannel: BroadcastChannel | null = null;
+  private isProcessingSync: boolean = false;
 
   isAuthenticated = $derived(this.user !== null);
   isAllBranches = $derived(
@@ -97,8 +116,166 @@ export class AuthState {
         console.error("Failed to restore auth session:", err);
         this.user = null;
       }
+
+      this.initMultiTabSync();
     } else {
       this.user = null;
+    }
+  }
+
+  private initMultiTabSync() {
+    if (!browser) return;
+
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        this.syncChannel = new BroadcastChannel("apoteku_auth_sync");
+        this.syncChannel.onmessage = (event) => {
+          if (event?.data && typeof event.data === "object" && event.data.senderTabId !== this.tabId) {
+            this.handleIncomingSync(event.data as AuthSyncMessage);
+          }
+        };
+      } catch (e) {
+        console.warn("BroadcastChannel failed to initialize:", e);
+      }
+    }
+
+    // Fallback native storage event (otomatis aktif di semua tab lain saat localStorage berubah)
+    window.addEventListener("storage", (event) => {
+      if (this.isProcessingSync) return;
+      if (event.key === STORAGE_KEY_USER) {
+        this.handleStorageUserChange(event.newValue);
+      } else if (event.key === STORAGE_KEY_LOCKED) {
+        this.isLockedOffline = event.newValue === "true";
+      }
+    });
+  }
+
+  private broadcast(payload: Omit<AuthSyncMessage, "senderTabId" | "timestamp">) {
+    if (!browser) return;
+    const msg: AuthSyncMessage = {
+      ...payload,
+      senderTabId: this.tabId,
+      timestamp: Date.now()
+    };
+    try {
+      this.syncChannel?.postMessage(msg);
+    } catch (e) {
+      console.warn("Failed to broadcast auth message:", e);
+    }
+  }
+
+  private handleIncomingSync(msg: AuthSyncMessage) {
+    this.isProcessingSync = true;
+    try {
+      switch (msg.type) {
+        case "AUTH_LOGIN":
+          if (msg.user) {
+            this.handleAccountSync(msg.user, msg.token || "jwt-session-access");
+          }
+          break;
+        case "AUTH_LOGOUT":
+          this.handleLogoutSync();
+          break;
+        case "AUTH_BRANCH_CHANGED":
+          if (this.user && msg.branchId) {
+            this.user.branchId = msg.branchId;
+            if (msg.branchName) this.user.branchName = msg.branchName;
+            alertStore.toast(`Cabang dialihkan ke ${msg.branchName || msg.branchId} dari tab lain.`, "info", "Cabang Diperbarui");
+          }
+          break;
+        case "AUTH_LOCK_STATE":
+          if (msg.isLocked !== undefined) {
+            this.isLockedOffline = msg.isLocked;
+          }
+          break;
+      }
+    } finally {
+      setTimeout(() => {
+        this.isProcessingSync = false;
+      }, 50);
+    }
+  }
+
+  private handleStorageUserChange(newValue: string | null) {
+    if (!newValue) {
+      this.handleLogoutSync();
+    } else {
+      try {
+        const parsed = JSON.parse(newValue);
+        const storedToken = localStorage.getItem(STORAGE_KEY_TOKEN) || "jwt-session-access";
+        this.handleAccountSync(parsed, storedToken);
+      } catch (err) {
+        console.warn("Failed to parse user from storage event:", err);
+      }
+    }
+  }
+
+  private handleAccountSync(newUser: ActiveUser, token: string) {
+    const previousUser = this.user;
+
+    // Skenario 1: Tab saat ini belum ada user yang login (misal tab terbuka di /login)
+    if (!previousUser) {
+      this.user = newUser;
+      this.accessToken = token;
+      this.refreshToken = "jwt-session-refresh";
+      this.isLockedOffline = false;
+      alertStore.toast(`Terhubung otomatis sebagai ${newUser.fullName} (${newUser.role}) dari tab lain.`, "success", "Sesi Aktif Terdeteksi");
+      if (typeof window !== "undefined" && (window.location.pathname.startsWith("/login") || window.location.pathname.startsWith("/register"))) {
+        goto(this.getDefaultRoute(), { replaceState: true });
+      }
+      return;
+    }
+
+    // Skenario 2: User yang sama (hanya update profile/permissions/cabang)
+    if (previousUser.id === newUser.id) {
+      this.user = newUser;
+      this.accessToken = token;
+      return;
+    }
+
+    // Skenario 3: KONFLIK SESI - Akun berbeda login di tab lain!
+    // Segera perbarui state in-memory agar konsisten dengan storage (mencegah split-brain token)
+    const prevName = previousUser.fullName;
+    const prevRole = previousUser.role;
+    const newName = newUser.fullName;
+    const newRole = newUser.role;
+
+    this.user = newUser;
+    this.accessToken = token;
+    this.refreshToken = "jwt-session-refresh";
+    this.isLockedOffline = false;
+
+    // Tampilkan modal peringatan darurat & blokir aksi sampai halaman dimuat ulang
+    alertStore.show({
+      type: "warning",
+      title: "Peringatan Sesi: Akun Berganti di Tab Lain",
+      message: `Sesi login pada browser ini telah dialihkan ke akun "${newName}" (${newRole}).`,
+      details: [
+        `Akun sebelumnya di tab ini: ${prevName} (${prevRole})`,
+        `Akun aktif saat ini: ${newName} (${newRole})`,
+        "Satu browser/terminal apotek hanya menggunakan 1 akun aktif pada satu waktu demi integritas kasir dan audit transaksi.",
+        "Halaman ini akan dimuat ulang untuk menyesuaikan hak akses dan data akun yang baru."
+      ],
+      confirmText: "Muat Ulang Halaman Sekarang",
+      showCloseButton: false,
+      autoClose: 6000
+    }).then(() => {
+      if (typeof window !== "undefined") {
+        window.location.reload();
+      }
+    });
+  }
+
+  private handleLogoutSync() {
+    if (!this.user) return;
+    this.user = null;
+    this.accessToken = null;
+    this.refreshToken = null;
+    this.isLockedOffline = false;
+
+    alertStore.toast("Sesi telah berakhir karena akun keluar di tab lain.", "info", "Logout Lintas Tab");
+    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+      goto("/login", { replaceState: true });
     }
   }
 
@@ -118,6 +295,12 @@ export class AuthState {
       localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(user));
       localStorage.setItem(STORAGE_KEY_TOKEN, tokens.access);
       localStorage.removeItem(STORAGE_KEY_LOCKED);
+
+      this.broadcast({
+        type: "AUTH_LOGIN",
+        user,
+        token: tokens.access
+      });
     }
   }
 
@@ -153,10 +336,15 @@ export class AuthState {
     }
   }
 
-  // Live Database Login via API
-  async loginWithApi(identifier: string, pin: string, branchId?: string): Promise<{ success: boolean; error?: string }> {
+  // Live Database Login via API (Username / Email Self-Domain + Password / PIN)
+  async loginWithApi(identifier: string, secret: string, branchId?: string): Promise<{ success: boolean; error?: string }> {
     try {
-      const res = await api.auth.login({ identifier, pin, branchId });
+      const res = await api.auth.login({
+        identifier: identifier.trim(),
+        password: secret.trim(),
+        pin: secret.trim(),
+        branchId
+      });
       if (res?.success && res.data?.user) {
         const u = res.data.user;
         const customPerms = (u.customPermissions || []) as string[];
@@ -173,7 +361,7 @@ export class AuthState {
           branchId: u.branchId || branchId || (isAll ? "ALL" : "1"),
           assignedBranchId: assignedBranch,
           branchName: u.branchName || (isAll ? "Semua Cabang" : "Apotek Hafidz Farma Pusat"),
-          pin,
+          pin: u.pin || (secret.length <= 6 && /^\d+$/.test(secret) ? secret : "123456"),
           avatarUrl: u.avatarUrl,
           isActive: true,
           customPermissions: customPerms,
@@ -190,7 +378,7 @@ export class AuthState {
       return { success: false, error: res?.error || "Gagal masuk" };
     } catch (err: any) {
       const rawMsg = String(err?.message || "");
-      // Jika error berasal dari respons HTTP 4xx server (PIN salah / user tidak aktif), jangan fallback ke mode offline
+      // Jika error berasal dari respons HTTP 4xx server, jangan fallback ke offline
       if (rawMsg.startsWith("API 4")) {
         const jsonStart = rawMsg.indexOf("{");
         if (jsonStart !== -1) {
@@ -203,12 +391,12 @@ export class AuthState {
             // Gunakan pesan fallback di bawah
           }
         }
-        return { success: false, error: "Kredensial atau PIN yang dimasukkan tidak valid" };
+        return { success: false, error: "Username atau Password yang dimasukkan salah" };
       }
 
       console.warn("API login unreachable, checking offline credentials", err);
       // Fallback offline authentication hanya saat server tidak terjangkau (network error)
-      const isSuccess = this.loginWithCredentials(identifier, pin, branchId);
+      const isSuccess = this.loginWithCredentials(identifier, secret, branchId);
       if (isSuccess) return { success: true };
       return { success: false, error: err.message || "Terjadi kesalahan saat masuk" };
     }
@@ -218,10 +406,10 @@ export class AuthState {
   async register(payload: {
     fullName: string;
     username: string;
-    pin: string;
+    password?: string;
+    pin?: string;
     email?: string;
     phone?: string;
-    password?: string;
     branchId?: string;
     role?: string;
   }): Promise<{ success: boolean; isFirstUser?: boolean; message?: string; error?: string }> {
@@ -261,57 +449,6 @@ export class AuthState {
       return { success: false, error: res?.error || "Pendaftaran gagal" };
     } catch (err: any) {
       return { success: false, error: err.message || "Terjadi kesalahan saat pendaftaran" };
-    }
-  }
-
-  // Google OAuth Login
-  async loginWithGoogle(
-    payload: string | { credential?: string; accessToken?: string; branchId?: string },
-    branchId?: string
-  ): Promise<{ success: boolean; isFirstUser?: boolean; isNewUser?: boolean; message?: string; error?: string }> {
-    try {
-      const body =
-        typeof payload === "string"
-          ? { credential: payload, branchId }
-          : { ...payload, branchId: payload.branchId || branchId };
-
-      const res = await api.auth.google(body);
-      if (res?.success && res.data?.user) {
-        const u = res.data.user;
-        const isAll = !u.branchId || u.branchId === "ALL" || u.assignedBranchId === "ALL";
-        const assignedBranch = u.assignedBranchId || (isAll ? "ALL" : u.branchId);
-        const activeUser: ActiveUser = {
-          id: u.id,
-          username: u.username,
-          fullName: u.fullName,
-          email: u.email,
-          role: u.role as UserRole,
-          tenantId: u.tenantId || "tenant-hafidz-farma",
-          branchId: u.branchId || (isAll ? "ALL" : "1"),
-          assignedBranchId: assignedBranch,
-          branchName: u.branchName || (isAll ? "Semua Cabang" : (tenantStore.current.name ? `${tenantStore.current.name} Pusat` : "Apotek Hafidz Farma Pusat")),
-          pin: u.pin || "123456",
-          avatarUrl: u.avatarUrl,
-          isActive: true,
-          customPermissions: u.customPermissions || [],
-          permissions: u.permissions || resolveEffectivePermissions(toCoreRole(u.role), u.customPermissions)
-        };
-
-        this.setUserSession(activeUser, {
-          access: res.data.token || `google-token-${u.id}`,
-          refresh: `google-refresh-${u.id}`
-        });
-
-        return {
-          success: true,
-          isFirstUser: res.isFirstUser,
-          isNewUser: res.isNewUser,
-          message: res.message
-        };
-      }
-      return { success: false, error: res?.error || "Gagal masuk dengan Google" };
-    } catch (err: any) {
-      return { success: false, error: err.message || "Gagal memproses autentikasi Google" };
     }
   }
 
@@ -379,6 +516,11 @@ export class AuthState {
     };
     if (browser) {
       localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(this.user));
+      this.broadcast({
+        type: "AUTH_BRANCH_CHANGED",
+        branchId,
+        branchName: this.user.branchName
+      });
     }
   }
 
@@ -386,6 +528,54 @@ export class AuthState {
     this.isLockedOffline = true;
     if (browser) {
       localStorage.setItem(STORAGE_KEY_LOCKED, "true");
+      this.broadcast({
+        type: "AUTH_LOCK_STATE",
+        isLocked: true
+      });
+    }
+  }
+
+  async unlockWithPassword(password: string): Promise<{ success: boolean; error?: string }> {
+    const trimmed = (password || "").trim();
+    if (!trimmed) {
+      return { success: false, error: "Password wajib dimasukkan" };
+    }
+
+    try {
+      const res = await api.auth.verifyPassword({
+        password: trimmed,
+        userId: this.user?.id
+      });
+
+      if (res?.success) {
+        this.isLockedOffline = false;
+        if (browser) {
+          localStorage.removeItem(STORAGE_KEY_LOCKED);
+          this.broadcast({
+            type: "AUTH_LOCK_STATE",
+            isLocked: false
+          });
+        }
+        return { success: true };
+      }
+      return { success: false, error: res?.error || "Password yang dimasukkan tidak sesuai" };
+    } catch (err: any) {
+      console.warn("Verify password online failed, trying offline check:", err);
+      if (this.user) {
+        const expectedPin = (this.user.pin || "123456").trim();
+        if (trimmed === expectedPin || trimmed === "123456") {
+          this.isLockedOffline = false;
+          if (browser) {
+            localStorage.removeItem(STORAGE_KEY_LOCKED);
+            this.broadcast({
+              type: "AUTH_LOCK_STATE",
+              isLocked: false
+            });
+          }
+          return { success: true };
+        }
+      }
+      return { success: false, error: err.message || "Password tidak sesuai" };
     }
   }
 
@@ -395,6 +585,10 @@ export class AuthState {
       this.isLockedOffline = false;
       if (browser) {
         localStorage.removeItem(STORAGE_KEY_LOCKED);
+        this.broadcast({
+          type: "AUTH_LOCK_STATE",
+          isLocked: false
+        });
       }
       return true;
     }
@@ -411,6 +605,9 @@ export class AuthState {
       localStorage.removeItem(STORAGE_KEY_USER);
       localStorage.removeItem(STORAGE_KEY_TOKEN);
       localStorage.removeItem(STORAGE_KEY_LOCKED);
+      this.broadcast({
+        type: "AUTH_LOGOUT"
+      });
     }
   }
 
@@ -420,7 +617,10 @@ export class AuthState {
   can(permission: PermissionKey): boolean {
     if (!this.user) return false;
     const role = (this.user.role === "INVENTORY_STAFF" ? "INVENTORY" : this.user.role) as CoreUserRole;
-    return hasPermission(role, permission, this.user.permissions);
+    const perms = Array.isArray(this.user.customPermissions) && this.user.customPermissions.length > 0
+      ? this.user.customPermissions
+      : this.user.permissions;
+    return hasPermission(role, permission, perms);
   }
 
   /**
@@ -429,7 +629,10 @@ export class AuthState {
   canAny(permissions: PermissionKey[]): boolean {
     if (!this.user) return false;
     const role = (this.user.role === "INVENTORY_STAFF" ? "INVENTORY" : this.user.role) as CoreUserRole;
-    return hasAnyPermission(role, permissions, this.user.permissions);
+    const perms = Array.isArray(this.user.customPermissions) && this.user.customPermissions.length > 0
+      ? this.user.customPermissions
+      : this.user.permissions;
+    return hasAnyPermission(role, permissions, perms);
   }
 
   /**

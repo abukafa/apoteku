@@ -1,0 +1,27 @@
+FROM oven/bun:1-slim AS base
+WORKDIR /app
+
+# Copy workspace manifests first for optimal Docker layer caching
+COPY package.json bun.lock ./
+COPY apps/backend/package.json ./apps/backend/
+COPY apps/web/package.json ./apps/web/
+COPY packages/core/package.json ./packages/core/
+COPY packages/db/package.json ./packages/db/
+
+RUN bun install --frozen-lockfile
+
+# Copy shared packages and backend source
+COPY tsconfig.base.json ./
+COPY packages/core ./packages/core
+COPY packages/db ./packages/db
+COPY apps/backend ./apps/backend
+
+RUN mkdir -p /app/uploads
+
+ENV NODE_ENV=production
+ENV PORT=3001
+ENV UPLOADS_DIR=/app/uploads
+
+EXPOSE 3001
+
+CMD ["bun", "apps/backend/src/index.ts"]

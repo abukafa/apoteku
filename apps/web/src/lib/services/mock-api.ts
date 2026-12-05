@@ -38,6 +38,10 @@ export interface Product {
   barcode: string;
   name: string;
   genericName?: string;
+  imageUrl?: string | null;
+  composition?: string;
+  dosageForm?: string;
+  sideEffects?: string;
   categoryId: string;
   categoryName: string;
   drugClass: DrugClass;
@@ -50,6 +54,10 @@ export interface Product {
   baseUnit: string;
   defaultPurchaseUnit?: string;
   referenceBuyPriceBase?: number;
+  productType?: "REGULAR" | "COMPOUND" | "BUNDLE" | "SERVICE";
+  totalStock?: number;
+  systemStock?: number;
+  unbatchedDeficit?: number;
   units: ProductUnit[];
   batches: ProductBatch[];
 }
@@ -62,8 +70,15 @@ export interface Branch {
   phone: string;
   address: string;
   sia: string;
+  siaNumber?: string;
   sipa: string;
-  pharmacistName: string;
+  sipaNumber?: string[];
+  sipaExpiry?: string;
+  pharmacistName: string[] | string;
+  nib?: string;
+  npwp?: string;
+  signatureUrl?: string;
+  stampUrl?: string;
 }
 
 export interface Category {
@@ -109,10 +124,13 @@ export interface CashierShift {
   id: string;
   branchId: string;
   shiftName: string;
+  shiftNumber?: number;
   cashierId: string;
   cashierName: string;
   startTime: string;
   startingCash: number;
+  initialCash?: number;
+  isOpen?: boolean;
   status: 'OPEN' | 'CLOSED';
 }
 
@@ -124,10 +142,12 @@ export interface CartItemBatchAllocation {
 }
 
 export interface CartItem {
+  id?: string;
   productId: string;
   sku: string;
   name: string;
   selectedUnit: string;
+  baseUnit?: string;
   multiplier: number;
   priceTier: PriceTier;
   unitPrice: number;
@@ -136,21 +156,47 @@ export interface CartItem {
   discountAmount: number;
   subtotal: number;
   batches: CartItemBatchAllocation[];
+  isPrescription?: boolean;
+  isConsignment?: boolean;
+  isZeroStockPending?: boolean;
+  dosageInstruction?: string;
+  dosageRules?: string;
+  selectedBatchNo?: string;
+  selectedBatchExp?: string;
+  tuslahAmount?: number;
+  embalaseAmount?: number;
+  isVoided?: boolean;
+  originalQty?: number;
+  voidReason?: string;
 }
 
 export interface CheckoutPayload {
   branchId: string;
   cashierId: string;
   cashierName: string;
+  cashierShiftId?: string;
   customerId?: string;
   customerName?: string;
+  customerType?: string;
+  patientName?: string;
   doctorId?: string;
   doctorName?: string;
-  paymentMethod: 'CASH' | 'QRIS' | 'DEBIT' | 'TRANSFER' | 'TEMPO';
+  deliveryRecipientPhone?: string;
+  deliveryRecipientAddress?: string;
+  deliveryAddress?: string;
+  deliveryCourier?: string;
+  shippingCost?: number;
+  shippingCourier?: string;
+  serviceFee?: number;
+  serviceFeeNote?: string;
+  paymentMethod: 'CASH' | 'QRIS' | 'DEBIT' | 'EDC_DEBIT' | 'EDC_CREDIT' | 'TRANSFER' | 'TEMPO';
   items: CartItem[];
   subtotal: number;
   invoiceDiscount: number;
   taxAmount: number;
+  taxPercent?: number;
+  tuslahAmount?: number;
+  embalaseAmount?: number;
   roundingAmount: number;
   grandTotal: number;
   cashPaid: number;
@@ -179,12 +225,14 @@ const DEFAULT_CATEGORIES: Category[] = [
   { id: "cat-5", name: "Herbal & Suplemen", code: "HERBAL", description: "Jamu, herbal terstandar & fitofarmaka" }
 ];
 
+const DEFAULT_DOCTORS: Doctor[] = [];
+
 class MockApiService {
   private products: Product[] = [];
   private branches: Branch[] = [];
   private categories: Category[] = DEFAULT_CATEGORIES;
   private customers: Customer[] = [];
-  private doctors: Doctor[] = [];
+  private doctors: Doctor[] = DEFAULT_DOCTORS;
   private suppliers: Supplier[] = [];
   private shifts: CashierShift[] = [];
   private users: ActiveUser[] = [];
@@ -193,6 +241,11 @@ class MockApiService {
   private loadedBranchId: string | undefined = undefined;
   private isSuppliersLoaded = false;
   private loadPromise: Promise<void> | null = null;
+
+  invalidateCache(): void {
+    this.isLoadedFromApi = false;
+    this.loadedBranchId = undefined;
+  }
 
   async ensureDataLoaded(branchId?: string, force = false): Promise<void> {
     while (this.loadPromise) {
@@ -223,6 +276,13 @@ class MockApiService {
             const list = stocksByProductId.get(s.productId) || [];
             list.push(s);
             stocksByProductId.set(s.productId, list);
+          }
+
+          const bundleItemsByBundleId = new Map<string, any[]>();
+          for (const bi of d.bundleItems || []) {
+            const list = bundleItemsByBundleId.get(bi.bundleProductId) || [];
+            list.push(bi);
+            bundleItemsByBundleId.set(bi.bundleProductId, list);
           }
 
           if (Array.isArray(d.products) && d.products.length > 0) {
@@ -287,24 +347,90 @@ class MockApiService {
                 buyPrice: Number(b.buyPrice || 0)
               }));
 
+              const prodStocks = stocksByProductId.get(p.id) || [];
+              const rawTotalQtyBase = prodStocks.length > 0
+                ? prodStocks.reduce((acc: number, s: any) => acc + Number(s.totalQtyBase ?? 0), 0)
+                : null;
+              const unbatchedDeficit = prodStocks.reduce((acc: number, s: any) => acc + Number(s.unbatchedQtyBase ?? 0), 0);
+
+              const finalSystemStock = rawTotalQtyBase !== null
+                ? rawTotalQtyBase
+                : mappedBatches.reduce((acc: number, b: any) => acc + (Number(b.stock) || 0), 0);
+
               if (mappedBatches.length === 0) {
-                const prodStocks = stocksByProductId.get(p.id) || [];
-                const totalStock = prodStocks.reduce(
-                  (acc: number, s: any) => acc + Number(s.totalQtyBase || s.unbatchedQtyBase || 0),
-                  0
-                );
-                if (totalStock > 0) {
+                if (finalSystemStock > 0) {
                   mappedBatches = [
                     {
                       id: `stock-${p.id}`,
                       batchNumber: "STOK-AKTIF",
                       branchId: activeBranchId,
                       expiryDate: "2027-12-31",
-                      stock: totalStock,
-                      buyPrice: 0
+                      stock: finalSystemStock,
+                      buyPrice: Number(p.referenceBuyPriceBase || 0)
+                    }
+                  ];
+                } else if (finalSystemStock < 0) {
+                  mappedBatches = [
+                    {
+                      id: `deficit-${p.id}`,
+                      batchNumber: "PENDING-RECON",
+                      branchId: activeBranchId,
+                      expiryDate: "(Defisit / Rekon)",
+                      stock: finalSystemStock,
+                      buyPrice: Number(p.referenceBuyPriceBase || 0)
+                    }
+                  ];
+                } else {
+                  mappedBatches = [
+                    {
+                      id: `stock-${p.id}`,
+                      batchNumber: "DEFAULT",
+                      branchId: activeBranchId,
+                      expiryDate: "2027-12-31",
+                      stock: 0,
+                      buyPrice: Number(p.referenceBuyPriceBase || 0)
                     }
                   ];
                 }
+              } else if (finalSystemStock < 0 && !mappedBatches.some((b) => b.batchNumber === "PENDING-RECON")) {
+                // Jika sudah ada batch reguler tapi saldo sistem defisit, tambahkan batch penampung defisit
+                mappedBatches.push({
+                  id: `deficit-${p.id}`,
+                  batchNumber: "PENDING-RECON",
+                  branchId: activeBranchId,
+                  expiryDate: "(Defisit / Rekon)",
+                  stock: finalSystemStock,
+                  buyPrice: 0
+                });
+              }
+
+              if (mappedBatches.length === 0 && (p.productType === "BUNDLE" || bundleItemsByBundleId.has(p.id))) {
+                const items = bundleItemsByBundleId.get(p.id) || [];
+                let availableBundleStock = items.length > 0 ? Infinity : 0;
+                for (const item of items) {
+                  const reqQty = Number(item.quantity) || 1;
+                  const cBatches = batchesByProductId.get(item.componentProductId) || [];
+                  let cStock = cBatches.reduce((acc, b) => acc + (Number(b.qtyBase) || 0), 0);
+                  if (cStock === 0) {
+                    const cStocks = stocksByProductId.get(item.componentProductId) || [];
+                    cStock = cStocks.reduce((acc, s) => acc + (Number(s.totalQtyBase || s.unbatchedQtyBase) || 0), 0);
+                  }
+                  const possible = reqQty > 0 ? Math.floor(cStock / reqQty) : 0;
+                  if (possible < availableBundleStock) {
+                    availableBundleStock = possible;
+                  }
+                }
+                if (availableBundleStock === Infinity) availableBundleStock = 0;
+                mappedBatches = [
+                  {
+                    id: `virt-batch-${p.id}`,
+                    batchNumber: "PAKET-BUNDLE",
+                    branchId: activeBranchId,
+                    expiryDate: "2029-12-31",
+                    stock: availableBundleStock,
+                    buyPrice: 0
+                  }
+                ];
               }
 
               return {
@@ -313,6 +439,10 @@ class MockApiService {
                 barcode: p.barcode || "",
                 name: p.name,
                 genericName: p.activeSubstance || undefined,
+                imageUrl: p.imageUrl || null,
+                composition: p.composition || "",
+                dosageForm: p.dosageForm || "",
+                sideEffects: p.sideEffects || "",
                 categoryId,
                 categoryName,
                 drugClass: (rawClass === "KERAS"
@@ -328,12 +458,16 @@ class MockApiService {
                   rawClass === "KERAS" || rawClass === "NARKOTIKA" || rawClass === "PSIKOTROPIKA",
                 isConsignment: Boolean(p.isConsignment),
                 manufacturer: "PBF Terdaftar",
-                description: p.activeSubstance || p.name,
-                indication: p.indication || "Sesuai anjuran medis",
-                dosage: p.defaultDosage || "3x1 Sehari",
+                description: p.description || "",
+                indication: p.indications || p.indication || "",
+                dosage: p.defaultDosage || "",
+                productType: (p.productType || "REGULAR") as any,
                 baseUnit: p.baseUnit || "PCS",
                 defaultPurchaseUnit: p.defaultPurchaseUnit || undefined,
                 referenceBuyPriceBase: Number(p.referenceBuyPriceBase || 0),
+                totalStock: finalSystemStock,
+                systemStock: finalSystemStock,
+                unbatchedDeficit: unbatchedDeficit,
                 units: mappedUnits,
                 batches: mappedBatches
               };
@@ -408,7 +542,7 @@ class MockApiService {
   async getDoctors(searchQuery?: string): Promise<Doctor[]> {
     try {
       const res = await api.prescription.listDoctors();
-      if (res?.success && Array.isArray(res.data)) {
+      if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
         this.doctors = res.data;
       }
     } catch (_) {}
@@ -418,6 +552,7 @@ class MockApiService {
       (d) =>
         d.name.toLowerCase().includes(q) ||
         d.sip.toLowerCase().includes(q) ||
+        (d.specialization && d.specialization.toLowerCase().includes(q)) ||
         (d.hospital ? d.hospital.toLowerCase().includes(q) : false)
     );
   }
@@ -549,9 +684,10 @@ class MockApiService {
       );
     }
 
+    const shouldFilterBranch = Boolean(branchId && branchId !== "ALL");
     return result.map((p) => {
-      const branchBatches = branchId
-        ? p.batches.filter((b) => b.branchId === branchId)
+      const branchBatches = shouldFilterBranch
+        ? p.batches.filter((b) => b.branchId === branchId || (branchId === "1" && (b.branchId === this.loadedBranchId || !b.branchId)) || p.productType === "BUNDLE")
         : p.batches;
       return {
         ...p,
@@ -560,7 +696,7 @@ class MockApiService {
     });
   }
 
-  async getProductByBarcode(barcode: string, branchId = '1'): Promise<Product | null> {
+  async getProductByBarcode(barcode: string, branchId?: string): Promise<Product | null> {
     await this.ensureDataLoaded(branchId);
     const trimmed = barcode.trim();
     const product = this.products.find(
@@ -568,19 +704,25 @@ class MockApiService {
     );
     if (!product) return null;
 
-    const branchBatches = product.batches.filter((b) => b.branchId === branchId);
+    const shouldFilterBranch = Boolean(branchId && branchId !== "ALL");
+    const branchBatches = shouldFilterBranch
+      ? product.batches.filter((b) => b.branchId === branchId || (branchId === "1" && (b.branchId === this.loadedBranchId || !b.branchId)) || product.productType === "BUNDLE")
+      : product.batches;
     return {
       ...product,
       batches: branchBatches
     };
   }
 
-  async getProductById(id: string, branchId = '1'): Promise<Product | null> {
+  async getProductById(id: string, branchId?: string): Promise<Product | null> {
     await this.ensureDataLoaded(branchId);
     const product = this.products.find((p) => p.id === id);
     if (!product) return null;
 
-    const branchBatches = product.batches.filter((b) => b.branchId === branchId);
+    const shouldFilterBranch = Boolean(branchId && branchId !== "ALL");
+    const branchBatches = shouldFilterBranch
+      ? product.batches.filter((b) => b.branchId === branchId || (branchId === "1" && (b.branchId === this.loadedBranchId || !b.branchId)) || product.productType === "BUNDLE")
+      : product.batches;
     return {
       ...product,
       batches: branchBatches
@@ -590,14 +732,15 @@ class MockApiService {
   async checkoutSale(payload: CheckoutPayload): Promise<CheckoutResult> {
     await delay(100);
 
-    // Generate Invoice Number format: INV/YYYYMMDD/{BRANCH}/{SEQ}
+    // Gunakan nomor faktur dari payload jika ada, atau buat format standar: INV/YYYYMMDD/{SEQ}
     const today = new Date();
     const ymd = today.toISOString().slice(0, 10).replace(/-/g, '');
     const randomSeq = Math.floor(1000 + Math.random() * 9000);
-    const invoiceNumber = `INV/${ymd}/${payload.branchId}/${randomSeq}`;
+    const invoiceNumber = (payload as any).invoiceNo || (payload as any).invoiceNumber || `INV/${ymd}/${randomSeq}`;
 
-    // Kurangi stok di memory mock data
+    // Kurangi stok di memory mock data (hanya untuk item aktif, lewati item yang dinolkan)
     for (const item of payload.items) {
+      if (item.isVoided || item.quantity <= 0) continue;
       const product = this.products.find((p) => p.id === item.productId);
       if (product) {
         for (const alloc of item.batches) {
@@ -609,29 +752,18 @@ class MockApiService {
       }
     }
 
-    // Queue to networkStore for automatic synchronization to PostgreSQL database!
-    if (browser) {
-      try {
-        const { networkStore } = await import("../stores/networkStore.svelte.js");
-        await networkStore.queueSale({
-          id: crypto.randomUUID(),
-          invoiceNo: invoiceNumber,
-          payload: {
-            ...payload,
-            branchId: payload.branchId
-          }
-        });
-      } catch (e) {
-        console.warn("Failed to queue sale to networkStore:", e);
-      }
-    }
+    // Catatan: networkStore.queueSale dikelola secara terpusat oleh pemanggil (pos/+page.svelte)
+    // agar sinkronisasi ke PostgreSQL tidak terjadi dua kali (mencegah transaksi double/duplikat).
 
     return {
       success: true,
       invoiceNumber,
       transactionTime: new Date().toISOString(),
       message: 'Transaksi kasir berhasil dicatat!',
-      payload
+      payload: {
+        ...payload,
+        invoiceNo: invoiceNumber
+      } as any
     };
   }
 

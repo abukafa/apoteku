@@ -72,6 +72,7 @@
     drugSubtotal: number;
     totalPrice: number;
     status: "DRAFT" | "VERIFIED" | "DISPENSED";
+    dispensedAt?: string | null;
     prescriptionImageUrl?: string | null;
     notes: string;
     verifiedByName?: string | null;
@@ -100,6 +101,29 @@
 
   function formatTodayDdMmYyyy(): string {
     return new Date().toLocaleDateString("id-ID");
+  }
+
+  function parseDateSafe(value?: string | Date | null): Date | null {
+    if (!value) return null;
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+    const trimmed = String(value).trim();
+    if (!trimmed) return null;
+    const ymdMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+    if (ymdMatch) {
+      const [, y, m, d, hh = "0", mm = "0", ss = "0"] = ymdMatch;
+      return new Date(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), Number(ss));
+    }
+    const parsed = new Date(trimmed);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  function isSameLocalDay(date: Date | null, ref: Date): boolean {
+    if (!date) return false;
+    return (
+      date.getFullYear() === ref.getFullYear() &&
+      date.getMonth() === ref.getMonth() &&
+      date.getDate() === ref.getDate()
+    );
   }
 
   function defaultBudIsoDate(daysAhead = 30): string {
@@ -219,14 +243,21 @@
     type: "PUTIH" as "PUTIH" | "BIRU"
   });
 
+  function getBranchPrimaryPharmacist(br: any): string {
+    if (!br) return "";
+    if (Array.isArray(br.pharmacistName)) return br.pharmacistName.filter(Boolean)[0] || "";
+    return typeof br.pharmacistName === "string" ? br.pharmacistName : "";
+  }
+
   // Sinkronkan identitas cabang & apoteker ke etiket selama user belum mengklik cetak resep tertentu
   $effect(() => {
     if (activeBranchObj && !selectedEtiket.recipeNumber) {
       selectedEtiket.branchName = activeBranchObj.name || tenantStore.current.name;
-      selectedEtiket.branchAddress = activeBranchObj.address || "";
-      selectedEtiket.branchPhone = activeBranchObj.phone || "";
-    }
-    if (authStore.user?.fullName) {
+      selectedEtiket.branchAddress = activeBranchObj.address || tenantStore.current.address || "";
+      selectedEtiket.branchPhone = activeBranchObj.phone || tenantStore.current.phone || "";
+      const brPharmacist = getBranchPrimaryPharmacist(activeBranchObj);
+      selectedEtiket.pharmacistName = brPharmacist || authStore.user?.fullName || tenantStore.current.pharmacistName;
+    } else if (authStore.user?.fullName && !selectedEtiket.pharmacistName) {
       selectedEtiket.pharmacistName = authStore.user.fullName;
     }
   });
@@ -514,13 +545,20 @@
       if (branchRes?.success && Array.isArray(branchRes.data)) {
         branches = branchRes.data;
         if (!isPrivilegedBranchSwitcher) {
-          const matchedUserBranch = branches.find((b) => b.id === authStore.user?.branchId);
+          const matchedUserBranch = branches.find(
+            (b) => b.id === authStore.user?.branchId || b.code === authStore.user?.branchId
+          );
           selectedBranchId = matchedUserBranch?.id || branches[0]?.id || "ALL";
+        } else if (selectedBranchId !== "ALL" && !branches.some((b) => b.id === selectedBranchId)) {
+          const matched = branches.find(
+            (b) => b.code === selectedBranchId || b.code === `HF${selectedBranchId}`
+          );
+          selectedBranchId = matched?.id || "ALL";
         }
         newResepForm.branchId =
           selectedBranchId !== "ALL"
             ? selectedBranchId
-            : authStore.user?.branchId || branches[0]?.id || "";
+            : branches.find((b) => b.id === authStore.user?.branchId)?.id || branches[0]?.id || "";
       }
 
       if (custRes?.success && Array.isArray(custRes.data)) {
@@ -592,25 +630,46 @@
 
   // Reactive Derived Data
   let branchFilteredPrescriptions = $derived(
-    prescriptions.filter(
-      (r) => selectedBranchId === "ALL" || r.branchId === selectedBranchId
-    )
+    prescriptions.filter((r) => {
+      if (selectedBranchId === "ALL") return true;
+      if (r.branchId === selectedBranchId) return true;
+      const matched = branches.find((b) => b.id === selectedBranchId);
+      if (matched && (r.branchId === matched.id || r.branchName === matched.name)) return true;
+      return false;
+    })
   );
 
+  let todayPrescriptions = $derived.by(() => {
+    const now = new Date();
+    return branchFilteredPrescriptions.filter((r) =>
+      isSameLocalDay(parseDateSafe(r.date), now)
+    );
+  });
+
   let racikanCount = $derived(
-    branchFilteredPrescriptions.filter((r) => r.type === "RACIKAN").length
+    todayPrescriptions.filter((r) => r.type === "RACIKAN").length
   );
   let nonRacikanCount = $derived(
-    branchFilteredPrescriptions.filter((r) => r.type === "NON_RACIKAN").length
+    todayPrescriptions.filter((r) => r.type === "NON_RACIKAN").length
   );
   let preparingCount = $derived(
     branchFilteredPrescriptions.filter(
       (r) => r.status === "DRAFT" || r.status === "VERIFIED"
     ).length
   );
-  let dispensedCount = $derived(
-    branchFilteredPrescriptions.filter((r) => r.status === "DISPENSED").length
+  let preparingTodayCount = $derived(
+    todayPrescriptions.filter(
+      (r) => r.status === "DRAFT" || r.status === "VERIFIED"
+    ).length
   );
+  let dispensedCount = $derived.by(() => {
+    const now = new Date();
+    return branchFilteredPrescriptions.filter(
+      (r) =>
+        r.status === "DISPENSED" &&
+        isSameLocalDay(parseDateSafe(r.dispensedAt || r.date), now)
+    ).length;
+  });
 
   let filteredPrescriptions = $derived(
     branchFilteredPrescriptions.filter((r) => {
@@ -1054,12 +1113,16 @@
     r: PrescriptionRecord,
     mode: "per_item" | "combined"
   ): EtiketLabelItem[] {
+    const rxBranch =
+      branches.find((b) => (r.branchId && b.id === r.branchId) || (r.branchName && b.name === r.branchName)) ||
+      activeBranchObj;
+    const rxBranchPharmacist = getBranchPrimaryPharmacist(rxBranch);
     const baseHeader = {
       recipeNumber: r.recipeNumber,
-      branchName: (r.branchName || activeBranchObj?.name || tenantStore.current.name).toUpperCase(),
-      branchAddress: r.branchAddress || activeBranchObj?.address || tenantStore.current.address,
-      branchPhone: r.branchPhone || activeBranchObj?.phone || tenantStore.current.phone,
-      pharmacistName: r.verifiedByName || authStore.user?.fullName || tenantStore.current.pharmacistName,
+      branchName: (r.branchName || rxBranch?.name || tenantStore.current.name).toUpperCase(),
+      branchAddress: r.branchAddress || rxBranch?.address || tenantStore.current.address,
+      branchPhone: r.branchPhone || rxBranch?.phone || tenantStore.current.phone,
+      pharmacistName: r.verifiedByName || rxBranchPharmacist || authStore.user?.fullName || tenantStore.current.pharmacistName,
       patientName: r.patientName,
       instruction: r.instruction || "Sesudah Makan",
       date: r.date.split(" ")[0] || formatTodayDdMmYyyy(),
@@ -1241,8 +1304,8 @@
   <!-- METRIC CARDS -->
   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
     <MetricCard
-      title="Total Resep Terdata"
-      value="{branchFilteredPrescriptions.length} Resep"
+      title="Resep Hari Ini"
+      value="{todayPrescriptions.length} Resep"
       subtext="{racikanCount} Racikan, {nonRacikanCount} Non-Racikan"
       icon={FileText}
       variant="brand"
@@ -1250,14 +1313,16 @@
     <MetricCard
       title="Sedang Disiapkan"
       value="{preparingCount} Resep"
-      subtext="Skrining & peracikan aktif"
+      subtext={preparingTodayCount === preparingCount
+        ? "Skrining & peracikan aktif"
+        : `${preparingTodayCount} hari ini • ${preparingCount} antrean aktif`}
       icon={Clock}
       variant="warning"
     />
     <MetricCard
       title="Selesai (PIO)"
       value="{dispensedCount} Resep"
-      subtext="Diserahkan beserta edukasi"
+      subtext="Diserahkan hari ini beserta edukasi"
       icon={CheckCircle2}
       variant="success"
     />
@@ -1277,7 +1342,7 @@
       onclick={() => (activeTab = "resep")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'resep' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Daftar Resep Masuk ({branchFilteredPrescriptions.length})</span>
+      <span>Resep Masuk ({branchFilteredPrescriptions.length})</span>
       {#if activeTab === "resep"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1288,7 +1353,7 @@
       onclick={() => (activeTab = "etiket")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'etiket' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Generator Etiket Obat</span>
+      <span>Generator Etiket</span>
       {#if activeTab === "etiket"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1299,7 +1364,7 @@
       onclick={() => (activeTab = "konseling")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'konseling' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Dokumentasi PIO & Konseling ({filteredCounselings.length})</span>
+      <span>PIO & Konseling ({filteredCounselings.length})</span>
       {#if activeTab === "konseling"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1331,10 +1396,10 @@
             <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
               <span>Antrian Resep Dokter & Racikan</span>
               <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200/60">
-                {sortedPrescriptions.length} Resep
+                {sortedPrescriptions.length}
               </span>
             </h3>
-            <p class="text-[11px] text-slate-500 font-medium">Verifikasi legalitas skrining resep dokter, perhitungan tuslah/embalase, dan penyiapan obat</p>
+            <p class="text-[11px] text-slate-500 font-medium">Skrining resep dokter, tuslah/embalase</p>
           </div>
         </div>
       {/snippet}
@@ -1432,7 +1497,7 @@
                       class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors shadow-xs"
                       title="Serahkan Obat & Catat Edukasi PIO"
                     >
-                      Serahkan & PIO
+                      Serahkan
                     </button>
                   {/if}
 
@@ -1672,7 +1737,7 @@
             <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
               <span>Log Pelayanan Informasi Obat (PIO)</span>
               <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-[#1d63d8] border border-blue-200/60">
-                {sortedCounselings.length} Catatan PIO
+                {sortedCounselings.length}
               </span>
             </h3>
             <p class="text-[11px] text-slate-500 font-medium">Dokumentasi konseling apoteker kepada pasien, riwayat alergi, dan catatan cara pakai</p>

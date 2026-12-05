@@ -1,265 +1,219 @@
 import { Elysia, t } from "elysia";
 import { db, schema } from "@apoteku/db";
-import { eq, and, desc, asc, sql, inArray } from "drizzle-orm";
+import { eq, and, desc, asc, sql, inArray, or, ilike } from "drizzle-orm";
 import { generateAdjustmentNumber, calculateStockDifference } from "@apoteku/core";
+import { resolveUnbatchedAfterPhysicalAdjust } from "./reconciliation.service.js";
 
-export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
-  .derive(({ headers }) => {
-    const tenantId = (headers["x-tenant-id"] as string) || undefined;
-    const branchId = (headers["x-branch-id"] as string) || undefined;
-    const userId = (headers["x-user-id"] as string) || undefined;
-    return { tenantId, branchId, userId };
-  })
+// Helper konversi branch identifier (UUID, "1", "HF1", dll) ke Branch UUID valid
+async function resolveBranchId(branchParam?: string): Promise<string | undefined> {
+  if (!branchParam || branchParam === "ALL") return undefined;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(branchParam)) {
+    return branchParam;
+  }
+  // Coba cari dari nama atau kode cabang
+  const [b] = await db
+    .select({ id: schema.branches.id })
+    .from(schema.branches)
+    .where(
+      or(
+        eq(schema.branches.code, branchParam),
+        eq(schema.branches.code, `HF${branchParam}`),
+        ilike(schema.branches.name, `%${branchParam}%`)
+      )
+    )
+    .limit(1);
 
-  // 1. GET OPNAME HISTORY
-  .get("/opname", async ({ query, branchId }) => {
-    try {
-      const targetBranch = query.branch_id || branchId;
-      const limit = query.limit ? Number(query.limit) : 100;
+  if (b) return b.id;
 
-      let conditions = [];
-      if (targetBranch && targetBranch !== "ALL") {
-        conditions.push(eq(schema.stockAdjustments.branchId, targetBranch));
-      }
-      const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+  // Fallback ke cabang pertama di sistem
+  const [firstB] = await db.select({ id: schema.branches.id }).from(schema.branches).orderBy(schema.branches.createdAt).limit(1);
+  return firstB?.id;
+}
 
-      const adjustments = await db
-        .select({
-          id: schema.stockAdjustments.id,
-          adjustmentNumber: schema.stockAdjustments.adjustmentNumber,
-          adjustmentDate: schema.stockAdjustments.adjustmentDate,
-          reason: schema.stockAdjustments.reason,
-          status: schema.stockAdjustments.status,
-          branchId: schema.stockAdjustments.branchId,
-          branchName: schema.branches.name,
-          createdAt: schema.stockAdjustments.createdAt
-        })
-        .from(schema.stockAdjustments)
-        .leftJoin(schema.branches, eq(schema.stockAdjustments.branchId, schema.branches.id))
-        .where(whereClause)
-        .orderBy(desc(schema.stockAdjustments.createdAt))
-        .limit(limit);
+// Helper bersama untuk menyimpan lembar opname atau penyesuaian stok
+// Jika forcePending = true (dipanggil dari /quick-count/submit), dokumen dipaksa berstatus PENDING
+// dan dijamin tidak memutasi saldo stok sebelum disetujui supervisor/owner.
+async function executeRecordOpname({
+  body,
+  headerTenantId,
+  headerBranchId,
+  userId,
+  forcePending = false
+}: {
+  body: any;
+  headerTenantId?: string;
+  headerBranchId?: string;
+  userId?: string;
+  forcePending?: boolean;
+}) {
+  try {
+    const isUuid = (val?: string) =>
+      Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
 
-      if (adjustments.length === 0) return { success: true, data: [] };
-
-      const adjIds = adjustments.map((a) => a.id);
-
-      const items = await db
-        .select({
-          id: schema.stockAdjustmentItems.id,
-          adjustmentId: schema.stockAdjustmentItems.adjustmentId,
-          lineNo: schema.stockAdjustmentItems.lineNo,
-          productId: schema.stockAdjustmentItems.productId,
-          productName: schema.products.name,
-          sku: schema.products.sku,
-          unit: schema.products.baseUnit,
-          batchId: schema.stockAdjustmentItems.batchId,
-          batchNumber: schema.productBatches.batchNo,
-          systemQty: schema.stockAdjustmentItems.systemQtyBase,
-          actualQty: schema.stockAdjustmentItems.actualQtyBase,
-          differenceQty: schema.stockAdjustmentItems.differenceQtyBase,
-          costPerUnit: schema.stockAdjustmentItems.costPerUnit,
-          notes: schema.stockAdjustmentItems.notes
-        })
-        .from(schema.stockAdjustmentItems)
-        .leftJoin(schema.products, eq(schema.stockAdjustmentItems.productId, schema.products.id))
-        .leftJoin(schema.productBatches, eq(schema.stockAdjustmentItems.batchId, schema.productBatches.id))
-        .where(inArray(schema.stockAdjustmentItems.adjustmentId, adjIds))
-        .orderBy(schema.stockAdjustmentItems.lineNo);
-
-      const itemsByAdjId = new Map<string, any[]>();
-      for (const it of items) {
-        const arr = itemsByAdjId.get(it.adjustmentId) || [];
-        arr.push({
-          id: it.id,
-          productId: it.productId,
-          productName: it.productName || "Obat",
-          sku: it.sku || "-",
-          unit: it.unit || "TABLET",
-          batchId: it.batchId,
-          batchNumber: it.batchNumber || "-",
-          systemQty: Number(it.systemQty),
-          actualQty: Number(it.actualQty),
-          differenceQty: Number(it.differenceQty),
-          costPerUnit: Number(it.costPerUnit),
-          valueDifference: Number(it.differenceQty) * Number(it.costPerUnit),
-          notes: it.notes || ""
-        });
-        itemsByAdjId.set(it.adjustmentId, arr);
-      }
-
-      return {
-        success: true,
-        data: adjustments.map((a) => ({
-          id: a.id,
-          docNumber: a.adjustmentNumber,
-          date: a.adjustmentDate,
-          branchId: a.branchId,
-          branchName: a.branchName || "Cabang",
-          reason: a.reason,
-          status: a.status,
-          items: itemsByAdjId.get(a.id) || []
-        }))
-      };
-    } catch (err: any) {
-      return { success: false, error: err.message };
+    // 1. Resolve Tenant
+    let tenantId = isUuid(headerTenantId) ? headerTenantId : undefined;
+    if (!tenantId) {
+      const [t] = await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1);
+      if (!t) throw new Error("Tenant aktif tidak ditemukan");
+      tenantId = t.id;
     }
-  })
 
-  // 2. RECORD STOCK OPNAME & AUTO-UPDATE STOCKS & STOCK LEDGER
-  .post("/opname", async ({ body, tenantId: headerTenantId, branchId: headerBranchId, userId }: { body: any; tenantId?: string; branchId?: string; userId?: string }) => {
-    try {
-      const isUuid = (val?: string) =>
-        Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
+    // 2. Resolve Branch
+    let branchId = await resolveBranchId(body.branchId || headerBranchId);
+    if (!branchId) {
+      const [b] = await db.select({ id: schema.branches.id }).from(schema.branches).where(eq(schema.branches.tenantId, tenantId)).limit(1);
+      branchId = b ? b.id : crypto.randomUUID();
+    }
 
-      // 1. Resolve Tenant
-      let tenantId = isUuid(headerTenantId) ? headerTenantId : undefined;
-      if (!tenantId) {
-        const [t] = await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1);
-        if (!t) throw new Error("Tenant aktif tidak ditemukan");
-        tenantId = t.id;
-      }
-
-      // 2. Resolve Branch
-      let branchId = isUuid(body.branchId) ? body.branchId : headerBranchId;
-      if (!branchId) {
-        const [b] = await db.select({ id: schema.branches.id }).from(schema.branches).where(eq(schema.branches.tenantId, tenantId)).limit(1);
-        branchId = b ? b.id : crypto.randomUUID();
-      }
-
-      // 3. Resolve Location
-      let locationId = isUuid(body.locationId) ? body.locationId : undefined;
-      if (!locationId) {
-        const [loc] = await db
+    // 3. Resolve Location
+    let locationId = isUuid(body.locationId) ? body.locationId : undefined;
+    if (!locationId) {
+      const [loc] = await db
+        .select({ id: schema.inventoryLocations.id })
+        .from(schema.inventoryLocations)
+        .where(and(eq(schema.inventoryLocations.branchId, branchId), eq(schema.inventoryLocations.isDefault, true)))
+        .limit(1);
+      if (loc) {
+        locationId = loc.id;
+      } else {
+        const [anyLoc] = await db
           .select({ id: schema.inventoryLocations.id })
           .from(schema.inventoryLocations)
-          .where(and(eq(schema.inventoryLocations.branchId, branchId), eq(schema.inventoryLocations.isDefault, true)))
+          .where(eq(schema.inventoryLocations.branchId, branchId))
           .limit(1);
-        if (loc) {
-          locationId = loc.id;
+        if (anyLoc) {
+          locationId = anyLoc.id;
         } else {
-          const [anyLoc] = await db
-            .select({ id: schema.inventoryLocations.id })
-            .from(schema.inventoryLocations)
-            .where(eq(schema.inventoryLocations.branchId, branchId))
+          locationId = crypto.randomUUID();
+          await db.insert(schema.inventoryLocations).values({
+            id: locationId,
+            tenantId,
+            branchId,
+            code: "DEPO-UTAMA",
+            name: "Etalase Depo Utama",
+            isDefault: true,
+            isActive: true
+          });
+        }
+      }
+    }
+
+    // 4. Resolve User
+    let performedByCandidate = isUuid(userId) ? userId : undefined;
+    if (!performedByCandidate && (userId === "usr-superadmin" || body.performedBy === "usr-superadmin")) {
+      performedByCandidate = "3432e172-c93c-4bbf-b920-83235c2cad79";
+    }
+    if (!performedByCandidate && isUuid(body.performedBy)) {
+      performedByCandidate = body.performedBy;
+    }
+    if (!performedByCandidate) {
+      const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
+      performedByCandidate = u ? u.id : crypto.randomUUID();
+    }
+    const performedBy = performedByCandidate;
+
+    const adjustmentId = crypto.randomUUID();
+    const now = new Date();
+    const isPending = forcePending || body.status === "PENDING";
+    const targetStatus = isPending ? "PENDING" : "COMMITTED";
+
+    const seq = Math.floor(1000 + Math.random() * 9000);
+    const yyyymm = now.toISOString().slice(0, 7).replace("-", "");
+    const adjustmentNumber = body.adjustmentNumber || (isPending ? `OPN-${yyyymm}-${seq}` : generateAdjustmentNumber(seq, now));
+    const adjustmentDate = body.adjustmentDate || now.toISOString().slice(0, 10);
+    const reason = body.reason || (isPending ? "Pencacahan Fisik Opname (Pending Review)" : "Penyesuaian Fisik Stok");
+
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    if (rawItems.length === 0) {
+      throw new Error("Daftar item penyesuaian/SO tidak boleh kosong");
+    }
+
+    // Jalankan transaksi database atomik
+    const result = await db.transaction(async (tx) => {
+      // A. Insert ke stock_adjustments
+      const [createdAdjustment] = await tx
+        .insert(schema.stockAdjustments)
+        .values({
+          id: adjustmentId,
+          tenantId,
+          branchId,
+          locationId,
+          adjustmentNumber,
+          adjustmentDate,
+          reason,
+          status: targetStatus,
+          performedBy,
+          approvedBy: isPending ? null : performedBy
+        })
+        .returning();
+
+      let lineNo = 1;
+      const insertedItems = [];
+
+      for (const item of rawItems) {
+        // Resolve Product
+        let productId = isUuid(item.productId) ? item.productId : undefined;
+        if (!productId && item.productName) {
+          const [p] = await tx
+            .select({ id: schema.products.id })
+            .from(schema.products)
+            .where(sql`${schema.products.name} ILIKE ${item.productName}`)
             .limit(1);
-          if (anyLoc) {
-            locationId = anyLoc.id;
+          if (p) productId = p.id;
+        }
+        if (!productId) {
+          const [firstP] = await tx.select({ id: schema.products.id }).from(schema.products).limit(1);
+          if (!firstP) continue;
+          productId = firstP.id;
+        }
+
+        // Resolve Batch (hindari membuat batch fisik bernama placeholder PENDING-RECON)
+        let batchId: string | null = isUuid(item.batchId) ? item.batchId : null;
+        if (!batchId) {
+          const rawBatchNo = (item.batchNo || item.batchNumber || "DEFAULT").trim().toUpperCase();
+          const cleanBatchNo = rawBatchNo === "PENDING-RECON" || rawBatchNo === "" ? "DEFAULT" : rawBatchNo;
+          const [b] = await tx
+            .select({ id: schema.productBatches.id })
+            .from(schema.productBatches)
+            .where(and(eq(schema.productBatches.productId, productId), eq(schema.productBatches.batchNo, cleanBatchNo)))
+            .limit(1);
+          if (b) {
+            batchId = b.id;
           } else {
-            locationId = crypto.randomUUID();
-            await db.insert(schema.inventoryLocations).values({
-              id: locationId,
+            batchId = crypto.randomUUID();
+            await tx.insert(schema.productBatches).values({
+              id: batchId,
               tenantId,
-              branchId,
-              code: "DEPO-UTAMA",
-              name: "Etalase Depo Utama",
-              isDefault: true,
-              isActive: true
+              productId,
+              batchNo: cleanBatchNo,
+              expiredDate: item.expiredDate || "2027-12-31"
             });
           }
         }
-      }
 
-      // 4. Resolve User
-      let performedBy = isUuid(userId) ? userId : undefined;
-      if (!performedBy) {
-        const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
-        performedBy = u ? u.id : crypto.randomUUID();
-      }
+        const systemQty = Number(item.systemQty || 0);
+        const actualQty = Math.max(0, Number(item.actualQty ?? item.physicalQty ?? 0));
+        const costPerUnit = Number(item.costPerUnit || 0);
+        const discrepancy = calculateStockDifference(systemQty, actualQty, costPerUnit);
+        const diffQty = discrepancy.differenceQty;
+        const notes = item.notes || `Fisik: ${actualQty}, Sistem: ${systemQty}`;
 
-      const adjustmentId = crypto.randomUUID();
-      const now = new Date();
-      const adjustmentNumber = body.adjustmentNumber || generateAdjustmentNumber(undefined, now);
-      const adjustmentDate = body.adjustmentDate || now.toISOString().slice(0, 10);
-      const reason = body.reason || "Stok Opname & Rekonsiliasi Fisik Rutin";
+        // B. Insert ke stock_adjustment_items
+        await tx.insert(schema.stockAdjustmentItems).values({
+          id: crypto.randomUUID(),
+          adjustmentId,
+          productId,
+          batchId,
+          lineNo: lineNo++,
+          systemQtyBase: String(systemQty),
+          actualQtyBase: String(actualQty),
+          differenceQtyBase: String(diffQty),
+          costPerUnit: String(costPerUnit),
+          notes
+        });
 
-      const rawItems = Array.isArray(body.items) ? body.items : [];
-      if (rawItems.length === 0) {
-        throw new Error("Daftar item rekonsiliasi opname tidak boleh kosong");
-      }
-
-      // Jalankan transaksi database atomik
-      const result = await db.transaction(async (tx) => {
-        // A. Insert ke stock_adjustments
-        const [createdAdjustment] = await tx
-          .insert(schema.stockAdjustments)
-          .values({
-            id: adjustmentId,
-            tenantId,
-            branchId,
-            locationId,
-            adjustmentNumber,
-            adjustmentDate,
-            reason,
-            status: "COMMITTED",
-            performedBy
-          })
-          .returning();
-
-        let lineNo = 1;
-        const insertedItems = [];
-
-        for (const item of rawItems) {
-          // Resolve Product
-          let productId = isUuid(item.productId) ? item.productId : undefined;
-          if (!productId && item.productName) {
-            const [p] = await tx
-              .select({ id: schema.products.id })
-              .from(schema.products)
-              .where(sql`${schema.products.name} ILIKE ${item.productName}`)
-              .limit(1);
-            if (p) productId = p.id;
-          }
-          if (!productId) {
-            const [firstP] = await tx.select({ id: schema.products.id }).from(schema.products).limit(1);
-            if (!firstP) continue;
-            productId = firstP.id;
-          }
-
-          // Resolve Batch
-          let batchId: string | null = isUuid(item.batchId) ? item.batchId : null;
-          if (!batchId && (item.batchNo || item.batchNumber)) {
-            const cleanBatchNo = (item.batchNo || item.batchNumber).trim().toUpperCase();
-            const [b] = await tx
-              .select({ id: schema.productBatches.id })
-              .from(schema.productBatches)
-              .where(and(eq(schema.productBatches.productId, productId), eq(schema.productBatches.batchNo, cleanBatchNo)))
-              .limit(1);
-            if (b) {
-              batchId = b.id;
-            } else {
-              batchId = crypto.randomUUID();
-              await tx.insert(schema.productBatches).values({
-                id: batchId,
-                tenantId,
-                productId,
-                batchNo: cleanBatchNo,
-                expiredDate: item.expiredDate || "2027-12-31"
-              });
-            }
-          }
-
-          const systemQty = Number(item.systemQty || 0);
-          const actualQty = Math.max(0, Number(item.actualQty || 0));
-          const costPerUnit = Number(item.costPerUnit || 0);
-          const discrepancy = calculateStockDifference(systemQty, actualQty, costPerUnit);
-          const diffQty = discrepancy.differenceQty;
-          const notes = item.notes || `Fisik: ${actualQty}, Sistem: ${systemQty} (Status: ${discrepancy.status})`;
-
-          // B. Insert ke stock_adjustment_items
-          await tx.insert(schema.stockAdjustmentItems).values({
-            id: crypto.randomUUID(),
-            adjustmentId,
-            productId,
-            batchId,
-            lineNo: lineNo++,
-            systemQtyBase: String(systemQty),
-            actualQtyBase: String(actualQty),
-            differenceQtyBase: String(diffQty),
-            costPerUnit: String(costPerUnit),
-            notes
-          });
-
+        // JIKA STATUS "PENDING", JANGAN SENTUH SALDO FISIK MAUPUN KARTU STOK!
+        if (!isPending) {
           // C. Update Saldo Batch Fisik (branch_batch_stocks)
           if (batchId) {
             const [existingBatchStock] = await tx
@@ -268,7 +222,6 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
               .where(
                 and(
                   eq(schema.branchBatchStocks.branchId, branchId),
-                  eq(schema.branchBatchStocks.locationId, locationId),
                   eq(schema.branchBatchStocks.productId, productId),
                   eq(schema.branchBatchStocks.batchId, batchId)
                 )
@@ -280,8 +233,7 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
                 .update(schema.branchBatchStocks)
                 .set({
                   qtyBase: String(actualQty),
-                  buyPrice: costPerUnit > 0 ? String(costPerUnit) : undefined,
-                  updatedAt: new Date()
+                  updatedAt: now
                 })
                 .where(eq(schema.branchBatchStocks.id, existingBatchStock.id));
             } else {
@@ -294,26 +246,54 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
                 batchId,
                 qtyBase: String(actualQty),
                 buyPrice: String(costPerUnit),
-                updatedAt: new Date()
+                updatedAt: now
               });
             }
           }
 
-          // D. Update Saldo Total Stok Cabang (branch_stocks)
+          // D. Recalculate dan Update Stok Total Cabang (branch_stocks)
+          const allBatchStocks = await tx
+            .select({ qty: schema.branchBatchStocks.qtyBase })
+            .from(schema.branchBatchStocks)
+            .where(
+              and(
+                eq(schema.branchBatchStocks.branchId, branchId),
+                eq(schema.branchBatchStocks.productId, productId)
+              )
+            );
+
+          let newTotalQty = 0;
+          if (allBatchStocks.length > 0) {
+            newTotalQty = allBatchStocks.reduce((sum, b) => sum + Number(b.qty || 0), 0);
+          } else {
+            newTotalQty = actualQty;
+          }
+
           const [existingBranchStock] = await tx
-            .select({ id: schema.branchStocks.id, totalQtyBase: schema.branchStocks.totalQtyBase })
+            .select({
+              id: schema.branchStocks.id,
+              totalQtyBase: schema.branchStocks.totalQtyBase,
+              unbatchedQtyBase: schema.branchStocks.unbatchedQtyBase
+            })
             .from(schema.branchStocks)
-            .where(and(eq(schema.branchStocks.locationId, locationId), eq(schema.branchStocks.productId, productId)))
+            .where(
+              and(
+                eq(schema.branchStocks.branchId, branchId),
+                eq(schema.branchStocks.productId, productId)
+              )
+            )
             .limit(1);
 
           if (existingBranchStock) {
-            const currentTotal = Number(existingBranchStock.totalQtyBase || 0);
-            const newTotal = Math.max(0, currentTotal + diffQty);
+            const prevTotal = Number(existingBranchStock.totalQtyBase || 0);
+            const prevUnbatched = Number(existingBranchStock.unbatchedQtyBase || 0);
+            const { newUnbatched } = resolveUnbatchedAfterPhysicalAdjust(prevUnbatched, prevTotal, newTotalQty);
             await tx
               .update(schema.branchStocks)
               .set({
-                totalQtyBase: String(newTotal),
-                updatedAt: new Date()
+                totalQtyBase: String(newTotalQty),
+                unbatchedQtyBase: String(newUnbatched),
+                updatedAt: now
               })
               .where(eq(schema.branchStocks.id, existingBranchStock.id));
           } else {
@@ -323,9 +303,9 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
               branchId,
               locationId,
               productId,
-              totalQtyBase: String(actualQty),
+              totalQtyBase: String(newTotalQty),
               unbatchedQtyBase: "0",
-              updatedAt: new Date()
+              updatedAt: now
             });
           }
 
@@ -342,38 +322,732 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
               quantityBase: String(diffQty),
               costPerUnit: String(costPerUnit),
               referenceId: adjustmentId,
-              notes: `Stok Opname ${adjustmentNumber}: ${notes}`,
+              notes: `Penyesuaian Stok ${adjustmentNumber}: ${notes}`,
               createdBy: performedBy,
               createdAt: now
             });
           }
+        }
 
-          insertedItems.push({
-            productId,
-            batchId,
-            actualQty,
-            diffQty
+        insertedItems.push({
+          productId,
+          batchId,
+          actualQty,
+          diffQty
+        });
+      }
+
+      return {
+        adjustment: createdAdjustment,
+        itemsCount: insertedItems.length
+      };
+    });
+
+    if (isPending) {
+      return {
+        success: true,
+        message: `Lembar kerja Opname ${adjustmentNumber} berhasil disimpan. Menunggu verifikasi Supervisor di Back-Office.`,
+        data: result
+      };
+    }
+
+    return {
+      success: true,
+      message: `Penyesuaian Stok ${adjustmentNumber} berhasil disimpan. Saldo batch, stok total, dan kartu stok telah sinkron.`,
+      data: result
+    };
+  } catch (err: any) {
+    console.error("[Inventory executeRecordOpname error]:", err);
+    return { success: false, error: err.message };
+  }
+}
+
+export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
+  .derive(({ headers }) => {
+    const tenantId = (headers["x-tenant-id"] as string) || undefined;
+    const branchId = (headers["x-branch-id"] as string) || undefined;
+    const userId = (headers["x-user-id"] as string) || undefined;
+    return { tenantId, branchId, userId };
+  })
+
+  // 1. GET OPNAME HISTORY & PENDING QUICK COUNTS
+  .get(
+    "/opname",
+    async ({ query, branchId }) => {
+      try {
+        const targetBranchRaw = query.branch_id || branchId;
+        const targetBranch = await resolveBranchId(targetBranchRaw);
+        const statusFilter = query.status || "ALL";
+        const limit = query.limit ? Number(query.limit) : 100;
+
+        const conditions = [];
+        if (targetBranch) {
+          conditions.push(eq(schema.stockAdjustments.branchId, targetBranch));
+        }
+        if (statusFilter && statusFilter !== "ALL") {
+          conditions.push(eq(schema.stockAdjustments.status, statusFilter));
+        }
+        const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+        const adjustments = await db
+          .select({
+            id: schema.stockAdjustments.id,
+            adjustmentNumber: schema.stockAdjustments.adjustmentNumber,
+            adjustmentDate: schema.stockAdjustments.adjustmentDate,
+            reason: schema.stockAdjustments.reason,
+            status: schema.stockAdjustments.status,
+            branchId: schema.stockAdjustments.branchId,
+            branchName: schema.branches.name,
+            branchCode: schema.branches.code,
+            locationId: schema.stockAdjustments.locationId,
+            createdAt: schema.stockAdjustments.createdAt,
+            performedBy: schema.stockAdjustments.performedBy,
+            performedByName: schema.users.fullName,
+            approvedBy: schema.stockAdjustments.approvedBy
+          })
+          .from(schema.stockAdjustments)
+          .leftJoin(schema.branches, eq(schema.stockAdjustments.branchId, schema.branches.id))
+          .leftJoin(schema.users, eq(schema.stockAdjustments.performedBy, schema.users.id))
+          .where(whereClause)
+          .orderBy(desc(schema.stockAdjustments.createdAt))
+          .limit(limit);
+
+        if (adjustments.length === 0) return { success: true, data: [] };
+
+        const adjIds = adjustments.map((a) => a.id);
+
+        // Ambil nama approver jika ada
+        const approverIds = adjustments
+          .map((a) => a.approvedBy)
+          .filter((id): id is string => Boolean(id));
+
+        const approversMap = new Map<string, string>();
+        if (approverIds.length > 0) {
+          const approvers = await db
+            .select({ id: schema.users.id, fullName: schema.users.fullName })
+            .from(schema.users)
+            .where(inArray(schema.users.id, approverIds));
+          for (const u of approvers) {
+            approversMap.set(u.id, u.fullName);
+          }
+        }
+
+        const items = await db
+          .select({
+            id: schema.stockAdjustmentItems.id,
+            adjustmentId: schema.stockAdjustmentItems.adjustmentId,
+            lineNo: schema.stockAdjustmentItems.lineNo,
+            productId: schema.stockAdjustmentItems.productId,
+            productName: schema.products.name,
+            sku: schema.products.sku,
+            unit: schema.products.baseUnit,
+            batchId: schema.stockAdjustmentItems.batchId,
+            batchNumber: schema.productBatches.batchNo,
+            expiredDate: schema.productBatches.expiredDate,
+            systemQty: schema.stockAdjustmentItems.systemQtyBase,
+            actualQty: schema.stockAdjustmentItems.actualQtyBase,
+            differenceQty: schema.stockAdjustmentItems.differenceQtyBase,
+            costPerUnit: schema.stockAdjustmentItems.costPerUnit,
+            notes: schema.stockAdjustmentItems.notes
+          })
+          .from(schema.stockAdjustmentItems)
+          .leftJoin(schema.products, eq(schema.stockAdjustmentItems.productId, schema.products.id))
+          .leftJoin(schema.productBatches, eq(schema.stockAdjustmentItems.batchId, schema.productBatches.id))
+          .where(inArray(schema.stockAdjustmentItems.adjustmentId, adjIds))
+          .orderBy(schema.stockAdjustmentItems.lineNo);
+
+        // Untuk item-item pada dokumen PENDING / RECOUNT_REQUESTED, hitung stok saat ini dan mutasi pasca hitung
+        const pendingAdjSet = new Set(
+          adjustments
+            .filter((a) => a.status === "PENDING" || a.status === "RECOUNT_REQUESTED")
+            .map((a) => a.id)
+        );
+
+        const itemsByAdjId = new Map<string, any[]>();
+        const nowMs = Date.now();
+
+        for (const it of items) {
+          const adj = adjustments.find((a) => a.id === it.adjustmentId);
+          const isPending = pendingAdjSet.has(it.adjustmentId);
+
+          let currentStock = Number(it.systemQty);
+          let postCountMovements = 0;
+          let postCountSales = 0;
+
+          if (isPending && adj) {
+            // Cek saldo batch fisik saat ini
+            if (it.batchId) {
+              const [bStock] = await db
+                .select({ qty: schema.branchBatchStocks.qtyBase })
+                .from(schema.branchBatchStocks)
+                .where(
+                  and(
+                    eq(schema.branchBatchStocks.branchId, adj.branchId),
+                    eq(schema.branchBatchStocks.productId, it.productId),
+                    eq(schema.branchBatchStocks.batchId, it.batchId)
+                  )
+                )
+                .limit(1);
+              if (bStock) currentStock = Number(bStock.qty || 0);
+            } else {
+              const [pStock] = await db
+                .select({ qty: schema.branchStocks.totalQtyBase })
+                .from(schema.branchStocks)
+                .where(
+                  and(
+                    eq(schema.branchStocks.branchId, adj.branchId),
+                    eq(schema.branchStocks.productId, it.productId)
+                  )
+                )
+                .limit(1);
+              if (pStock) currentStock = Number(pStock.qty || 0);
+            }
+
+            // Hitung mutasi sejak kasir selesai hitung (createdAt)
+            const ledgerRows = await db
+              .select({
+                qty: schema.stockLedger.quantityBase,
+                type: schema.stockLedger.mutationType
+              })
+              .from(schema.stockLedger)
+              .where(
+                and(
+                  eq(schema.stockLedger.branchId, adj.branchId),
+                  eq(schema.stockLedger.productId, it.productId),
+                  sql`${schema.stockLedger.createdAt} > ${adj.createdAt}`
+                )
+              );
+
+            for (const lr of ledgerRows) {
+              const q = Number(lr.qty || 0);
+              postCountMovements += q;
+              if (q < 0) {
+                postCountSales += Math.abs(q);
+              }
+            }
+          }
+
+          const diffQty = Number(it.differenceQty);
+          const costPerUnit = Number(it.costPerUnit || 0);
+          const recommendedFinalStock = isPending ? Math.max(0, currentStock + diffQty) : Number(it.actualQty);
+
+          const hoursSinceCount = adj
+            ? Math.round((nowMs - new Date(adj.createdAt).getTime()) / (1000 * 3600))
+            : 0;
+
+          const arr = itemsByAdjId.get(it.adjustmentId) || [];
+          arr.push({
+            id: it.id,
+            productId: it.productId,
+            productName: it.productName || "Obat",
+            sku: it.sku || "-",
+            unit: it.unit || "TABLET",
+            batchId: it.batchId,
+            batchNumber: it.batchNumber || "-",
+            expiredDate: it.expiredDate || "-",
+            systemQty: Number(it.systemQty),
+            actualQty: Number(it.actualQty),
+            differenceQty: diffQty,
+            costPerUnit,
+            valueDifference: diffQty * costPerUnit,
+            notes: it.notes || "",
+            // Field khusus Rekonsiliasi Delta Pasca-Hitung
+            currentStock,
+            postCountMovements,
+            postCountSales,
+            recommendedFinalStock,
+            hoursSinceCount,
+            isStale: hoursSinceCount >= 24
           });
+          itemsByAdjId.set(it.adjustmentId, arr);
         }
 
         return {
-          adjustment: createdAdjustment,
-          itemsCount: insertedItems.length
+          success: true,
+          data: adjustments.map((a) => {
+            const docItems = itemsByAdjId.get(a.id) || [];
+            const hoursAgo = Math.round((nowMs - new Date(a.createdAt).getTime()) / (1000 * 3600));
+
+            return {
+              id: a.id,
+              docNumber: a.adjustmentNumber,
+              date: a.adjustmentDate,
+              createdAt: a.createdAt,
+              branchId: a.branchId,
+              branchCode: a.branchCode || "-",
+              branchName: a.branchName || "Cabang",
+              locationId: a.locationId,
+              reason: a.reason,
+              status: a.status,
+              performedBy: a.performedBy,
+              performedByName: a.performedByName || "Petugas Apotek",
+              operator: a.performedByName || "Petugas Apotek",
+              approvedBy: a.approvedBy,
+              approvedByName: a.approvedBy ? approversMap.get(a.approvedBy) || "Supervisor" : null,
+              hoursAgo,
+              isStale: a.status === "PENDING" && hoursAgo >= 24,
+              items: docItems
+            };
+          })
         };
+      } catch (err: any) {
+        console.error("[Inventory GET /opname error]:", err);
+        return { success: false, error: err.message, data: [] };
+      }
+    },
+    {
+      query: t.Object({
+        branch_id: t.Optional(t.String()),
+        status: t.Optional(t.String()),
+        limit: t.Optional(t.Numeric())
+      })
+    }
+  )
+
+  // 2. SEARCH PRODUK UNTUK SO KILAT (MOBILE SCANNER)
+  .get(
+    "/quick-count/search",
+    async ({ query, branchId: headerBranchId }) => {
+      try {
+        const q = (query.q || "").trim();
+        const rawBranch = query.branch_id || headerBranchId;
+        const branchId = await resolveBranchId(rawBranch);
+
+        if (!q) {
+          return { success: true, data: [] };
+        }
+
+        // Cari obat berdasarkan barcode persis, substring barcode, variasi tanpa leading zero, SKU, atau nama
+        const cleanQ = q.replace(/^0+/, "");
+        const searchConditions = [
+          eq(schema.products.barcode, q),
+          eq(schema.products.sku, q),
+          ilike(schema.products.name, `%${q}%`)
+        ];
+        if (q.length >= 4) {
+          searchConditions.push(ilike(schema.products.barcode, `%${q}%`));
+        }
+        if (cleanQ && cleanQ !== q) {
+          searchConditions.push(eq(schema.products.barcode, cleanQ));
+          searchConditions.push(eq(schema.products.sku, cleanQ));
+          if (cleanQ.length >= 4) {
+            searchConditions.push(ilike(schema.products.barcode, `%${cleanQ}%`));
+          }
+        }
+
+        const matchedProducts = await db
+          .select({
+            id: schema.products.id,
+            sku: schema.products.sku,
+            barcode: schema.products.barcode,
+            name: schema.products.name,
+            activeSubstance: schema.products.activeSubstance,
+            dosageForm: schema.products.dosageForm,
+            rackLocation: schema.products.rackLocation,
+            drugClass: schema.products.drugClass,
+            baseUnit: schema.products.baseUnit,
+            referenceBuyPriceBase: schema.products.referenceBuyPriceBase
+          })
+          .from(schema.products)
+          .where(
+            and(
+              eq(schema.products.isActive, true),
+              or(...searchConditions)
+            )
+          )
+          .limit(15);
+
+        if (matchedProducts.length === 0) {
+          return { success: true, data: [] };
+        }
+
+        const productIds = matchedProducts.map((p) => p.id);
+
+        // Ambil Multi-Satuan Produk
+        const units = await db
+          .select({
+            id: schema.productUnits.id,
+            productId: schema.productUnits.productId,
+            unitName: schema.productUnits.unitName,
+            conversionFactor: schema.productUnits.conversionFactor,
+            isBaseUnit: schema.productUnits.isBaseUnit
+          })
+          .from(schema.productUnits)
+          .where(inArray(schema.productUnits.productId, productIds));
+
+        // Ambil Batch aktif dan stok saat ini di cabang
+        const batches = await db
+          .select({
+            batchId: schema.productBatches.id,
+            productId: schema.productBatches.productId,
+            batchNo: schema.productBatches.batchNo,
+            expiredDate: schema.productBatches.expiredDate,
+            stockQty: schema.branchBatchStocks.qtyBase,
+            buyPrice: schema.branchBatchStocks.buyPrice
+          })
+          .from(schema.productBatches)
+          .leftJoin(
+            schema.branchBatchStocks,
+            and(
+              eq(schema.branchBatchStocks.batchId, schema.productBatches.id),
+              branchId ? eq(schema.branchBatchStocks.branchId, branchId) : sql`TRUE`
+            )
+          )
+          .where(inArray(schema.productBatches.productId, productIds))
+          .orderBy(schema.productBatches.expiredDate);
+
+        // Kelompokkan data per produk
+        const result = matchedProducts.map((p) => {
+          const prodUnits = units.filter((u) => u.productId === p.id);
+          // Selalu pastikan baseUnit ada di pilihan satuan
+          const hasBaseInUnits = prodUnits.some((u) => u.unitName.toUpperCase() === p.baseUnit.toUpperCase());
+          const allUnits = [...prodUnits];
+          if (!hasBaseInUnits) {
+            allUnits.unshift({
+              id: `base-${p.id}`,
+              productId: p.id,
+              unitName: p.baseUnit,
+              conversionFactor: "1",
+              isBaseUnit: true
+            });
+          }
+
+          const prodBatches = batches.filter((b) => b.productId === p.id).map((b) => ({
+            id: b.batchId,
+            batchNo: b.batchNo || "NO-BATCH",
+            expiredDate: b.expiredDate || "-",
+            currentStock: Number(b.stockQty || 0),
+            buyPrice: Number(b.buyPrice || p.referenceBuyPriceBase || 0)
+          }));
+
+          return {
+            id: p.id,
+            sku: p.sku,
+            barcode: p.barcode || "",
+            name: p.name,
+            activeSubstance: p.activeSubstance || "",
+            dosageForm: p.dosageForm || "Tablet",
+            rackLocation: p.rackLocation || "-",
+            drugClass: p.drugClass,
+            baseUnit: p.baseUnit,
+            referenceBuyPriceBase: Number(p.referenceBuyPriceBase || 0),
+            units: allUnits.map((u) => ({
+              id: u.id,
+              unitName: u.unitName,
+              conversionFactor: Number(u.conversionFactor || 1),
+              isBaseUnit: Boolean(u.isBaseUnit)
+            })),
+            batches: prodBatches
+          };
+        });
+
+        return { success: true, data: result };
+      } catch (err: any) {
+        console.error("[Quick Count Search error]:", err);
+        return { success: false, error: err.message, data: [] };
+      }
+    },
+    {
+      query: t.Object({
+        q: t.String(),
+        branch_id: t.Optional(t.String())
+      })
+    }
+  )
+
+  // 2b. GET SERVER LAN NETWORK INFO (UNTUK QR CODE SCANNER HP)
+  .get("/quick-count/network-info", async () => {
+    try {
+      const os = await import("node:os");
+      const ifaces = os.networkInterfaces();
+      const candidates: { name: string; address: string }[] = [];
+
+      for (const name of Object.keys(ifaces)) {
+        const lower = name.toLowerCase();
+        if (
+          lower.includes("vmware") ||
+          lower.includes("virtualbox") ||
+          lower.includes("vethernet") ||
+          lower.includes("loopback") ||
+          lower.includes("wsl") ||
+          lower.includes("docker")
+        ) {
+          continue;
+        }
+        for (const iface of ifaces[name] || []) {
+          if (iface.family === "IPv4" && !iface.internal) {
+            candidates.push({ name, address: iface.address });
+          }
+        }
+      }
+
+      candidates.sort((a, b) => {
+        const aScore = a.name.toLowerCase().includes("wi-fi") || a.name.toLowerCase().includes("ethernet") ? 1 : 2;
+        const bScore = b.name.toLowerCase().includes("wi-fi") || b.name.toLowerCase().includes("ethernet") ? 1 : 2;
+        return aScore - bScore;
+      });
+
+      const primaryIp = candidates[0]?.address || "127.0.0.1";
+      const configuredUrl = (process.env.APP_URL || process.env.PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
+      return {
+        success: true,
+        data: {
+          configuredUrl: configuredUrl || null,
+          primaryIp,
+          interfaces: candidates
+        }
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message, data: { primaryIp: "127.0.0.1", interfaces: [] } };
+    }
+  })
+
+  // Helper bersama untuk menyimpan lembar opname atau penyesuaian stok
+  // Jika forcePending = true (dipanggil dari /quick-count/submit), dokumen dipaksa berstatus PENDING
+  // dan dijamin tidak memutasi saldo stok sebelum disetujui supervisor/owner.
+
+  // 3a. RECORD STOCK OPNAME (SUPERVISOR / OWNER DENGAN IZIN OPNAME / ADJUST)
+  .post("/opname", async ({ body, tenantId: headerTenantId, branchId: headerBranchId, userId }: { body: any; tenantId?: string; branchId?: string; userId?: string }) => {
+    return executeRecordOpname({ body, headerTenantId, headerBranchId, userId, forcePending: false });
+  })
+
+  // 3b. SUBMIT LEMBAR PENCACAHAN FISIK OPNAME (BISA DIAKSES OLEH SEMUA USER / KASIR LAPANGAN TANPA HAK APPROVAL)
+  .post("/quick-count/submit", async ({ body, tenantId: headerTenantId, branchId: headerBranchId, userId }: { body: any; tenantId?: string; branchId?: string; userId?: string }) => {
+    return executeRecordOpname({ body, headerTenantId, headerBranchId, userId, forcePending: true });
+  })
+
+  // 4. APPROVE SO KILAT DENGAN RUMUS DELTA RECONCILIATION
+  .post("/opname/:id/approve", async ({ params, userId }: { params: { id: string }; userId?: string }) => {
+    try {
+      const adjustmentId = params.id;
+
+      // 1. Ambil header dokumen
+      const [adjustment] = await db
+        .select()
+        .from(schema.stockAdjustments)
+        .where(eq(schema.stockAdjustments.id, adjustmentId))
+        .limit(1);
+
+      if (!adjustment) {
+        return { success: false, error: "Dokumen opname tidak ditemukan" };
+      }
+
+      if (adjustment.status !== "PENDING" && adjustment.status !== "RECOUNT_REQUESTED") {
+        return { success: false, error: `Dokumen sudah dalam status ${adjustment.status}, tidak dapat disetujui ulang.` };
+      }
+
+      const approverId = userId || "3432e172-c93c-4bbf-b920-83235c2cad79";
+
+      // 2. Ambil seluruh item opname
+      const items = await db
+        .select()
+        .from(schema.stockAdjustmentItems)
+        .where(eq(schema.stockAdjustmentItems.adjustmentId, adjustmentId));
+
+      if (items.length === 0) {
+        return { success: false, error: "Dokumen opname tidak memiliki rincian item." };
+      }
+
+      const now = new Date();
+
+      // Jalankan transaksi update stok berbasis Delta
+      await db.transaction(async (tx) => {
+        // A. Update status dokumen
+        await tx
+          .update(schema.stockAdjustments)
+          .set({
+            status: "COMMITTED",
+            approvedBy: approverId
+          })
+          .where(eq(schema.stockAdjustments.id, adjustmentId));
+
+        for (const item of items) {
+          const diffQty = Number(item.differenceQtyBase || 0);
+          const costPerUnit = Number(item.costPerUnit || 0);
+
+          // Terapkan Delta ke branch_batch_stocks
+          if (item.batchId) {
+            const [existingBatchStock] = await tx
+              .select({ id: schema.branchBatchStocks.id, qty: schema.branchBatchStocks.qtyBase })
+              .from(schema.branchBatchStocks)
+              .where(
+                and(
+                  eq(schema.branchBatchStocks.branchId, adjustment.branchId),
+                  eq(schema.branchBatchStocks.locationId, adjustment.locationId),
+                  eq(schema.branchBatchStocks.productId, item.productId),
+                  eq(schema.branchBatchStocks.batchId, item.batchId)
+                )
+              )
+              .limit(1);
+
+            if (existingBatchStock) {
+              const currentBatchQty = Number(existingBatchStock.qty || 0);
+              const newBatchQty = Math.max(0, currentBatchQty + diffQty);
+
+              await tx
+                .update(schema.branchBatchStocks)
+                .set({
+                  qtyBase: String(newBatchQty),
+                  updatedAt: now
+                })
+                .where(eq(schema.branchBatchStocks.id, existingBatchStock.id));
+            } else {
+              const actualQty = Math.max(0, Number(item.actualQtyBase || 0));
+              await tx.insert(schema.branchBatchStocks).values({
+                id: crypto.randomUUID(),
+                tenantId: adjustment.tenantId,
+                branchId: adjustment.branchId,
+                locationId: adjustment.locationId,
+                productId: item.productId,
+                batchId: item.batchId,
+                qtyBase: String(actualQty),
+                buyPrice: String(costPerUnit),
+                updatedAt: now
+              });
+            }
+          }
+
+          // Terapkan Delta ke branch_stocks & lunasi defisit unbatched jika tertutup opname fisik
+          const [existingBranchStock] = await tx
+            .select({
+              id: schema.branchStocks.id,
+              totalQty: schema.branchStocks.totalQtyBase,
+              unbatchedQty: schema.branchStocks.unbatchedQtyBase
+            })
+            .from(schema.branchStocks)
+            .where(
+              and(
+                eq(schema.branchStocks.locationId, adjustment.locationId),
+                eq(schema.branchStocks.productId, item.productId)
+              )
+            )
+            .limit(1);
+
+          if (existingBranchStock) {
+            const currentTotal = Number(existingBranchStock.totalQty || 0);
+            const currentUnbatched = Number(existingBranchStock.unbatchedQty || 0);
+            const newTotal = Math.max(0, currentTotal + diffQty);
+            const { newUnbatched } = resolveUnbatchedAfterPhysicalAdjust(currentUnbatched, currentTotal, newTotal);
+
+            await tx
+              .update(schema.branchStocks)
+              .set({
+                totalQtyBase: String(newTotal),
+                unbatchedQtyBase: String(newUnbatched),
+                updatedAt: now
+              })
+              .where(eq(schema.branchStocks.id, existingBranchStock.id));
+          } else {
+            const actualQty = Math.max(0, Number(item.actualQtyBase || 0));
+            await tx.insert(schema.branchStocks).values({
+              id: crypto.randomUUID(),
+              tenantId: adjustment.tenantId,
+              branchId: adjustment.branchId,
+              locationId: adjustment.locationId,
+              productId: item.productId,
+              totalQtyBase: String(actualQty),
+              unbatchedQtyBase: "0",
+              updatedAt: now
+            });
+          }
+
+          // Catat ke Kartu Stok (stock_ledger) jika ada selisih
+          if (diffQty !== 0) {
+            const sign = diffQty > 0 ? "+" : "";
+            await tx.insert(schema.stockLedger).values({
+              id: crypto.randomUUID(),
+              tenantId: adjustment.tenantId,
+              branchId: adjustment.branchId,
+              locationId: adjustment.locationId,
+              productId: item.productId,
+              batchId: item.batchId,
+              mutationType: "ADJUSTMENT",
+              quantityBase: String(diffQty),
+              costPerUnit: String(costPerUnit),
+              referenceId: adjustment.id,
+              notes: `Rekonsiliasi SO Kilat ${adjustment.adjustmentNumber}: Selisih (${sign}${diffQty}) disetujui supervisor (Delta Adjustment).`,
+              createdBy: approverId,
+              createdAt: now
+            });
+          }
+        }
       });
 
       return {
         success: true,
-        message: `Stok Opname ${adjustmentNumber} berhasil dikomit. Saldo batch, stok total, dan kartu stok telah sinkron.`,
-        data: result
+        message: `Rekonsiliasi SO Kilat ${adjustment.adjustmentNumber} berhasil disetujui. Selisih telah diterapkan ke saldo fisik dan kartu stok.`
       };
     } catch (err: any) {
-      console.error("[Inventory POST /opname error]:", err);
+      console.error("[Inventory POST /opname/:id/approve error]:", err);
       return { success: false, error: err.message };
     }
   })
 
-  // 3. GET STOCK LEDGER / KARTU STOK AUDIT
+  // 5. REJECT / BATALKAN SO KILAT
+  .post("/opname/:id/reject", async ({ params, body, userId }: { params: { id: string }; body: any; userId?: string }) => {
+    try {
+      const adjustmentId = params.id;
+      const approverId = userId || "3432e172-c93c-4bbf-b920-83235c2cad79";
+
+      const [adj] = await db
+        .select()
+        .from(schema.stockAdjustments)
+        .where(eq(schema.stockAdjustments.id, adjustmentId))
+        .limit(1);
+
+      if (!adj) return { success: false, error: "Dokumen opname tidak ditemukan" };
+
+      await db
+        .update(schema.stockAdjustments)
+        .set({
+          status: "REJECTED",
+          approvedBy: approverId,
+          reason: body?.notes ? `${adj.reason} (Ditolak: ${body.notes})` : `${adj.reason} (Ditolak Back-Office)`
+        })
+        .where(eq(schema.stockAdjustments.id, adjustmentId));
+
+      return {
+        success: true,
+        message: `Pemeriksaan SO Kilat ${adj.adjustmentNumber} berhasil ditolak. Saldo stok fisik tidak berubah.`
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  })
+
+  // 6. MINTA HITUNG ULANG (RECOUNT REQUESTED)
+  .post("/opname/:id/recount", async ({ params, body, userId }: { params: { id: string }; body: any; userId?: string }) => {
+    try {
+      const adjustmentId = params.id;
+      const approverId = userId || "3432e172-c93c-4bbf-b920-83235c2cad79";
+
+      const [adj] = await db
+        .select()
+        .from(schema.stockAdjustments)
+        .where(eq(schema.stockAdjustments.id, adjustmentId))
+        .limit(1);
+
+      if (!adj) return { success: false, error: "Dokumen opname tidak ditemukan" };
+
+      await db
+        .update(schema.stockAdjustments)
+        .set({
+          status: "RECOUNT_REQUESTED",
+          approvedBy: approverId,
+          reason: body?.notes ? `${adj.reason} [Minta Hitung Ulang: ${body.notes}]` : `${adj.reason} [Minta Hitung Ulang]`
+        })
+        .where(eq(schema.stockAdjustments.id, adjustmentId));
+
+      return {
+        success: true,
+        message: `Permintaan hitung ulang untuk ${adj.adjustmentNumber} berhasil diajukan.`
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  })
+
+  // 7. GET STOCK LEDGER / KARTU STOK AUDIT
   .get(
     "/ledger",
     async ({ query, branchId }) => {
@@ -384,7 +1058,12 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
 
         const conditions = [];
         if (targetBranch && targetBranch !== "ALL") {
-          conditions.push(eq(schema.stockLedger.branchId, targetBranch));
+          let resolvedBranch = targetBranch;
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetBranch)) {
+            const [b] = await db.select({ id: schema.branches.id }).from(schema.branches).limit(1);
+            if (b) resolvedBranch = b.id;
+          }
+          conditions.push(eq(schema.stockLedger.branchId, resolvedBranch));
         }
         if (targetProduct) {
           conditions.push(eq(schema.stockLedger.productId, targetProduct));
@@ -408,12 +1087,15 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             mutationType: schema.stockLedger.mutationType,
             quantityBase: schema.stockLedger.quantityBase,
             referenceId: schema.stockLedger.referenceId,
-            notes: schema.stockLedger.notes
+            notes: schema.stockLedger.notes,
+            createdBy: schema.stockLedger.createdBy,
+            operatorName: schema.users.fullName
           })
           .from(schema.stockLedger)
           .leftJoin(schema.products, eq(schema.stockLedger.productId, schema.products.id))
           .leftJoin(schema.branches, eq(schema.stockLedger.branchId, schema.branches.id))
           .leftJoin(schema.productBatches, eq(schema.stockLedger.batchId, schema.productBatches.id))
+          .leftJoin(schema.users, eq(schema.stockLedger.createdBy, schema.users.id))
           .where(whereClause)
           .orderBy(asc(schema.stockLedger.createdAt))
           .limit(limit);
@@ -427,7 +1109,7 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
           // Ekstrak nomor faktur / nota / surat jalan dari teks catatan jika ada
           let refNo = "REF-MUTASI";
           const notes = r.notes || "";
-          const refMatch = notes.match(/\b(FP-[0-9A-Za-z-]+|INV\/[0-9A-Za-z\/-]+|RSP-[0-9A-Za-z-]+|RKB-[0-9A-Za-z-]+|KSN-[0-9A-Za-z-]+|OPN-[0-9A-Za-z-]+|RET-[0-9A-Za-z-]+)\b/);
+          const refMatch = notes.match(/\b(FP-[0-9A-Za-z-]+|INV\/[0-9A-Za-z\/-]+|RSP-[0-9A-Za-z-]+|RKB-[0-9A-Za-z-]+|KSN-[0-9A-Za-z-]+|OPN-[0-9A-Za-z-]+|SOK-[0-9A-Za-z-]+|ADJ-[0-9A-Za-z-]+|RET-[0-9A-Za-z-]+)\b/);
           if (refMatch) {
             refNo = refMatch[1];
           } else if (r.referenceId) {
@@ -448,6 +1130,9 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             else if (notes.toLowerCase().includes("retur penjualan") || notes.toLowerCase().includes("ret-jl")) type = "RETUR_JUAL";
             else type = "OPNAME";
           } else if (r.mutationType === "DEFICIT_OVERSELL") type = "DEFICIT_OVERSELL";
+          else if (r.mutationType === "STOCK_SWAP_IN") type = "TUKAR_STOK_MASUK";
+          else if (r.mutationType === "STOCK_SWAP_OUT") type = "TUKAR_STOK_KELUAR";
+          else if (r.mutationType === "RECONCILIATION_OFFSET") type = "REKONSILIASI";
 
           const d = new Date(r.createdAt);
           const dateFormatted =
@@ -478,7 +1163,7 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             qtyChange: qty,
             unit: r.baseUnit || "PCS",
             notes,
-            operator: "Sistem / Petugas"
+            operator: r.operatorName || "Petugas Apotek"
           };
         });
 

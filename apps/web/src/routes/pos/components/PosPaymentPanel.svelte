@@ -1,0 +1,314 @@
+<script lang="ts">
+  import type { PaymentMethod, Customer, CartItem, PriceTier } from "../types";
+  import { formatTime } from "../utils";
+
+  let {
+    isPaymentPanelVisible = true,
+    isFullscreen = false,
+    showPaymentPanelInWindowed = $bindable(false),
+    paymentMethodSelectEl = $bindable(null),
+    cashPaidInputEl = $bindable(null),
+    selectedPaymentMethod = $bindable("CASH"),
+    cashPaid = $bindable(0),
+    changeAmount = 0,
+    qrisRef = "",
+    qrisCountdown = 0,
+    qrisStatus = "WAITING",
+    tempoDueDate = $bindable(""),
+    tempoDownPayment = $bindable(0),
+    selectedCustomer = null,
+    patientName = "",
+    cart = [],
+    totalTuslah = 0,
+    totalEmbalase = 0,
+    totals = {
+      subtotal: 0,
+      totalDiscount: 0,
+      taxAmount: 0,
+      roundingDifference: 0,
+      grandTotal: 0
+    },
+    serviceFee = 0,
+    serviceFeeNote = "",
+    customerTypeDropdown = "general",
+    shippingCost = 0,
+    courierName = "",
+    isTaxApplied = $bindable(false),
+    onCheckoutSubmit,
+    onInitQris,
+    onSimulateQrisSuccess,
+    onFocusSearchInput
+  }: {
+    isPaymentPanelVisible?: boolean;
+    isFullscreen?: boolean;
+    showPaymentPanelInWindowed?: boolean;
+    paymentMethodSelectEl?: HTMLSelectElement | null;
+    cashPaidInputEl?: HTMLInputElement | null;
+    selectedPaymentMethod?: PaymentMethod;
+    cashPaid?: number;
+    changeAmount?: number;
+    qrisRef?: string;
+    qrisCountdown?: number;
+    qrisStatus?: string;
+    tempoDueDate?: string;
+    tempoDownPayment?: number;
+    selectedCustomer?: Customer | null;
+    patientName?: string;
+    cart?: CartItem[];
+    totalTuslah?: number;
+    totalEmbalase?: number;
+    totals?: {
+      subtotal: number;
+      totalDiscount: number;
+      taxAmount: number;
+      roundingDifference: number;
+      grandTotal: number;
+    };
+    serviceFee?: number;
+    serviceFeeNote?: string;
+    customerTypeDropdown?: PriceTier;
+    shippingCost?: number;
+    courierName?: string;
+    isTaxApplied?: boolean;
+    onCheckoutSubmit: () => void;
+    onInitQris: () => void;
+    onSimulateQrisSuccess: () => void;
+    onFocusSearchInput: () => void;
+  } = $props();
+</script>
+
+<!-- BOTTOM SUMMARIES & IN-PLACE PAYMENT PANEL (ZERO MODAL) -->
+<div
+  tabindex="-1"
+  onfocusin={() => {
+    if (!isFullscreen) showPaymentPanelInWindowed = true;
+  }}
+  class="{isPaymentPanelVisible ? 'grid' : 'hidden'} bg-white rounded-xl p-3 border border-slate-200/90 shadow-2xs flex-shrink-0 grid-cols-12 gap-3 text-xs animate-fadeIn"
+>
+  <!-- Col 1: In-Place Payment Controls -->
+  <div class="col-span-12 md:col-span-6 space-y-2 border-r pr-5">
+    <div class="grid grid-cols-12 gap-2 items-center">
+      <label for="pos-payment-method-select" class="col-span-3 text-xs font-bold text-slate-700">Pembayaran:</label>
+      <div class="col-span-9 flex items-center gap-1.5">
+        <select
+          id="pos-payment-method-select"
+          bind:this={paymentMethodSelectEl}
+          bind:value={selectedPaymentMethod}
+          onkeydown={(e) => {
+            if (e.key === "Tab" && e.shiftKey) {
+              e.preventDefault();
+              onFocusSearchInput();
+            }
+          }}
+          onchange={() => {
+            if (selectedPaymentMethod === "QRIS") onInitQris();
+            if (selectedPaymentMethod === "TEMPO" && !tempoDueDate) {
+              const d = new Date();
+              d.setDate(d.getDate() + 30);
+              tempoDueDate = d.toISOString().slice(0, 10);
+            }
+          }}
+          class="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-800"
+        >
+          <option value="CASH">1 - Tunai / Uang</option>
+          <option value="QRIS">2 - QRIS Dinamis</option>
+          <option value="TEMPO">3 - Bon / Kredit Tempo</option>
+          <option value="TRANSFER">4 - Transfer Bank</option>
+          <option value="DEBIT">5 - Kartu Debit / EDC</option>
+        </select>
+        {#if !isFullscreen}
+          <button
+            type="button"
+            onclick={() => {
+              showPaymentPanelInWindowed = false;
+              onFocusSearchInput();
+            }}
+            class="w-20 px-2 py-1.5 rounded-md text-[10px] font-bold text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 flex-shrink-0 cursor-pointer"
+            title="Sembunyikan panel pembayaran di mode layar biasa (Esc)"
+            tabindex="-1"
+          >
+            Esc ✕
+          </button>
+        {/if}
+      </div>
+    </div>
+
+    {#if selectedPaymentMethod === "CASH"}
+      <div class="grid grid-cols-12 gap-2 items-center">
+        <label for="pos-cash-paid-input" class="col-span-3 text-sm font-bold text-slate-700">Bayar Uang:</label>
+        <div class="col-span-9 flex items-center gap-1.5">
+          <input
+            id="pos-cash-paid-input"
+            bind:this={cashPaidInputEl}
+            type="number"
+            min="0"
+            placeholder="0"
+            value={cashPaid || ""}
+            oninput={(e) => {
+              const raw = e.currentTarget.value;
+              cashPaid = raw === "" ? 0 : Math.max(0, Number(raw) || 0);
+            }}
+            onfocus={(e) => {
+              const input = e.currentTarget;
+              if (!cashPaid) {
+                input.value = "";
+              } else {
+                input.select();
+              }
+            }}
+            onkeydown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                onCheckoutSubmit();
+              }
+            }}
+            class="flex-1 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-sm font-mono font-bold text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+          />
+          <button
+            type="button"
+            onclick={() => (cashPaid = totals.grandTotal)}
+            class="w-20 px-2 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 border border-slate-200 focus:border-blue-500 focus:outline-none cursor-pointer"
+          >
+            Uang Pas
+          </button>
+        </div>
+      </div>
+
+      <div class="flex justify-between items-center text-xs pt-1 border-t border-slate-100">
+        <span class="text-slate-600">Kembalian:</span>
+        <span class="font-mono font-black text-sm text-[#10b981]">
+          Rp {changeAmount.toLocaleString("id-ID")}
+        </span>
+      </div>
+    {:else if selectedPaymentMethod === "QRIS"}
+      <div class="grid grid-cols-12 gap-2 items-center">
+        <div class="col-span-3"></div>
+        <div class="col-span-9">
+          <div class="p-2 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-between text-xs">
+            <div>
+              <div class="font-bold text-blue-900">QRIS Dinamis: {qrisRef}</div>
+              <div class="text-[10px] text-blue-700">Waktu: {formatTime(qrisCountdown)} &bull; Status: {qrisStatus}</div>
+            </div>
+            {#if qrisStatus === "WAITING"}
+              <button
+                type="button"
+                onclick={onSimulateQrisSuccess}
+                class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white font-bold text-[10px] cursor-pointer"
+              >
+                Simulasi Berhasil
+              </button>
+            {:else}
+              <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                Lunas
+              </span>
+            {/if}
+          </div>
+        </div>
+      </div>
+    {:else if selectedPaymentMethod === "TEMPO"}
+      <div class="grid grid-cols-12 gap-2 items-center">
+        <div class="col-span-3"></div>
+        <div class="col-span-9">
+          <div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-xs">
+            <div class="grid grid-cols-2 gap-3 items-center">
+              <div class="space-y-1 pr-2 border-r border-amber-200/80">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-amber-900">Bon / Piutang:</span>
+                  <span class="font-medium text-amber-800 truncate max-w-[130px]">{selectedCustomer?.name || patientName}</span>
+                </div>
+                <div class="flex items-center justify-between text-[11px] font-bold text-amber-950 pt-1 border-t border-amber-200">
+                  <span>Sisa Piutang:</span>
+                  <span class="font-mono">Rp {Math.max(0, totals.grandTotal - tempoDownPayment).toLocaleString("id-ID")}</span>
+                </div>
+              </div>
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-[11px] text-amber-800">
+                  <span>Uang Muka (DP):</span>
+                  <div class="flex items-center gap-1">
+                    <span class="font-mono text-[10px]">Rp</span>
+                    <input
+                      type="number"
+                      bind:value={tempoDownPayment}
+                      class="w-24 bg-white border border-amber-300 rounded px-1.5 py-0.5 text-right font-mono font-bold text-slate-800"
+                    />
+                  </div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] text-amber-800">
+                  <span>Jatuh Tempo:</span>
+                  <input
+                    type="date"
+                    bind:value={tempoDueDate}
+                    class="w-32 bg-white border border-amber-300 rounded px-1.5 py-0.5 text-right font-mono text-[11px] text-slate-800"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    {/if}
+  </div>
+
+  <!-- Col 2: Physical Quantities Stats -->
+  <div class="col-span-12 md:col-span-3 space-y-1.5 border-b md:border-b-0 md:border-r border-slate-200/80 pl-2 pr-5">
+    <div class="flex justify-between text-slate-600">
+      <span>Jumlah Item:</span>
+      <span class="font-mono font-bold text-slate-800">{cart.length} Jenis</span>
+    </div>
+    <div class="flex justify-between text-slate-600">
+      <span>Total Qty Obat:</span>
+      <span class="font-mono font-bold text-slate-800">{cart.reduce((s, i) => s + i.quantity, 0)} Pcs/Satuan</span>
+    </div>
+    <div class="flex justify-between text-slate-600">
+      <span>Item Resep (R/):</span>
+      <span class="font-mono font-bold text-blue-700">{cart.filter((i) => i.isPrescription).length} R/</span>
+    </div>
+    <div class="flex justify-between text-slate-600">
+      <span>Total Tuslah:</span>
+      <span class="font-mono font-bold text-slate-800">Rp {totalTuslah.toLocaleString("id-ID")}</span>
+    </div>
+    <div class="flex justify-between text-slate-600">
+      <span>Total Embalase:</span>
+      <span class="font-mono font-bold text-slate-800">Rp {totalEmbalase.toLocaleString("id-ID")}</span>
+    </div>
+  </div>
+
+  <!-- Col 3: Financial Breakdown -->
+  <div class="col-span-12 md:col-span-3 space-y-1.5 px-2">
+    <div class="flex justify-between text-slate-600">
+      <span>Subtotal Obat:</span>
+      <span class="font-mono font-semibold text-slate-800">Rp {totals.subtotal.toLocaleString("id-ID")}</span>
+    </div>
+    <div class="flex justify-between text-slate-600 items-center">
+      <span>Total Diskon:</span>
+      <span class="font-mono font-semibold text-rose-600">- Rp {totals.totalDiscount.toLocaleString("id-ID")}</span>
+    </div>
+    {#if serviceFee > 0}
+      <div class="flex justify-between text-slate-600 items-center">
+        <span>Biaya Jasa{serviceFeeNote ? ` (${serviceFeeNote})` : ""}:</span>
+        <span class="font-mono font-semibold text-emerald-700">Rp {serviceFee.toLocaleString("id-ID")}</span>
+      </div>
+    {/if}
+    {#if customerTypeDropdown === "delivery" && shippingCost > 0}
+      <div class="flex justify-between text-slate-600 items-center">
+        <span>Ongkir ({courierName}):</span>
+        <span class="font-mono font-semibold text-orange-700">Rp {shippingCost.toLocaleString("id-ID")}</span>
+      </div>
+    {/if}
+    <div class="flex justify-between text-slate-600 items-center">
+      <label class="inline-flex items-center gap-1.5 cursor-pointer">
+        <input type="checkbox" bind:checked={isTaxApplied} class="w-3.5 h-3.5 rounded text-blue-600" />
+        <span>PPN 11%:</span>
+      </label>
+      <span class="font-mono text-slate-700">Rp {totals.taxAmount.toLocaleString("id-ID")}</span>
+    </div>
+    <div class="flex justify-between text-slate-600">
+      <span>Pembulatan Kasir:</span>
+      <span class="font-mono text-slate-600">Rp {totals.roundingDifference.toLocaleString("id-ID")}</span>
+    </div>
+    <div class="flex justify-between text-slate-800 font-black border-t border-slate-100 pt-1 text-sm">
+      <span>TOTAL TAGIHAN:</span>
+      <span class="font-mono text-[#0c2e7a]">Rp {totals.grandTotal.toLocaleString("id-ID")}</span>
+    </div>
+  </div>
+</div>

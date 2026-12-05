@@ -10,6 +10,12 @@
     Eye,
     CheckCircle2,
     Store,
+    User,
+    ShoppingBag,
+    ShoppingCart,
+    Receipt,
+    CreditCard,
+    ArrowLeftRight,
     X
   } from "lucide-svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
@@ -82,8 +88,8 @@
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, "0");
     const monthNames = [
-      "Januari", "Februari", "Maret", "April", "Mei", "Juni",
-      "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+      "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
+      "Jul", "Agu", "Sep", "Okt", "Nov", "Des"
     ];
     return {
       value: `${y}-${m}`,
@@ -95,34 +101,52 @@
   let branches = $state<any[]>([]);
   let selectedBranchId = $state(authStore.isAllBranches ? "ALL" : (authStore.user?.branchId || "ALL"));
   let selectedPeriod = $state(periodOptions[0].value);
-  let activeTab = $state<"penjualan" | "sipnap" | "pareto">("penjualan");
+  let activeTab = $state<"penjualan" | "pembelian" | "sipnap" | "pareto">("penjualan");
 
   // RBAC Permission Derivations
   let canSalesReport = $derived(authStore.can("reports:sales:view"));
   let canInventoryReport = $derived(authStore.can("reports:inventory:view"));
   let canFinancialReport = $derived(authStore.can("reports:financial:view"));
   let canSipnapExport = $derived(authStore.can("reports:sipnap:export"));
+  let canPurchaseReport = $derived(
+    canFinancialReport ||
+    authStore.can("purchase:read") ||
+    authStore.can("purchase:invoice:receive") ||
+    authStore.can("reports:financial:view")
+  );
 
   // Sifat fallback otomatis tab yang aktif jika pengguna tidak memiliki izin ke tab tertentu
   $effect(() => {
     if (activeTab === "penjualan" && !canSalesReport) {
-      if (canSipnapExport) activeTab = "sipnap";
+      if (canPurchaseReport) activeTab = "pembelian";
+      else if (canSipnapExport) activeTab = "sipnap";
+      else if (canInventoryReport) activeTab = "pareto";
+    } else if (activeTab === "pembelian" && !canPurchaseReport) {
+      if (canSalesReport) activeTab = "penjualan";
+      else if (canSipnapExport) activeTab = "sipnap";
       else if (canInventoryReport) activeTab = "pareto";
     } else if (activeTab === "sipnap" && !canSipnapExport) {
       if (canSalesReport) activeTab = "penjualan";
+      else if (canPurchaseReport) activeTab = "pembelian";
       else if (canInventoryReport) activeTab = "pareto";
     } else if (activeTab === "pareto" && !canInventoryReport) {
       if (canSalesReport) activeTab = "penjualan";
+      else if (canPurchaseReport) activeTab = "pembelian";
       else if (canSipnapExport) activeTab = "sipnap";
     }
   });
 
+  // Mode Tampilan Tab Penjualan (Rekap Shift Kasir vs Rincian Faktur Transaksi)
+  let salesViewMode = $state<"shift" | "detail">("shift");
+
   // Table Filters (placed in top-right corner of DataTable)
   let salesChannelFilter = $state<"ALL" | "CASH" | "NON_CASH" | "RESEP">("ALL");
+  let purchaseStatusFilter = $state<"ALL" | "PAID" | "UNPAID">("ALL");
   let sipnapGroupFilter = $state<"ALL" | "NARKOTIKA" | "PSIKOTROPIKA" | "PREKURSOR">("ALL");
   let paretoClassFilter = $state<"ALL" | "A" | "B" | "C">("ALL");
 
   let salesSearchQuery = $state("");
+  let purchaseSearchQuery = $state("");
   let sipnapSearchQuery = $state("");
   let paretoSearchQuery = $state("");
 
@@ -133,6 +157,8 @@
 
   // Live Records
   let salesShiftRecords = $state<SalesShiftReportRow[]>([]);
+  let detailedSalesRecords = $state<any[]>([]);
+  let purchaseRecords = $state<any[]>([]);
   let sipnapRecords = $state<SipnapReportRow[]>([]);
   let paretoRecords = $state<ParetoReportRow[]>([]);
   let isLoading = $state(false);
@@ -144,6 +170,12 @@
         canSalesReport
           ? api.reports.getSalesShifts({ branchId: selectedBranchId, period: selectedPeriod }).catch(() => null)
           : Promise.resolve(null),
+        canSalesReport
+          ? api.erp.getSales({ limit: 300, branchId: selectedBranchId }).catch(() => null)
+          : Promise.resolve(null),
+        canPurchaseReport
+          ? api.erp.getPurchases(200).catch(() => null)
+          : Promise.resolve(null),
         canSipnapExport
           ? api.reports.getSipnap({ branchId: selectedBranchId, period: selectedPeriod }).catch(() => null)
           : Promise.resolve(null),
@@ -152,12 +184,22 @@
           : Promise.resolve(null)
       ];
 
-      const [salesRes, sipRes, parRes] = await Promise.all(promises);
+      const [salesRes, detailRes, purRes, sipRes, parRes] = await Promise.all(promises);
 
       if (salesRes?.success && Array.isArray(salesRes.data)) {
         salesShiftRecords = salesRes.data;
       } else if (!canSalesReport) {
         salesShiftRecords = [];
+      }
+      if (detailRes?.success && Array.isArray(detailRes.data)) {
+        detailedSalesRecords = detailRes.data;
+      } else {
+        detailedSalesRecords = [];
+      }
+      if (purRes?.success && Array.isArray(purRes.data)) {
+        purchaseRecords = purRes.data;
+      } else {
+        purchaseRecords = [];
       }
       if (sipRes?.success && Array.isArray(sipRes.data)) {
         sipnapRecords = sipRes.data;
@@ -197,6 +239,29 @@
     loadReports();
   });
 
+  // Active branch for report header & pharmacist signature
+  let activeReportBranch = $derived.by(() => {
+    if (selectedBranchId && selectedBranchId !== "ALL") {
+      return branches.find((b) => b.id === selectedBranchId) || null;
+    }
+    if (authStore.user?.branchId) {
+      return branches.find((b) => b.id === authStore.user?.branchId) || branches[0] || null;
+    }
+    return branches[0] || null;
+  });
+
+  let reportBranchPharmacist = $derived.by(() => {
+    const ph = activeReportBranch?.pharmacistName;
+    if (Array.isArray(ph)) return ph.filter(Boolean)[0] || tenantStore.current.pharmacistName || "-";
+    return ph || tenantStore.current.pharmacistName || "-";
+  });
+
+  let reportBranchSipa = $derived.by(() => {
+    const sp = activeReportBranch?.sipaNumber;
+    if (Array.isArray(sp)) return sp.filter(Boolean)[0] || tenantStore.current.sipaNumber || "-";
+    return activeReportBranch?.sipa || sp || tenantStore.current.sipaNumber || "-";
+  });
+
   // Branch-filtered arrays
   let branchSalesRecords = $derived(
     salesShiftRecords.filter(
@@ -227,6 +292,57 @@
         r.shiftName.toLowerCase().includes(q) ||
         r.branchName.toLowerCase().includes(q);
       return matchChannel && matchSearch;
+    })
+  );
+
+  let branchDetailSales = $derived(
+    detailedSalesRecords.filter((trx) => {
+      const matchBranch = selectedBranchId === "ALL" || trx.branchId === selectedBranchId;
+      const rawDate = trx.transactionTime || "";
+      const matchPeriod = !selectedPeriod || rawDate.startsWith(selectedPeriod);
+      return matchBranch && matchPeriod;
+    })
+  );
+
+  let filteredDetailSales = $derived(
+    branchDetailSales.filter((trx) => {
+      const q = salesSearchQuery.toLowerCase();
+      const matchSearch =
+        (trx.invoiceNo || "").toLowerCase().includes(q) ||
+        (trx.cashierName || "").toLowerCase().includes(q) ||
+        (trx.customerName || "").toLowerCase().includes(q) ||
+        (trx.branchName || "").toLowerCase().includes(q);
+      const matchChannel =
+        salesChannelFilter === "ALL" ||
+        (salesChannelFilter === "CASH" && trx.paymentMethod === "CASH") ||
+        (salesChannelFilter === "NON_CASH" && trx.paymentMethod !== "CASH" && trx.transactionType !== "RESEP") ||
+        (salesChannelFilter === "RESEP" && trx.transactionType === "RESEP");
+      return matchSearch && matchChannel;
+    })
+  );
+
+  let branchPurchaseRecords = $derived(
+    purchaseRecords.filter((p) => {
+      const matchBranch = selectedBranchId === "ALL" || p.branchId === selectedBranchId;
+      const datePrefix = (p.invoiceDate || p.receiveDate || "").slice(0, 7);
+      const matchPeriod = !selectedPeriod || datePrefix === selectedPeriod;
+      return matchBranch && matchPeriod;
+    })
+  );
+
+  let filteredPurchaseRecords = $derived(
+    branchPurchaseRecords.filter((p) => {
+      const q = purchaseSearchQuery.toLowerCase();
+      const matchSearch =
+        (p.invoiceNumber || "").toLowerCase().includes(q) ||
+        (p.supplierName || "").toLowerCase().includes(q) ||
+        (p.receivedByName || "").toLowerCase().includes(q) ||
+        (p.branchName || "").toLowerCase().includes(q);
+      const matchStatus =
+        purchaseStatusFilter === "ALL" ||
+        (purchaseStatusFilter === "PAID" && p.isPaidOff) ||
+        (purchaseStatusFilter === "UNPAID" && !p.isPaidOff);
+      return matchSearch && matchStatus;
     })
   );
 
@@ -330,6 +446,150 @@
   );
   let paginatedSalesRecords = $derived(
     sortedSalesRecords.slice((salesPage - 1) * PAGE_SIZE, salesPage * PAGE_SIZE)
+  );
+
+  // Tab 1 (Detail Mode) Sorting & Pagination
+  let detailSalesPage = $state(1);
+  let detailSalesSortKey = $state<string>("transactionTime");
+  let detailSalesSortDirection = $state<SortDirection>("desc");
+
+  function handleDetailSalesSort(state: SortState) {
+    detailSalesSortKey = state.key;
+    detailSalesSortDirection = state.direction;
+    detailSalesPage = 1;
+  }
+
+  let sortedDetailSales = $derived.by(() => {
+    if (!detailSalesSortKey || !detailSalesSortDirection) return filteredDetailSales;
+    const copy = [...filteredDetailSales];
+    return copy.sort((a, b) => {
+      let valA: any;
+      let valB: any;
+      let type: "string" | "number" | "date" = "string";
+
+      switch (detailSalesSortKey) {
+        case "transactionTime":
+        case "createdAt":
+          valA = a.transactionTime || a.createdAt;
+          valB = b.transactionTime || b.createdAt;
+          type = "date";
+          break;
+        case "invoiceNo":
+          valA = a.invoiceNo;
+          valB = b.invoiceNo;
+          break;
+        case "cashierName":
+          valA = a.cashierName;
+          valB = b.cashierName;
+          break;
+        case "customerName":
+          valA = a.customerName;
+          valB = b.customerName;
+          break;
+        case "grandTotal":
+          valA = Number(a.grandTotal || 0);
+          valB = Number(b.grandTotal || 0);
+          type = "number";
+          break;
+        case "paymentMethod":
+          valA = a.paymentMethod;
+          valB = b.paymentMethod;
+          break;
+        case "status":
+          valA = a.status;
+          valB = b.status;
+          break;
+        default:
+          valA = a[detailSalesSortKey];
+          valB = b[detailSalesSortKey];
+      }
+      return compareTableValues(valA, valB, detailSalesSortDirection, type);
+    });
+  });
+
+  let detailSalesTotalPages = $derived(
+    Math.max(1, Math.ceil(sortedDetailSales.length / PAGE_SIZE))
+  );
+  let paginatedDetailSales = $derived(
+    sortedDetailSales.slice((detailSalesPage - 1) * PAGE_SIZE, detailSalesPage * PAGE_SIZE)
+  );
+
+  // Tab Pembelian Sorting & Pagination
+  let purchasePage = $state(1);
+  let purchaseSortKey = $state<string>("receiveDate");
+  let purchaseSortDirection = $state<SortDirection>("desc");
+
+  function handlePurchaseSort(state: SortState) {
+    purchaseSortKey = state.key;
+    purchaseSortDirection = state.direction;
+    purchasePage = 1;
+  }
+
+  let sortedPurchaseRecords = $derived.by(() => {
+    if (!purchaseSortKey || !purchaseSortDirection) return filteredPurchaseRecords;
+    const copy = [...filteredPurchaseRecords];
+    return copy.sort((a, b) => {
+      let valA: any;
+      let valB: any;
+      let type: "string" | "number" | "date" = "string";
+
+      switch (purchaseSortKey) {
+        case "receiveDate":
+        case "invoiceDate":
+          valA = a.invoiceDate || a.receiveDate;
+          valB = b.invoiceDate || b.receiveDate;
+          type = "date";
+          break;
+        case "dueDate":
+          valA = a.dueDate;
+          valB = b.dueDate;
+          type = "date";
+          break;
+        case "invoiceNumber":
+          valA = a.invoiceNumber;
+          valB = b.invoiceNumber;
+          break;
+        case "supplierName":
+          valA = a.supplierName;
+          valB = b.supplierName;
+          break;
+        case "receivedByName":
+          valA = a.receivedByName;
+          valB = b.receivedByName;
+          break;
+        case "totalAmount":
+          valA = Number(a.totalAmount || a.grandTotal || 0);
+          valB = Number(b.totalAmount || b.grandTotal || 0);
+          type = "number";
+          break;
+        case "status":
+          valA = a.isPaidOff ? 1 : 0;
+          valB = b.isPaidOff ? 1 : 0;
+          type = "number";
+          break;
+        default:
+          valA = a[purchaseSortKey];
+          valB = b[purchaseSortKey];
+      }
+      return compareTableValues(valA, valB, purchaseSortDirection, type);
+    });
+  });
+
+  let purchaseTotalPages = $derived(
+    Math.max(1, Math.ceil(sortedPurchaseRecords.length / PAGE_SIZE))
+  );
+  let paginatedPurchaseRecords = $derived(
+    sortedPurchaseRecords.slice((purchasePage - 1) * PAGE_SIZE, purchasePage * PAGE_SIZE)
+  );
+
+  let totalPurchasesAmount = $derived(
+    branchPurchaseRecords.reduce((acc, p) => acc + Number(p.totalAmount || p.grandTotal || 0), 0)
+  );
+  let totalPurchasesPaid = $derived(
+    branchPurchaseRecords.reduce((acc, p) => acc + Number(p.paidAmount || 0), 0)
+  );
+  let totalPurchasesDebt = $derived(
+    Math.max(0, totalPurchasesAmount - totalPurchasesPaid)
   );
 
   // Tab 2: SIPNAP Sorting
@@ -508,6 +768,10 @@
       alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang mengekspor laporan omzet penjualan (reports:sales:view).");
       return;
     }
+    if (activeTab === "pembelian" && !canPurchaseReport) {
+      alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang mengekspor laporan pembelian.");
+      return;
+    }
     if (activeTab === "sipnap" && !canSipnapExport) {
       alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang mengekspor laporan resmi SIPNAP (reports:sipnap:export).");
       return;
@@ -521,17 +785,40 @@
     let filename = `laporan-${activeTab}-${selectedPeriod}.csv`;
 
     if (activeTab === "penjualan") {
-      const header = canFinancialReport
-        ? "Tanggal,Cabang,Shift,Kasir,Kanal,Jml Transaksi,Omzet Bruto,HPP,Laba Kotor\n"
-        : "Tanggal,Cabang,Shift,Kasir,Kanal,Jml Transaksi,Omzet Bruto\n";
+      if (salesViewMode === "detail") {
+        const header = "No Faktur,Waktu Transaksi,Cabang,Kasir / Petugas Input,Pelanggan,Jenis,Metode,Status,Nilai Transaksi\n";
+        csvContent =
+          header +
+          filteredDetailSales
+            .map((trx) =>
+              `"${trx.invoiceNo}","${trx.createdAt}","${trx.branchName}","${trx.cashierName || 'Kasir'}","${trx.customerName || 'Pelanggan Umum'}","${trx.transactionType}","${trx.paymentMethod}","${trx.paymentStatus}",${trx.grandTotal}`
+            )
+            .join("\n");
+      } else {
+        const header = canFinancialReport
+          ? "Tanggal,Cabang,Shift,Kasir,Kanal,Jml Transaksi,Omzet Bruto,HPP,Laba Kotor\n"
+          : "Tanggal,Cabang,Shift,Kasir,Kanal,Jml Transaksi,Omzet Bruto\n";
+        csvContent =
+          header +
+          filteredSalesRecords
+            .map((r) =>
+              canFinancialReport
+                ? `${r.date},"${r.branchName}","${r.shiftName}","${r.cashierName}",${r.paymentChannel},${r.trxCount},${r.grossSales},${r.cogsHpp},${r.grossProfit}`
+                : `${r.date},"${r.branchName}","${r.shiftName}","${r.cashierName}",${r.paymentChannel},${r.trxCount},${r.grossSales}`
+            )
+            .join("\n");
+      }
+    } else if (activeTab === "pembelian") {
+      const header = "No Faktur,Distributor PBF,Cabang,Tanggal Terima,Jatuh Tempo,Petugas Penerima / Input,Status,Total Nilai,Sisa Hutang\n";
       csvContent =
         header +
-        filteredSalesRecords
-          .map((r) =>
-            canFinancialReport
-              ? `${r.date},"${r.branchName}","${r.shiftName}","${r.cashierName}",${r.paymentChannel},${r.trxCount},${r.grossSales},${r.cogsHpp},${r.grossProfit}`
-              : `${r.date},"${r.branchName}","${r.shiftName}","${r.cashierName}",${r.paymentChannel},${r.trxCount},${r.grossSales}`
-          )
+        filteredPurchaseRecords
+          .map((p) => {
+            const total = Number(p.totalAmount || p.grandTotal || 0);
+            const remaining = Math.max(0, total - Number(p.paidAmount || 0));
+            const statusLabel = p.isPaidOff ? "LUNAS" : "HUTANG";
+            return `"${p.invoiceNumber}","${p.supplierName}","${p.branchName}","${p.receiveDate || p.invoiceDate}","${p.dueDate}","${p.receivedByName || 'Petugas Gudang'}","${statusLabel}",${total},${remaining}`;
+          })
           .join("\n");
     } else if (activeTab === "sipnap") {
       csvContent =
@@ -588,17 +875,8 @@
     breadcrumbs={[{ label: "Laporan" }]}
   >
     {#snippet actions()}
-      <div class="grid grid-rows-2 justify-items-end gap-2">
-        <div class="flex justify-end gap-2">
-          <!-- Period Selector -->
-          <div class="w-44">
-            <Select
-              value={selectedPeriod}
-              onchange={(val) => (selectedPeriod = val)}
-              options={periodOptions}
-            />
-          </div>
-
+      <div class="grid grid-rows-2 sm:justify-items-end gap-2">
+        <div class="hidden sm:flex sm:justify-end gap-2">
           <button
             type="button"
             onclick={exportActiveReportCsv}
@@ -628,28 +906,39 @@
             class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm"
           >
             <Printer class="w-4 h-4" />
-            <span class="hidden sm:inline">Cetak Laporan </span>PDF
+            <span>Cetak Laporan PDF</span>
           </button>
         </div>
         
-        <!-- Branch selector (for Multi-branch User) or locked badge (for Single Branch Staff) -->
-        {#if authStore.canSelectBranch}
-          <div class="w-52">
+        <div class="flex sm:justify-end gap-2">
+          <!-- Period Selector -->
+          <div class="md:w-32">
             <Select
-              value={selectedBranchId}
-              onchange={(val) => (selectedBranchId = val)}
-              options={[
-                { value: "ALL", label: "Semua Cabang Apotek" },
-                ...branches.map((b) => ({ value: b.id, label: b.name }))
-              ]}
+              value={selectedPeriod}
+              onchange={(val) => (selectedPeriod = val)}
+              options={periodOptions}
             />
           </div>
-        {:else}
-          <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs" title="Cabang Penugasan">
-            <Store class="w-3.5 h-3.5 text-brand-blue" />
-            <span>{authStore.user?.branchName || branches.find((b) => b.id === selectedBranchId)?.name || (tenantStore.current.name ? `${tenantStore.current.name} Pusat` : "Apotek Hafidz Farma Pusat")}</span>
-          </div>
-        {/if}
+          
+          <!-- Branch selector (for Multi-branch User) or locked badge (for Single Branch Staff) -->
+          {#if authStore.canSelectBranch}
+            <div class="md:w-52">
+              <Select
+                value={selectedBranchId}
+                onchange={(val) => (selectedBranchId = val)}
+                options={[
+                  { value: "ALL", label: "Semua Cabang Apotek" },
+                  ...branches.map((b) => ({ value: b.id, label: b.name }))
+                ]}
+              />
+            </div>
+          {:else}
+            <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs" title="Cabang Penugasan">
+              <Store class="w-3.5 h-3.5 text-brand-blue" />
+              <span>{authStore.user?.branchName || branches.find((b) => b.id === selectedBranchId)?.name || (tenantStore.current.name ? `${tenantStore.current.name} Pusat` : "Apotek Hafidz Farma Pusat")}</span>
+            </div>
+          {/if}
+        </div>
       </div>
     {/snippet}
   </PageHeader>
@@ -694,8 +983,27 @@
         onclick={() => (activeTab = "penjualan")}
         class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'penjualan' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
       >
-        <span>Laporan Omzet & Shift Kasir ({branchSalesRecords.length})</span>
+        <div class="flex items-center gap-1.5">
+          <ShoppingCart class="w-4 h-4" />
+          <span>Penjualan ({salesViewMode === 'detail' ? filteredDetailSales.length : branchSalesRecords.length})</span>
+        </div>
         {#if activeTab === "penjualan"}
+          <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
+        {/if}
+      </button>
+    {/if}
+
+    {#if canPurchaseReport}
+      <button
+        type="button"
+        onclick={() => (activeTab = "pembelian")}
+        class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'pembelian' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
+      >
+        <div class="flex items-center gap-1.5">
+          <ShoppingBag class="w-4 h-4 text-emerald-600" />
+          <span>Pembelian ({branchPurchaseRecords.length})</span>
+        </div>
+        {#if activeTab === "pembelian"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
         {/if}
       </button>
@@ -709,7 +1017,7 @@
       >
         <div class="flex items-center gap-1.5">
           <ShieldAlert class="w-4 h-4 text-rose-600" />
-          <span>Laporan SIPNAP Kemenkes ({branchSipnapRecords.length})</span>
+          <span>SIPNAP ({branchSipnapRecords.length})</span>
         </div>
         {#if activeTab === "sipnap"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -725,7 +1033,7 @@
       >
         <div class="flex items-center gap-1.5">
           <PieChart class="w-4 h-4 text-amber-500" />
-          <span>Analisis Pareto ABC ({branchParetoRecords.length})</span>
+          <span>Pareto ABC ({branchParetoRecords.length})</span>
         </div>
         {#if activeTab === "pareto"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -755,32 +1063,268 @@
     </div>
 
     <DataTable
-      title="Omzet, HPP, & Laba Kotor per Shift Kasir"
-      subtitle="Kalkulasi performa penjualan harian, modal barang, dan laba kotor per kasir"
-      searchPlaceholder="Cari nama kasir, shift, atau cabang..."
+      title={salesViewMode === "detail" ? "Rincian Transaksi Penjualan per Nota Kasir" : "Omzet, HPP, & Laba Kotor per Shift Kasir"}
+      subtitle={salesViewMode === "detail" ? "Daftar transaksi penjualan kasir POS, resep klinik, dan petugas input" : "Kalkulasi performa penjualan harian, modal barang, dan laba kotor per kasir"}
+      searchPlaceholder={salesViewMode === "detail" ? "Cari nomor nota, kasir, pelanggan..." : "Cari nama kasir, shift, atau cabang..."}
       bind:searchValue={salesSearchQuery}
-      totalCount={sortedSalesRecords.length}
-      currentPage={salesPage}
-      totalPages={salesTotalPages}
+      totalCount={salesViewMode === "detail" ? sortedDetailSales.length : sortedSalesRecords.length}
+      currentPage={salesViewMode === "detail" ? detailSalesPage : salesPage}
+      totalPages={salesViewMode === "detail" ? detailSalesTotalPages : salesTotalPages}
       pageSize={PAGE_SIZE}
-      onPageChange={(p) => (salesPage = p)}
+      onPageChange={(p) => { if (salesViewMode === "detail") detailSalesPage = p; else salesPage = p; }}
       isLoading={isLoading}
-      emptyText="Belum ada data transaksi shift kasir pada periode ini."
-      emptyIcon={BarChart3}
+      emptyText={salesViewMode === "detail" ? "Belum ada transaksi nota penjualan pada periode ini." : "Belum ada data transaksi shift kasir pada periode ini."}
+      emptyIcon={salesViewMode === "detail" ? Receipt : BarChart3}
     >
       {#snippet titleContent()}
         <div class="flex items-center gap-2.5">
           <div class="w-9 h-9 rounded-xl bg-blue-50 text-[#1d63d8] flex items-center justify-center font-bold">
-            <BarChart3 class="w-5 h-5" />
+            {#if salesViewMode === "detail"}
+              <Receipt class="w-5 h-5" />
+            {:else}
+              <BarChart3 class="w-5 h-5" />
+            {/if}
           </div>
           <div>
             <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-              <span>Omzet, HPP, & Laba Kotor per Shift Kasir</span>
+              <span>{salesViewMode === "detail" ? "Rincian Transaksi Faktur Kasir" : "Omzet & Shift Kasir"}</span>
               <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-[#1d63d8] border border-blue-200/60">
-                {sortedSalesRecords.length} Shift
+                {salesViewMode === "detail" ? `${sortedDetailSales.length} Nota` : `${sortedSalesRecords.length} Shift`}
               </span>
             </h3>
-            <p class="text-[11px] text-slate-500 font-medium">Kalkulasi performa penjualan harian, modal barang, dan laba kotor per kasir</p>
+            <p class="text-[11px] text-slate-500 font-medium">{salesViewMode === "detail" ? "Nota penjualan beserta petugas kasir" : "Performa penjualan, modal, dan laba kotor"}</p>
+          </div>
+        </div>
+      {/snippet}
+
+      {#snippet filters()}
+        <div class="flex items-center gap-2">
+          <div class="inline-flex items-center rounded-xl bg-slate-100 p-0.5 border border-slate-200">
+            <button
+              type="button"
+              onclick={() => {
+                salesViewMode = "shift";
+                salesPage = 1;
+              }}
+              class="px-2.5 py-1 text-xs font-bold rounded-lg transition-colors {salesViewMode === 'shift' ? 'bg-white text-brand-blue-700 shadow-xs' : 'text-slate-500 hover:text-slate-800'}"
+            >
+              Shift
+            </button>
+            <button
+              type="button"
+              onclick={() => {
+                salesViewMode = "detail";
+                detailSalesPage = 1;
+              }}
+              class="px-2.5 py-1 text-xs font-bold rounded-lg transition-colors {salesViewMode === 'detail' ? 'bg-white text-brand-blue-700 shadow-xs' : 'text-slate-500 hover:text-slate-800'}"
+            >
+              Nota ({filteredDetailSales.length})
+            </button>
+          </div>
+
+          <div class="w-40 shrink-0">
+            <Select
+              value={salesChannelFilter}
+              onchange={(val) => {
+                salesChannelFilter = val as typeof salesChannelFilter;
+                salesPage = 1;
+                detailSalesPage = 1;
+              }}
+              options={[
+                { value: "ALL", label: "Semua Kanal" },
+                { value: "CASH", label: "Tunai (Cash)" },
+                { value: "NON_CASH", label: "QRIS & Tempo" },
+                { value: "RESEP", label: "Resep Dokter" }
+              ]}
+            />
+          </div>
+        </div>
+      {/snippet}
+
+      {#snippet header()}
+        {#if salesViewMode === "detail"}
+          <SortableTh key="invoiceNo" label="No. Faktur" sortKey={detailSalesSortKey} sortDirection={detailSalesSortDirection} onsort={handleDetailSalesSort} />
+          <SortableTh key="transactionTime" label="Waktu Transaksi" dataType="date" sortKey={detailSalesSortKey} sortDirection={detailSalesSortDirection} onsort={handleDetailSalesSort} />
+          <SortableTh key="cashierName" label="Kasir / Petugas Input" sortKey={detailSalesSortKey} sortDirection={detailSalesSortDirection} onsort={handleDetailSalesSort} />
+          <SortableTh key="customerName" label="Pelanggan / Pasien" sortKey={detailSalesSortKey} sortDirection={detailSalesSortDirection} onsort={handleDetailSalesSort} />
+          <SortableTh key="paymentMethod" label="Metode" align="center" sortKey={detailSalesSortKey} sortDirection={detailSalesSortDirection} onsort={handleDetailSalesSort} />
+          <SortableTh key="status" label="Status" align="center" sortKey={detailSalesSortKey} sortDirection={detailSalesSortDirection} onsort={handleDetailSalesSort} />
+          <SortableTh key="grandTotal" label="Nilai Transaksi" align="right" dataType="currency" sortKey={detailSalesSortKey} sortDirection={detailSalesSortDirection} onsort={handleDetailSalesSort} />
+        {:else}
+          <SortableTh key="date" label="Tanggal & Shift" dataType="date" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
+          <SortableTh key="cashierName" label="Kasir & Cabang" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
+          <SortableTh key="paymentChannel" label="Kanal" align="center" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
+          <SortableTh key="trxCount" label="Trx" align="center" dataType="number" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
+          <SortableTh key="grossSales" label="Omzet Bruto" align="right" dataType="currency" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
+          {#if canFinancialReport}
+            <SortableTh key="cogsHpp" label="Modal (HPP)" align="right" dataType="currency" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
+            <SortableTh key="grossProfit" label="Laba Kotor" align="right" dataType="currency" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
+          {/if}
+          <SortableTh key="cashVariance" label="Selisih Kas" align="center" dataType="currency" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
+        {/if}
+      {/snippet}
+
+      {#snippet rows()}
+        {#if salesViewMode === "detail"}
+          {#if paginatedDetailSales.length === 0}
+            <tr>
+              <td colspan="7" class="text-center py-10 text-slate-400 text-xs">
+                {#if isLoading}
+                  Sedang memuat data transaksi nota...
+                {:else}
+                  Tidak ada transaksi kasir yang cocok dengan filter.
+                {/if}
+              </td>
+            </tr>
+          {:else}
+            {#each paginatedDetailSales as trx}
+              <tr class="hover:bg-blue-50/40 transition-colors">
+                <td class="py-3.5 px-4 font-mono font-bold text-slate-900">
+                  {trx.invoiceNo}
+                  {#if (selectedBranchId === "ALL" || authStore.canSelectBranch) && trx.branchName}
+                    <div class="text-[10px] text-brand-blue font-sans font-semibold mt-0.5">{trx.branchName}</div>
+                  {/if}
+                </td>
+                <td class="py-3.5 px-4">
+                  <div class="text-xs text-slate-800 font-medium">{trx.createdAt}</div>
+                  <div class="text-[10px] text-slate-400">{trx.cashierShift || "Shift Reguler"}</div>
+                </td>
+                <td class="py-3.5 px-4">
+                  <div class="font-bold text-slate-800 flex items-center gap-1.5">
+                    <User class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                    <span>{trx.cashierName || "Kasir"}</span>
+                  </div>
+                  {#if trx.voidedByName}
+                    <div class="text-[10px] text-brand-red-600 font-semibold">Void: {trx.voidedByName}</div>
+                  {/if}
+                </td>
+                <td class="py-3.5 px-4">
+                  <div class="font-bold text-slate-800 text-xs">{trx.customerName}</div>
+                  {#if trx.patientName}
+                    <div class="text-[10px] text-brand-blue">Pasien: {trx.patientName}</div>
+                  {/if}
+                </td>
+                <td class="py-3.5 px-4 text-center">
+                  <span class="px-2 py-0.5 rounded text-[10px] font-bold {trx.paymentMethod === 'CASH' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}">
+                    {trx.paymentMethod}
+                  </span>
+                </td>
+                <td class="py-3.5 px-4 text-center">
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {trx.status === 'VOID' ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}">
+                    {trx.status || "COMPLETED"}
+                  </span>
+                </td>
+                <td class="py-3.5 px-4 text-right font-mono font-bold text-slate-900">
+                  {formatRupiah(trx.grandTotal)}
+                </td>
+              </tr>
+            {/each}
+          {/if}
+        {:else}
+          {#if paginatedSalesRecords.length === 0}
+            <tr>
+              <td colspan={canFinancialReport ? 8 : 6} class="text-center py-10 text-slate-400 text-xs">
+                {#if isLoading}
+                  Sedang memuat data penjualan...
+                {:else}
+                  Belum ada data transaksi shift kasir pada periode ini.
+                {/if}
+              </td>
+            </tr>
+          {:else}
+            {#each paginatedSalesRecords as r}
+              {@const marginPct = calculateGrossMarginPercent(r.grossSales, r.grossProfit).toFixed(1)}
+              <tr class="hover:bg-blue-50/40 transition-colors">
+                <td class="py-3.5 px-4">
+                  <div class="font-mono font-bold text-slate-900">{r.date}</div>
+                  <div class="text-[11px] text-slate-500">{r.shiftName}</div>
+                </td>
+                <td class="py-3.5 px-4">
+                  <div class="font-bold text-slate-800 flex items-center gap-1.5">
+                    <User class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                    <span>{r.cashierName}</span>
+                  </div>
+                  <div class="text-[11px] text-slate-400">{r.branchName}</div>
+                </td>
+                <td class="py-3.5 px-4 text-center">
+                  <span class="px-2 py-0.5 rounded text-[10px] font-bold {r.paymentChannel === 'RESEP' ? 'bg-purple-100 text-purple-700' : r.paymentChannel === 'NON_CASH' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'}">
+                    {r.paymentChannel}
+                  </span>
+                </td>
+                <td class="py-3.5 px-4 text-center font-mono font-bold text-slate-700">{r.trxCount}</td>
+                <td class="py-3.5 px-4 text-right font-mono font-bold text-slate-900">
+                  {formatRupiah(r.grossSales)}
+                </td>
+                {#if canFinancialReport}
+                  <td class="py-3.5 px-4 text-right font-mono text-slate-600">
+                    {formatRupiah(r.cogsHpp)}
+                  </td>
+                  <td class="py-3.5 px-4 text-right font-mono font-black text-emerald-600">
+                    {formatRupiah(r.grossProfit)}
+                    <div class="text-[10px] font-normal text-slate-400">Margin {marginPct}%</div>
+                  </td>
+                {/if}
+                <td class="py-3.5 px-4 text-center font-mono">
+                  {#if r.cashVariance === 0}
+                    <Badge type="SUCCESS" label="KLOP" />
+                  {:else}
+                    <span class="text-brand-red-600 font-bold text-xs">{formatRupiah(r.cashVariance)}</span>
+                  {/if}
+                </td>
+              </tr>
+            {/each}
+          {/if}
+        {/if}
+      {/snippet}
+    </DataTable>
+
+  <!-- TAB PEMBELIAN PBF -->
+  {:else if activeTab === "pembelian"}
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs">
+        <div class="text-xs font-bold text-slate-500">Total Nilai Pembelian PBF</div>
+        <div class="text-xl font-black text-brand-blue mt-1 font-mono">{formatRupiah(totalPurchasesAmount)}</div>
+        <div class="text-[11px] text-slate-400 mt-1">{branchPurchaseRecords.length} Faktur Masuk</div>
+      </div>
+      <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs">
+        <div class="text-xs font-bold text-slate-500">Sudah Dibayar (Lunas)</div>
+        <div class="text-xl font-black text-emerald-600 mt-1 font-mono">{formatRupiah(totalPurchasesPaid)}</div>
+        <div class="text-[11px] text-slate-400 mt-1">Pembayaran cash & transfer bank</div>
+      </div>
+      <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs">
+        <div class="text-xs font-bold text-slate-500">Sisa Tagihan / Hutang PBF</div>
+        <div class="text-xl font-black text-brand-red-600 mt-1 font-mono">{formatRupiah(totalPurchasesDebt)}</div>
+        <div class="text-[11px] text-slate-400 mt-1">Hutang dagang jatuh tempo</div>
+      </div>
+    </div>
+
+    <DataTable
+      title="Laporan Pembelian & Faktur PBF"
+      subtitle="Daftar faktur pembelian barang masuk dari distributor beserta petugas penerima yang input"
+      searchPlaceholder="Cari no faktur, distributor PBF, atau nama petugas..."
+      bind:searchValue={purchaseSearchQuery}
+      totalCount={sortedPurchaseRecords.length}
+      currentPage={purchasePage}
+      totalPages={purchaseTotalPages}
+      pageSize={PAGE_SIZE}
+      onPageChange={(p) => (purchasePage = p)}
+      isLoading={isLoading}
+      emptyText="Belum ada data faktur pembelian pada periode ini."
+      emptyIcon={ShoppingBag}
+    >
+      {#snippet titleContent()}
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold">
+            <ShoppingBag class="w-5 h-5" />
+          </div>
+          <div>
+            <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
+              <span>Laporan Pembelian</span>
+              <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                {sortedPurchaseRecords.length} Faktur
+              </span>
+            </h3>
+            <p class="text-[11px] text-slate-500 font-medium">Monitoring faktur dan petugas penerima barang</p>
           </div>
         </div>
       {/snippet}
@@ -788,81 +1332,76 @@
       {#snippet filters()}
         <div class="w-44 shrink-0">
           <Select
-            value={salesChannelFilter}
+            value={purchaseStatusFilter}
             onchange={(val) => {
-              salesChannelFilter = val as typeof salesChannelFilter;
-              salesPage = 1;
+              purchaseStatusFilter = val as typeof purchaseStatusFilter;
+              purchasePage = 1;
             }}
             options={[
-              { value: "ALL", label: "Semua Kanal" },
-              { value: "CASH", label: "Tunai (Cash)" },
-              { value: "NON_CASH", label: "QRIS & Tempo" },
-              { value: "RESEP", label: "Resep Dokter" }
+              { value: "ALL", label: "Semua Status" },
+              { value: "PAID", label: "Sudah Lunas" },
+              { value: "UNPAID", label: "Hutang / Belum Lunas" }
             ]}
           />
         </div>
       {/snippet}
 
       {#snippet header()}
-        <SortableTh key="date" label="Tanggal & Shift" dataType="date" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
-        <SortableTh key="cashierName" label="Kasir & Cabang" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
-        <SortableTh key="paymentChannel" label="Kanal" align="center" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
-        <SortableTh key="trxCount" label="Trx" align="center" dataType="number" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
-        <SortableTh key="grossSales" label="Omzet Bruto" align="right" dataType="currency" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
-        {#if canFinancialReport}
-          <SortableTh key="cogsHpp" label="Modal (HPP)" align="right" dataType="currency" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
-          <SortableTh key="grossProfit" label="Laba Kotor" align="right" dataType="currency" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
-        {/if}
-        <SortableTh key="cashVariance" label="Selisih Kas" align="center" dataType="currency" sortKey={salesSortKey} sortDirection={salesSortDirection} onsort={handleSalesSort} />
+        <SortableTh key="invoiceNumber" label="No. Faktur" sortKey={purchaseSortKey} sortDirection={purchaseSortDirection} onsort={handlePurchaseSort} />
+        <SortableTh key="supplierName" label="Distributor PBF" sortKey={purchaseSortKey} sortDirection={purchaseSortDirection} onsort={handlePurchaseSort} />
+        <SortableTh key="receiveDate" label="Tgl Terima & Tempo" dataType="date" sortKey={purchaseSortKey} sortDirection={purchaseSortDirection} onsort={handlePurchaseSort} />
+        <SortableTh key="receivedByName" label="Petugas Penerima / Input" sortKey={purchaseSortKey} sortDirection={purchaseSortDirection} onsort={handlePurchaseSort} />
+        <SortableTh key="status" label="Status" align="center" sortKey={purchaseSortKey} sortDirection={purchaseSortDirection} onsort={handlePurchaseSort} />
+        <SortableTh key="totalAmount" label="Total Nilai" align="right" dataType="currency" sortKey={purchaseSortKey} sortDirection={purchaseSortDirection} onsort={handlePurchaseSort} />
+        <SortableTh key="remainingDebt" label="Sisa Hutang" align="right" dataType="currency" sortKey={purchaseSortKey} sortDirection={purchaseSortDirection} onsort={handlePurchaseSort} />
       {/snippet}
 
       {#snippet rows()}
-        {#if paginatedSalesRecords.length === 0}
+        {#if paginatedPurchaseRecords.length === 0}
           <tr>
-            <td colspan={canFinancialReport ? 8 : 6} class="text-center py-10 text-slate-400 text-xs">
+            <td colspan="7" class="text-center py-10 text-slate-400 text-xs">
               {#if isLoading}
-                Sedang memuat data penjualan...
+                Sedang memuat data faktur pembelian...
               {:else}
-                Belum ada data transaksi shift kasir pada periode ini.
+                Tidak ada faktur pembelian yang cocok dengan filter pencarian.
               {/if}
             </td>
           </tr>
         {:else}
-          {#each paginatedSalesRecords as r}
-            {@const marginPct = calculateGrossMarginPercent(r.grossSales, r.grossProfit).toFixed(1)}
+          {#each paginatedPurchaseRecords as p}
+            {@const total = Number(p.totalAmount || p.grandTotal || 0)}
+            {@const remaining = Math.max(0, total - Number(p.paidAmount || 0))}
             <tr class="hover:bg-blue-50/40 transition-colors">
-              <td class="py-3.5 px-4">
-                <div class="font-mono font-bold text-slate-900">{r.date}</div>
-                <div class="text-[11px] text-slate-500">{r.shiftName}</div>
+              <td class="py-3.5 px-4 font-mono font-bold text-slate-900">
+                {p.invoiceNumber}
+                {#if p.poNumber}
+                  <div class="text-[10px] text-brand-blue font-sans font-semibold">{p.poNumber}</div>
+                {/if}
               </td>
               <td class="py-3.5 px-4">
-                <div class="font-bold text-slate-800">{r.cashierName}</div>
-                <div class="text-[11px] text-slate-400">{r.branchName}</div>
+                <div class="font-bold text-slate-800">{p.supplierName}</div>
+                <div class="text-[11px] text-slate-400">{p.branchName} • {p.itemsCount || 1} Item</div>
+              </td>
+              <td class="py-3.5 px-4 font-mono">
+                <div class="font-medium text-slate-800 text-xs">{p.receiveDate || p.invoiceDate}</div>
+                <div class="text-[10px] text-slate-400">Tempo: {p.dueDate}</div>
+              </td>
+              <td class="py-3.5 px-4">
+                <div class="font-bold text-slate-800 flex items-center gap-1.5">
+                  <User class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                  <span>{p.receivedByName || "Petugas Gudang"}</span>
+                </div>
               </td>
               <td class="py-3.5 px-4 text-center">
-                <span class="px-2 py-0.5 rounded text-[10px] font-bold {r.paymentChannel === 'RESEP' ? 'bg-purple-100 text-purple-700' : r.paymentChannel === 'NON_CASH' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'}">
-                  {r.paymentChannel}
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {p.isPaidOff ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
+                  {p.isPaidOff ? "LUNAS" : "HUTANG"}
                 </span>
               </td>
-              <td class="py-3.5 px-4 text-center font-mono font-bold text-slate-700">{r.trxCount}</td>
               <td class="py-3.5 px-4 text-right font-mono font-bold text-slate-900">
-                {formatRupiah(r.grossSales)}
+                {formatRupiah(total)}
               </td>
-              {#if canFinancialReport}
-                <td class="py-3.5 px-4 text-right font-mono text-slate-600">
-                  {formatRupiah(r.cogsHpp)}
-                </td>
-                <td class="py-3.5 px-4 text-right font-mono font-black text-emerald-600">
-                  {formatRupiah(r.grossProfit)}
-                  <div class="text-[10px] font-normal text-slate-400">Margin {marginPct}%</div>
-                </td>
-              {/if}
-              <td class="py-3.5 px-4 text-center font-mono">
-                {#if r.cashVariance === 0}
-                  <Badge type="SUCCESS" label="KLOP" />
-                {:else}
-                  <span class="text-brand-red-600 font-bold text-xs">{formatRupiah(r.cashVariance)}</span>
-                {/if}
+              <td class="py-3.5 px-4 text-right font-mono font-black {remaining > 0 ? 'text-brand-red-600' : 'text-emerald-600'}">
+                {formatRupiah(remaining)}
               </td>
             </tr>
           {/each}
@@ -893,12 +1432,12 @@
           </div>
           <div>
             <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-              <span>Mutasi Narkotika, Psikotropika, & Prekursor</span>
+              <span>Mutasi SIPNAP</span>
               <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200/60">
-                {sortedSipnapRecords.length} Obat Terkontrol
+                {sortedSipnapRecords.length} Obat
               </span>
             </h3>
-            <p class="text-[11px] text-slate-500 font-medium">Kartu stok dan mutasi regulasi obat terkontrol pelaporan SIPNAP Kemenkes RI</p>
+            <p class="text-[11px] text-slate-500 font-medium">Kartu stok Narkotika, Psikotropika, & Prekursor</p>
           </div>
         </div>
       {/snippet}
@@ -1027,12 +1566,12 @@
           </div>
           <div>
             <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-              <span>Analisis Pareto (Investasi & Perputaran Stok)</span>
+              <span>Analisis Pareto (ABC)</span>
               <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200/60">
                 {sortedParetoRecords.length} Item SKU
               </span>
             </h3>
-            <p class="text-[11px] text-slate-500 font-medium">Klasifikasi kontribusi produk terhadap omzet (Kelas A 80%, B 15%, C 5%)</p>
+            <p class="text-[11px] text-slate-500 font-medium">Klasifikasi kontribusi produk terhadap omzet</p>
           </div>
         </div>
       {/snippet}
@@ -1196,11 +1735,19 @@
     role="presentation"
   >
     <div class="bg-white rounded-2xl max-w-5xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-4 my-auto text-xs max-h-[92vh] overflow-y-auto scrollbar-minimalist print-sheet-card">
-      <!-- KOP APOTEK RESMI -->
+      <!-- KOP APOTEK RESMI (DINAMIS PER CABANG) -->
       <div class="border-b-2 border-slate-900 pb-3 text-center space-y-0.5">
-        <div class="font-black text-base uppercase tracking-wider text-slate-900">{tenantStore.current.name}</div>
-        <div class="text-[11px] text-slate-600">SIA: {tenantStore.current.siaNumber} &bull; {tenantStore.current.address}, {tenantStore.current.city} &bull; Telp: {tenantStore.current.phone}</div>
-        <div class="text-[10px] text-slate-500 font-mono">Email: {tenantStore.current.email} &bull; Sistem Informasi Manajemen Farmasi Terpadu</div>
+        <div class="font-black text-base uppercase tracking-wider text-slate-900">
+          {selectedBranchId !== "ALL" && activeReportBranch?.name ? activeReportBranch.name : tenantStore.current.name}
+        </div>
+        <div class="text-[11px] text-slate-600">
+          SIA: {activeReportBranch?.siaNumber || activeReportBranch?.sia || tenantStore.current.siaNumber || "-"}
+          &bull; {activeReportBranch?.address || (tenantStore.current.city ? `${tenantStore.current.address}, ${tenantStore.current.city}` : tenantStore.current.address)}
+          &bull; Telp: {activeReportBranch?.phone || tenantStore.current.phone || "-"}
+        </div>
+        <div class="text-[10px] text-slate-500 font-mono">
+          {#if activeReportBranch?.npwp}NPWP: {activeReportBranch.npwp} &bull; {/if}Email: {tenantStore.current.email} &bull; Sistem Informasi Manajemen Farmasi Terpadu
+        </div>
       </div>
 
       <!-- JUDUL LAPORAN & METADATA -->
@@ -1212,6 +1759,10 @@
               Laporan Mutasi Narkotika, Psikotropika, & Prekursor (SIPNAP Kemenkes)
             {:else if activeTab === "pareto"}
               Laporan Analisis Pareto Inventori ABC (Evaluasi Nilai Omzet & Stok)
+            {:else if activeTab === "pembelian"}
+              Laporan Pengadaan & Pembelian Faktur Distributor PBF
+            {:else if salesViewMode === "detail"}
+              Laporan Rincian Faktur Penjualan Per Petugas Kasir
             {:else}
               Laporan Rekapitulasi Penjualan, HPP, & Laba Kotor Shift Kasir
             {/if}
@@ -1225,101 +1776,268 @@
       </div>
 
       <!-- RINGKASAN EKSEKUTIF -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-[11px]">
-        <div>
-          <span class="text-slate-500 block text-[10px]">Total Omzet Bruto</span>
-          <strong class="font-mono text-slate-900 text-xs">{formatRupiah(totalGrossSales)}</strong>
+      {#if activeTab === "pembelian"}
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-[11px]">
+          <div>
+            <span class="text-slate-500 block text-[10px]">Total Nilai Pembelian</span>
+            <strong class="font-mono text-slate-900 text-xs">{formatRupiah(totalPurchasesAmount)}</strong>
+          </div>
+          <div>
+            <span class="text-slate-500 block text-[10px]">Sudah Dibayar</span>
+            <strong class="font-mono text-emerald-700 text-xs">{formatRupiah(totalPurchasesPaid)}</strong>
+          </div>
+          <div>
+            <span class="text-slate-500 block text-[10px]">Sisa Hutang PBF</span>
+            <strong class="font-mono text-rose-700 text-xs">{formatRupiah(totalPurchasesDebt)}</strong>
+          </div>
+          <div>
+            <span class="text-slate-500 block text-[10px]">Total Faktur PBF</span>
+            <strong class="font-mono text-slate-900 text-xs">{filteredPurchaseRecords.length} Faktur</strong>
+          </div>
         </div>
-        {#if canFinancialReport}
+      {:else}
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-[11px]">
           <div>
-            <span class="text-slate-500 block text-[10px]">Total HPP / Modal</span>
-            <strong class="font-mono text-slate-700 text-xs">{formatRupiah(totalGrossSales - totalGrossProfit)}</strong>
+            <span class="text-slate-500 block text-[10px]">Total Omzet Bruto</span>
+            <strong class="font-mono text-slate-900 text-xs">
+              {salesViewMode === "detail" && activeTab === "penjualan"
+                ? formatRupiah(filteredDetailSales.reduce((sum, t) => sum + Number(t.grandTotal || 0), 0))
+                : formatRupiah(totalGrossSales)}
+            </strong>
           </div>
+          {#if canFinancialReport}
+            <div>
+              <span class="text-slate-500 block text-[10px]">Total HPP / Modal</span>
+              <strong class="font-mono text-slate-700 text-xs">{formatRupiah(totalGrossSales - totalGrossProfit)}</strong>
+            </div>
+            <div>
+              <span class="text-slate-500 block text-[10px]">Laba Kotor (Margin)</span>
+              <strong class="font-mono text-emerald-700 text-xs">{formatRupiah(totalGrossProfit)} ({averageMarginPercent}%)</strong>
+            </div>
+          {:else}
+            <div>
+              <span class="text-slate-500 block text-[10px]">Modal & Laba Kotor</span>
+              <strong class="font-mono text-slate-400 text-xs">Akses Terbatas</strong>
+            </div>
+            <div>
+              <span class="text-slate-500 block text-[10px]">Margin Finansial</span>
+              <strong class="font-mono text-slate-400 text-xs">Khusus Owner/Finance</strong>
+            </div>
+          {/if}
           <div>
-            <span class="text-slate-500 block text-[10px]">Laba Kotor (Margin)</span>
-            <strong class="font-mono text-emerald-700 text-xs">{formatRupiah(totalGrossProfit)} ({averageMarginPercent}%)</strong>
+            <span class="text-slate-500 block text-[10px]">Total Data Terfilter</span>
+            <strong class="font-mono text-slate-900 text-xs">
+              {#if activeTab === "sipnap"}
+                {filteredSipnapRecords.length} Item SIPNAP
+              {:else if activeTab === "pareto"}
+                {filteredParetoRecords.length} SKU Analisis
+              {:else if salesViewMode === "detail"}
+                {filteredDetailSales.length} Nota Transaksi
+              {:else}
+                {filteredSalesRecords.length} Record Shift ({filteredSalesRecords.reduce((a, b) => a + b.trxCount, 0)} Trx)
+              {/if}
+            </strong>
           </div>
-        {:else}
-          <div>
-            <span class="text-slate-500 block text-[10px]">Modal & Laba Kotor</span>
-            <strong class="font-mono text-slate-400 text-xs">Akses Terbatas</strong>
-          </div>
-          <div>
-            <span class="text-slate-500 block text-[10px]">Margin Finansial</span>
-            <strong class="font-mono text-slate-400 text-xs">Khusus Owner/Finance</strong>
-          </div>
-        {/if}
-        <div>
-          <span class="text-slate-500 block text-[10px]">Total Data Terfilter</span>
-          <strong class="font-mono text-slate-900 text-xs">
-            {#if activeTab === "sipnap"}
-              {filteredSipnapRecords.length} Item SIPNAP
-            {:else if activeTab === "pareto"}
-              {filteredParetoRecords.length} SKU Analisis
-            {:else}
-              {filteredSalesRecords.length} Record Shift ({filteredSalesRecords.reduce((a, b) => a + b.trxCount, 0)} Trx)
-            {/if}
-          </strong>
         </div>
-      </div>
+      {/if}
 
       <!-- TABEL DATA LENGKAP LAPORAN (PRINTABLE FULL TABLE) -->
       <div class="border border-slate-200 rounded-xl overflow-hidden">
         <table class="w-full text-left border-collapse text-[11px]">
           {#if activeTab === "penjualan"}
+            {#if salesViewMode === "detail"}
+              <thead class="bg-slate-100 border-b border-slate-200 text-slate-700 font-bold">
+                <tr>
+                  <th class="py-2 px-2.5 text-center w-8">No</th>
+                  <th class="py-2 px-2.5">No. Faktur</th>
+                  <th class="py-2 px-2.5">Waktu Transaksi</th>
+                  <th class="py-2 px-2.5">Kasir / Petugas Input</th>
+                  <th class="py-2 px-2.5">Pelanggan / Pasien</th>
+                  <th class="py-2 px-2.5 text-center">Metode</th>
+                  <th class="py-2 px-2.5 text-center">Status</th>
+                  <th class="py-2 px-2.5 text-right">Nilai Transaksi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                {#if filteredDetailSales.length === 0}
+                  <tr>
+                    <td colspan="8" class="text-center py-6 text-slate-400">Tidak ada rincian transaksi penjualan untuk filter ini.</td>
+                  </tr>
+                {:else}
+                  {#each filteredDetailSales as trx, idx}
+                    <tr class="hover:bg-slate-50/50">
+                      <td class="py-1.5 px-2.5 text-center text-slate-400 font-mono">{idx + 1}</td>
+                      <td class="py-1.5 px-2.5 font-mono font-bold text-slate-900">{trx.invoiceNo}</td>
+                      <td class="py-1.5 px-2.5 font-mono text-[10px]">
+                        <div>{trx.createdAt ? new Date(trx.createdAt).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}</div>
+                        <div class="text-slate-400">{trx.createdAt ? new Date(trx.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : ''}</div>
+                      </td>
+                      <td class="py-1.5 px-2.5">
+                        <div class="font-bold text-slate-800 flex items-center gap-1.5">
+                          <User class="w-3 h-3 text-slate-400 flex-shrink-0" />
+                          <span>{trx.cashierName || 'Kasir'}</span>
+                        </div>
+                        <div class="text-[10px] text-slate-400">{trx.branchName}</div>
+                      </td>
+                      <td class="py-1.5 px-2.5">
+                        <div class="font-bold text-slate-800">{trx.customerName || 'Pelanggan Umum'}</div>
+                        <div class="text-[10px] text-slate-400">{trx.isPrescription ? 'Resep Dokter' : 'Non-Resep / OTC'}</div>
+                      </td>
+                      <td class="py-1.5 px-2.5 text-center">
+                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
+                          {trx.paymentMethod || 'TUNAI'}
+                        </span>
+                      </td>
+                      <td class="py-1.5 px-2.5 text-center">
+                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold {trx.status === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+                          {trx.status || 'COMPLETED'}
+                        </span>
+                      </td>
+                      <td class="py-1.5 px-2.5 text-right font-mono font-bold text-slate-900">
+                        {formatRupiah(trx.grandTotal)}
+                      </td>
+                    </tr>
+                  {/each}
+                {/if}
+              </tbody>
+              <tfoot class="bg-slate-100 font-bold border-t-2 border-slate-300 text-slate-900">
+                <tr>
+                  <td colspan="4" class="py-2 px-2.5 text-right">TOTAL KESELURUHAN:</td>
+                  <td colspan="3" class="py-2 px-2.5 text-left font-mono">{filteredDetailSales.length} Transaksi Penjualan</td>
+                  <td class="py-2 px-2.5 text-right font-mono text-brand-blue">
+                    {formatRupiah(filteredDetailSales.reduce((sum, t) => sum + Number(t.grandTotal || 0), 0))}
+                  </td>
+                </tr>
+              </tfoot>
+            {:else}
+              <thead class="bg-slate-100 border-b border-slate-200 text-slate-700 font-bold">
+                <tr>
+                  <th class="py-2 px-2.5 text-center w-8">No</th>
+                  <th class="py-2 px-2.5">Tanggal & Shift</th>
+                  <th class="py-2 px-2.5">Kasir & Cabang</th>
+                  <th class="py-2 px-2.5 text-center">Metode</th>
+                  <th class="py-2 px-2.5 text-center">Trx</th>
+                  <th class="py-2 px-2.5 text-right">Omzet Bruto</th>
+                  {#if canFinancialReport}
+                    <th class="py-2 px-2.5 text-right">HPP (Modal)</th>
+                    <th class="py-2 px-2.5 text-right">Laba Kotor</th>
+                  {/if}
+                  <th class="py-2 px-2.5 text-center">Selisih Kas</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                {#if filteredSalesRecords.length === 0}
+                  <tr>
+                    <td colspan={canFinancialReport ? 9 : 7} class="text-center py-6 text-slate-400">Tidak ada data shift kasir untuk filter ini.</td>
+                  </tr>
+                {:else}
+                  {#each filteredSalesRecords as r, idx}
+                    {@const marginPct = calculateGrossMarginPercent(r.grossSales, r.grossProfit).toFixed(1)}
+                    <tr class="hover:bg-slate-50/50">
+                      <td class="py-1.5 px-2.5 text-center text-slate-400 font-mono">{idx + 1}</td>
+                      <td class="py-1.5 px-2.5">
+                        <div class="font-mono font-bold text-slate-900">{r.date}</div>
+                        <div class="text-[10px] text-slate-500">{r.shiftName}</div>
+                      </td>
+                      <td class="py-1.5 px-2.5">
+                        <div class="font-bold text-slate-800 flex items-center gap-1.5">
+                          <User class="w-3 h-3 text-slate-400 flex-shrink-0" />
+                          <span>{r.cashierName}</span>
+                        </div>
+                        <div class="text-[10px] text-slate-400">{r.branchName}</div>
+                      </td>
+                      <td class="py-1.5 px-2.5 text-center font-bold text-[10px]">
+                        <span class="px-1.5 py-0.5 rounded {r.paymentChannel === 'RESEP' ? 'bg-purple-100 text-purple-800' : r.paymentChannel === 'NON_CASH' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}">
+                          {r.paymentChannel}
+                        </span>
+                      </td>
+                      <td class="py-1.5 px-2.5 text-center font-mono font-bold">{r.trxCount}</td>
+                      <td class="py-1.5 px-2.5 text-right font-mono font-bold text-slate-900">{formatRupiah(r.grossSales)}</td>
+                      {#if canFinancialReport}
+                        <td class="py-1.5 px-2.5 text-right font-mono text-slate-600">{formatRupiah(r.cogsHpp)}</td>
+                        <td class="py-1.5 px-2.5 text-right font-mono font-bold text-emerald-700">
+                          {formatRupiah(r.grossProfit)}
+                          <span class="text-[9px] font-normal text-slate-400 block">({marginPct}%)</span>
+                        </td>
+                      {/if}
+                      <td class="py-1.5 px-2.5 text-center font-mono">
+                        {#if r.cashVariance === 0}
+                          <span class="text-emerald-600 font-bold text-[10px]">KLOP</span>
+                        {:else}
+                          <span class="text-rose-600 font-bold text-[10px]">{formatRupiah(r.cashVariance)}</span>
+                        {/if}
+                      </td>
+                    </tr>
+                  {/each}
+                {/if}
+              </tbody>
+              <tfoot class="bg-slate-100 font-bold border-t-2 border-slate-300 text-slate-900">
+                <tr>
+                  <td colspan="4" class="py-2 px-2.5 text-right">TOTAL KESELURUHAN:</td>
+                  <td class="py-2 px-2.5 text-center font-mono">{filteredSalesRecords.reduce((a, b) => a + b.trxCount, 0)}</td>
+                  <td class="py-2 px-2.5 text-right font-mono">{formatRupiah(totalGrossSales)}</td>
+                  {#if canFinancialReport}
+                    <td class="py-2 px-2.5 text-right font-mono text-slate-700">{formatRupiah(totalGrossSales - totalGrossProfit)}</td>
+                    <td class="py-2 px-2.5 text-right font-mono text-emerald-700">{formatRupiah(totalGrossProfit)}</td>
+                  {/if}
+                  <td class="py-2 px-2.5 text-center font-mono text-[10px] text-slate-600">Audit Klop</td>
+                </tr>
+              </tfoot>
+            {/if}
+          {:else if activeTab === "pembelian"}
             <thead class="bg-slate-100 border-b border-slate-200 text-slate-700 font-bold">
               <tr>
                 <th class="py-2 px-2.5 text-center w-8">No</th>
-                <th class="py-2 px-2.5">Tanggal & Shift</th>
-                <th class="py-2 px-2.5">Kasir & Cabang</th>
-                <th class="py-2 px-2.5 text-center">Metode</th>
-                <th class="py-2 px-2.5 text-center">Trx</th>
-                <th class="py-2 px-2.5 text-right">Omzet Bruto</th>
-                {#if canFinancialReport}
-                  <th class="py-2 px-2.5 text-right">HPP (Modal)</th>
-                  <th class="py-2 px-2.5 text-right">Laba Kotor</th>
-                {/if}
-                <th class="py-2 px-2.5 text-center">Selisih Kas</th>
+                <th class="py-2 px-2.5">No. Faktur & PO</th>
+                <th class="py-2 px-2.5">Distributor PBF & Cabang</th>
+                <th class="py-2 px-2.5">Tgl Terima & Tempo</th>
+                <th class="py-2 px-2.5">Petugas Penerima / Input</th>
+                <th class="py-2 px-2.5 text-center">Status</th>
+                <th class="py-2 px-2.5 text-right">Total Nilai</th>
+                <th class="py-2 px-2.5 text-right">Sisa Hutang</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
-              {#if filteredSalesRecords.length === 0}
+              {#if filteredPurchaseRecords.length === 0}
                 <tr>
-                  <td colspan={canFinancialReport ? 9 : 7} class="text-center py-6 text-slate-400">Tidak ada data shift kasir untuk filter ini.</td>
+                  <td colspan="8" class="text-center py-6 text-slate-400">Tidak ada data faktur pembelian untuk filter ini.</td>
                 </tr>
               {:else}
-                {#each filteredSalesRecords as r, idx}
-                  {@const marginPct = calculateGrossMarginPercent(r.grossSales, r.grossProfit).toFixed(1)}
+                {#each filteredPurchaseRecords as p, idx}
+                  {@const total = Number(p.totalAmount || p.grandTotal || 0)}
+                  {@const remaining = Math.max(0, total - Number(p.paidAmount || 0))}
                   <tr class="hover:bg-slate-50/50">
                     <td class="py-1.5 px-2.5 text-center text-slate-400 font-mono">{idx + 1}</td>
-                    <td class="py-1.5 px-2.5">
-                      <div class="font-mono font-bold text-slate-900">{r.date}</div>
-                      <div class="text-[10px] text-slate-500">{r.shiftName}</div>
+                    <td class="py-1.5 px-2.5 font-mono font-bold text-slate-900">
+                      {p.invoiceNumber}
+                      {#if p.poNumber}
+                        <div class="text-[10px] text-brand-blue font-sans font-semibold">{p.poNumber}</div>
+                      {/if}
                     </td>
                     <td class="py-1.5 px-2.5">
-                      <div class="font-bold text-slate-800">{r.cashierName}</div>
-                      <div class="text-[10px] text-slate-400">{r.branchName}</div>
+                      <div class="font-bold text-slate-800">{p.supplierName}</div>
+                      <div class="text-[10px] text-slate-400">{p.branchName} • {p.itemsCount || 1} Item</div>
                     </td>
-                    <td class="py-1.5 px-2.5 text-center font-bold text-[10px]">
-                      <span class="px-1.5 py-0.5 rounded {r.paymentChannel === 'RESEP' ? 'bg-purple-100 text-purple-800' : r.paymentChannel === 'NON_CASH' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}">
-                        {r.paymentChannel}
+                    <td class="py-1.5 px-2.5 font-mono text-[10px]">
+                      <div class="font-medium text-slate-800">{p.receiveDate || p.invoiceDate}</div>
+                      <div class="text-slate-400">Tempo: {p.dueDate}</div>
+                    </td>
+                    <td class="py-1.5 px-2.5">
+                      <div class="font-bold text-slate-800 flex items-center gap-1.5">
+                        <User class="w-3 h-3 text-slate-400 flex-shrink-0" />
+                        <span>{p.receivedByName || "Petugas Gudang"}</span>
+                      </div>
+                    </td>
+                    <td class="py-1.5 px-2.5 text-center">
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold {p.isPaidOff ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
+                        {p.isPaidOff ? "LUNAS" : "HUTANG"}
                       </span>
                     </td>
-                    <td class="py-1.5 px-2.5 text-center font-mono font-bold">{r.trxCount}</td>
-                    <td class="py-1.5 px-2.5 text-right font-mono font-bold text-slate-900">{formatRupiah(r.grossSales)}</td>
-                    {#if canFinancialReport}
-                      <td class="py-1.5 px-2.5 text-right font-mono text-slate-600">{formatRupiah(r.cogsHpp)}</td>
-                      <td class="py-1.5 px-2.5 text-right font-mono font-bold text-emerald-700">
-                        {formatRupiah(r.grossProfit)}
-                        <span class="text-[9px] font-normal text-slate-400 block">({marginPct}%)</span>
-                      </td>
-                    {/if}
-                    <td class="py-1.5 px-2.5 text-center font-mono">
-                      {#if r.cashVariance === 0}
-                        <span class="text-emerald-600 font-bold text-[10px]">KLOP</span>
-                      {:else}
-                        <span class="text-rose-600 font-bold text-[10px]">{formatRupiah(r.cashVariance)}</span>
-                      {/if}
+                    <td class="py-1.5 px-2.5 text-right font-mono font-bold text-slate-900">
+                      {formatRupiah(total)}
+                    </td>
+                    <td class="py-1.5 px-2.5 text-right font-mono font-bold {remaining > 0 ? 'text-rose-600' : 'text-emerald-600'}">
+                      {formatRupiah(remaining)}
                     </td>
                   </tr>
                 {/each}
@@ -1327,14 +2045,10 @@
             </tbody>
             <tfoot class="bg-slate-100 font-bold border-t-2 border-slate-300 text-slate-900">
               <tr>
-                <td colspan="4" class="py-2 px-2.5 text-right">TOTAL KESELURUHAN:</td>
-                <td class="py-2 px-2.5 text-center font-mono">{filteredSalesRecords.reduce((a, b) => a + b.trxCount, 0)}</td>
-                <td class="py-2 px-2.5 text-right font-mono">{formatRupiah(totalGrossSales)}</td>
-                {#if canFinancialReport}
-                  <td class="py-2 px-2.5 text-right font-mono text-slate-700">{formatRupiah(totalGrossSales - totalGrossProfit)}</td>
-                  <td class="py-2 px-2.5 text-right font-mono text-emerald-700">{formatRupiah(totalGrossProfit)}</td>
-                {/if}
-                <td class="py-2 px-2.5 text-center font-mono text-[10px] text-slate-600">Audit Klop</td>
+                <td colspan="4" class="py-2 px-2.5 text-right">TOTAL PEMBELIAN:</td>
+                <td colspan="2" class="py-2 px-2.5 text-left font-mono">{filteredPurchaseRecords.length} Faktur PBF</td>
+                <td class="py-2 px-2.5 text-right font-mono text-brand-blue">{formatRupiah(totalPurchasesAmount)}</td>
+                <td class="py-2 px-2.5 text-right font-mono text-rose-600">{formatRupiah(totalPurchasesDebt)}</td>
               </tr>
             </tfoot>
           {:else if activeTab === "sipnap"}
@@ -1456,18 +2170,18 @@
           <div>{tenantStore.current.city}, {new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}</div>
           <div class="text-slate-500 text-[10px]">Apoteker Pengelola Apotek (APA),</div>
           <div class="h-14 flex items-center justify-end relative">
-            {#if tenantStore.current.signatureUrl}
-              <img src={tenantStore.current.signatureUrl} alt="TTD APA" class="h-12 w-auto object-contain" />
+            {#if activeReportBranch?.signatureUrl || tenantStore.current.signatureUrl}
+              <img src={activeReportBranch?.signatureUrl || tenantStore.current.signatureUrl} alt="TTD APA" class="h-12 w-auto object-contain" />
             {/if}
-            {#if tenantStore.current.stampUrl}
-              <img src={tenantStore.current.stampUrl} alt="Stempel Apotek" class="h-12 w-auto object-contain -ml-6 opacity-85" />
+            {#if activeReportBranch?.stampUrl || tenantStore.current.stampUrl}
+              <img src={activeReportBranch?.stampUrl || tenantStore.current.stampUrl} alt="Stempel Apotek" class="h-12 w-auto object-contain -ml-6 opacity-85" />
             {/if}
-            {#if !tenantStore.current.signatureUrl && !tenantStore.current.stampUrl}
+            {#if !(activeReportBranch?.signatureUrl || tenantStore.current.signatureUrl) && !(activeReportBranch?.stampUrl || tenantStore.current.stampUrl)}
               <span class="text-[9px] text-slate-400 italic">(Tanda Tangan & Cap Apotek)</span>
             {/if}
           </div>
-          <div class="font-bold text-slate-900 underline">{tenantStore.current.pharmacistName}</div>
-          <div class="text-[10px] text-slate-500 font-mono">SIPA: {tenantStore.current.sipaNumber}</div>
+          <div class="font-bold text-slate-900 underline">{reportBranchPharmacist}</div>
+          <div class="text-[10px] text-slate-500 font-mono">SIPA: {reportBranchSipa}</div>
         </div>
       </div>
 

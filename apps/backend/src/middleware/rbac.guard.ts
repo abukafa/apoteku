@@ -80,6 +80,11 @@ export const rbacGuard = new Elysia({ name: "rbac-guard" })
           } catch (_) {}
         }
       }
+
+      // Fallback ke permissions dari header session jika DB belum terisi / offline session
+      if (perms.length === 0 && currentUserPermissions.length > 0) {
+        perms = currentUserPermissions;
+      }
     }
 
     const access = canAccessApi(currentUserRole, pathname, method, perms);
@@ -88,7 +93,11 @@ export const rbacGuard = new Elysia({ name: "rbac-guard" })
       return {
         success: false,
         error: "FORBIDDEN",
-        message: access.reason || `Akses ditolak: Peran '${currentUserRole}' tidak memiliki wewenang untuk tindakan ini.`,
+        message:
+          access.reason ||
+          (access.requiredPermission
+            ? `Dibutuhkan akses "${access.requiredPermission}" untuk bisa melakukan aksi ini`
+            : "Dibutuhkan hak akses yang sesuai untuk bisa melakukan aksi ini"),
         requiredPermission: access.requiredPermission
       };
     }

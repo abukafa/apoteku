@@ -25,6 +25,9 @@ export const products = pgTable(
     sku: varchar("sku", { length: 50 }).notNull(),
     barcode: varchar("barcode", { length: 100 }),
     name: varchar("name", { length: 255 }).notNull(),
+    imageUrl: text("image_url"),
+    description: text("description"),
+    composition: text("composition"),
     activeSubstance: text("active_substance"),
     dosageForm: varchar("dosage_form", { length: 100 }),
     defaultDosage: text("default_dosage"),
@@ -32,6 +35,7 @@ export const products = pgTable(
     sideEffects: text("side_effects"),
     rackLocation: varchar("rack_location", { length: 50 }),
     drugClass: varchar("drug_class", { length: 50 }).default("BEBAS").notNull(),
+    productType: varchar("product_type", { length: 20 }).default("REGULAR").notNull(), // 'REGULAR' | 'BUNDLE' | 'SERVICE'
     baseUnit: varchar("base_unit", { length: 50 }).notNull(),
     defaultPurchaseUnit: varchar("default_purchase_unit", { length: 50 }),
     referenceBuyPriceBase: numeric("reference_buy_price_base", { precision: 24, scale: 8 })
@@ -106,5 +110,28 @@ export const productBatches = pgTable(
       t.tenantId,
       t.legacyIdFastbatch
     )
+  ]
+);
+
+export const productBundleItems = pgTable(
+  "product_bundle_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    bundleProductId: uuid("bundle_product_id")
+      .references(() => products.id, { onDelete: "cascade" })
+      .notNull(),
+    componentProductId: uuid("component_product_id")
+      .references(() => products.id, { onDelete: "cascade" })
+      .notNull(),
+    quantity: numeric("quantity", { precision: 24, scale: 8 }).notNull(),
+    sortOrder: integer("sort_order").default(0).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+  },
+  (t) => [
+    uniqueIndex("uq_bundle_component").on(t.bundleProductId, t.componentProductId),
+    index("idx_bundle_items").on(t.bundleProductId)
   ]
 );

@@ -5,9 +5,14 @@ export interface LocalProduct {
   sku: string;
   barcode: string | null;
   name: string;
+  imageUrl?: string | null;
+  description?: string | null;
+  composition?: string | null;
   activeSubstance?: string | null;
   dosageForm?: string | null;
   defaultDosage?: string | null;
+  indications?: string | null;
+  sideEffects?: string | null;
   rackLocation?: string | null;
   drugClass: string;
   baseUnit: string;

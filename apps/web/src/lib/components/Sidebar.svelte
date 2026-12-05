@@ -33,7 +33,12 @@
     type UserRole as CoreUserRole
   } from "@apoteku/core";
 
-  let { isMobileOpen = $bindable(false) } = $props();
+  interface Props {
+    isMobileOpen?: boolean;
+    isDesktopOpen?: boolean;
+  }
+
+  let { isMobileOpen = $bindable(false), isDesktopOpen = true }: Props = $props();
 
   interface MenuItem {
     name: string;
@@ -63,6 +68,13 @@
           permission: "dashboard:view",
           icon: LayoutDashboard
         },
+        {
+          name: "Audit & Selisih",
+          href: "/audit",
+          permission: "reports:view",
+          icon: ShieldAlert,
+          badgeVariant: "cloud"
+        },
       ]
     },
     {
@@ -71,11 +83,11 @@
       typeLabel: "OFFLINE-FIRST",
       items: [
         {
-          name: "Kasir POS (Kiosk)",
+          name: "Terminal Kasir",
           href: "/pos",
           permission: "pos:access",
           icon: Monitor,
-          badge: "Kiosk",
+          badge: "POS",
           badgeVariant: "kiosk"
         },
         {
@@ -189,7 +201,7 @@
 
 <!-- SIDEBAR ASIDE -->
 <aside
-  class="fixed top-0 bottom-0 left-0 z-50 w-64 bg-gradient-to-b from-[#023075] via-[#2b5394] from-60% to-[#3f639b] text-white flex flex-col justify-between shadow-2xl transition-transform duration-300 ease-in-out lg:translate-x-0 {isMobileOpen ? 'translate-x-0' : '-translate-x-full'}"
+  class="fixed top-0 bottom-0 left-0 z-50 w-64 bg-gradient-to-b from-[#023075] via-[#2b5394] from-60% to-[#3f639b] text-white flex flex-col justify-between shadow-2xl transition-all duration-300 ease-in-out {isDesktopOpen ? 'lg:translate-x-0' : 'lg:-translate-x-full'} {isMobileOpen ? 'translate-x-0' : '-translate-x-full'}"
 >
   <!-- TOP: BRAND LOGO CONTAINER -->
   <div class="flex flex-col items-center flex-shrink-0">
@@ -226,7 +238,7 @@
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#df1c2d] to-[#073e92] text-white text-xs font-bold shadow-md cursor-pointer"
         >
           <User class="w-4 h-4" />
-          <span>Profil & PIN Saya</span>
+          <span>Profil & Akun Saya</span>
         </a>
       </div>
     {:else}

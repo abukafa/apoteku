@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import { Search, ChevronLeft, ChevronRight, Inbox, X } from "lucide-svelte";
   import type { SortDirection, SortState } from "./DataTable.types";
+  import Select from "./Select.svelte";
 
   interface Props {
     title?: string;
@@ -237,15 +238,12 @@
         {#if onPageSizeChange && pageSizeOptions.length > 1}
           <div class="hidden md:flex items-center gap-1.5 text-[11px] text-slate-500">
             <span>Per halaman:</span>
-            <select
+            <Select
+              size="sm"
               value={pageSize}
-              onchange={(e) => onPageSizeChange(Number((e.target as HTMLSelectElement).value))}
-              class="px-2 py-0.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-bold focus:outline-none focus:border-brand-blue-500"
-            >
-              {#each pageSizeOptions as opt}
-                <option value={opt}>{opt}</option>
-              {/each}
-            </select>
+              onchange={(val: any) => onPageSizeChange(Number(typeof val === "object" ? (val?.value ?? val?.currentTarget?.value ?? val) : val))}
+              options={pageSizeOptions.map((opt) => ({ value: opt, label: String(opt) }))}
+            />
           </div>
         {/if}
       </div>

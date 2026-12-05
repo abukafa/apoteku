@@ -59,6 +59,9 @@ export const salesTransactions = pgTable(
     customerType: varchar("customer_type", { length: 50 }).default("UMUM").notNull(),
     patientName: varchar("patient_name", { length: 255 }),
     doctorName: varchar("doctor_name", { length: 255 }),
+    deliveryAddress: text("delivery_address"),
+    deliveryPhone: varchar("delivery_phone", { length: 50 }),
+    notes: text("notes"),
     prescriptionImageUrl: text("prescription_image_url"),
     paymentMethod: varchar("payment_method", { length: 50 }).notNull(),
     subtotal: numeric("subtotal", { precision: 24, scale: 8 }).notNull(),
@@ -68,6 +71,10 @@ export const salesTransactions = pgTable(
     taxAmount: numeric("tax_amount", { precision: 24, scale: 8 }).default("0").notNull(),
     tuslahAmount: numeric("tuslah_amount", { precision: 24, scale: 8 }).default("0").notNull(),
     embalaseAmount: numeric("embalase_amount", { precision: 24, scale: 8 }).default("0").notNull(),
+    shippingCost: numeric("shipping_cost", { precision: 24, scale: 8 }).default("0").notNull(),
+    shippingCourier: varchar("shipping_courier", { length: 50 }),
+    serviceFee: numeric("service_fee", { precision: 24, scale: 8 }).default("0").notNull(),
+    serviceFeeNote: text("service_fee_note"),
     grandTotal: numeric("grand_total", { precision: 24, scale: 8 }).notNull(),
     paidAmount: numeric("paid_amount", { precision: 24, scale: 8 }).notNull(),
     changeAmount: numeric("change_amount", { precision: 24, scale: 8 }).notNull(),
@@ -106,7 +113,10 @@ export const salesTransactionItems = pgTable(
     discountPercent: numeric("discount_percent", { precision: 24, scale: 8 }).default("0").notNull(),
     discountAmount: numeric("discount_amount", { precision: 24, scale: 8 }).default("0").notNull(),
     subtotal: numeric("subtotal", { precision: 24, scale: 8 }).notNull(),
-    dosageRules: text("dosage_rules")
+    dosageRules: text("dosage_rules"),
+    isVoided: boolean("is_voided").default(false).notNull(),
+    originalQty: numeric("original_qty", { precision: 24, scale: 8 }),
+    voidReason: text("void_reason")
   },
   (t) => [
     uniqueIndex("uq_sales_transaction_line").on(t.transactionId, t.lineNo)
@@ -158,5 +168,24 @@ export const salesCompoundItems = pgTable(
   (t) => [
     uniqueIndex("uq_compound_item_line").on(t.compoundId, t.lineNo),
     index("idx_compound_product").on(t.compoundId, t.productId)
+  ]
+);
+
+// 9. MASTER JASA KIRIM / EXPEDISI DELIVERY
+export const deliveryCouriers = pgTable(
+  "delivery_couriers",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    code: varchar("code", { length: 50 }).notNull(),
+    name: varchar("name", { length: 100 }).notNull(),
+    defaultFee: numeric("default_fee", { precision: 24, scale: 8 }).default("0").notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+  },
+  (t) => [
+    uniqueIndex("uq_delivery_courier_code").on(t.tenantId, t.code)
   ]
 );

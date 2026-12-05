@@ -59,7 +59,8 @@ export const app = new Elysia()
   .use(
     staticPlugin({
       assets: UPLOADS_ROOT,
-      prefix: "/uploads"
+      prefix: "/uploads",
+      alwaysStatic: false
     })
   )
   .get("/health", async () => {

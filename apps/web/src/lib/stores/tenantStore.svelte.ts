@@ -14,9 +14,11 @@ export interface TenantProfile {
   legalName: string;
   tagline: string;
   logoUrl: string;
+  // Read-only fallback ringkasan legalitas dari cabang utama (master disimpan di tabel branches)
   pharmacistName: string;
-  responsiblePerson: string;
+  pharmacistNames?: string[];
   sipaNumber: string;
+  sipaNumbers?: string[];
   sipaExpiry: string;
   siaNumber: string;
   nib: string;
@@ -33,10 +35,9 @@ export interface TenantProfile {
   bankAccountNumber: string;
   bankAccountHolder: string;
   bankAccounts: BankAccountItem[];
+  // Read-only fallback TTD & Stempel dari cabang utama (master disimpan di tabel branches)
   signatureUrl: string;
   stampUrl: string;
-  receiptHeader: string;
-  receiptFooter: string;
   taxPercent: number;
   defaultTuslah: number;
   defaultEmbalase: number;
@@ -54,8 +55,9 @@ const DEFAULT_TENANT_PROFILE: TenantProfile = {
   tagline: "Ikhtiar Sehat Keluarga",
   logoUrl: "/uploads/branding/1794931507963_ahf.png",
   pharmacistName: "apt. Ghina Nadhifah, S.Farm.",
-  responsiblePerson: "apt. Ghina Nadhifah, S.Farm.",
+  pharmacistNames: ["apt. Ghina Nadhifah, S.Farm."],
   sipaNumber: "500.16.7.2/0289/SIPA/DPMPTSP/II/2026",
+  sipaNumbers: ["500.16.7.2/0289/SIPA/DPMPTSP/II/2026"],
   sipaExpiry: "2029-12-31",
   siaNumber: "503/0124/SIA/DPMPTSP/2024",
   nib: "1234000567891",
@@ -77,8 +79,6 @@ const DEFAULT_TENANT_PROFILE: TenantProfile = {
   ],
   signatureUrl: "/uploads/signatures/1794931571561_Untitled_design.png",
   stampUrl: "/uploads/branding/1794931676593_pngtree-example-sample-grungy-stamp-vector-png-image_15560590.png",
-  receiptHeader: "APOTEK HAFIDZ FARMA\nJl. Letjen Ibrahim Adjie No. 125 Indihiang, Kota Tasikmalaya\nTelp / WA: 081221672110",
-  receiptFooter: "Semoga Lekas Sembuh & Terima Kasih\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
   taxPercent: 11,
   defaultTuslah: 1000,
   defaultEmbalase: 500,
@@ -150,13 +150,14 @@ class TenantStore {
           legalName: d.legalName || this.current.legalName,
           tagline: d.tagline || this.current.tagline,
           logoUrl: d.logoUrl || this.current.logoUrl,
-          pharmacistName: d.pharmacistName || this.current.pharmacistName,
-          responsiblePerson: d.responsiblePerson || d.pharmacistName || this.current.responsiblePerson,
-          sipaNumber: d.sipaNumber || this.current.sipaNumber,
-          sipaExpiry: d.sipaExpiry || this.current.sipaExpiry,
-          siaNumber: d.siaNumber || this.current.siaNumber,
-          nib: d.nib || this.current.nib,
-          npwp: d.npwp || this.current.npwp,
+          pharmacistName: d.pharmacistName ?? this.current.pharmacistName,
+          pharmacistNames: Array.isArray(d.pharmacistNames) ? d.pharmacistNames : (d.pharmacistName ? [d.pharmacistName] : this.current.pharmacistNames),
+          sipaNumber: d.sipaNumber ?? this.current.sipaNumber,
+          sipaNumbers: Array.isArray(d.sipaNumbers) ? d.sipaNumbers : (d.sipaNumber ? [d.sipaNumber] : this.current.sipaNumbers),
+          sipaExpiry: d.sipaExpiry ?? this.current.sipaExpiry,
+          siaNumber: d.siaNumber ?? this.current.siaNumber,
+          nib: d.nib ?? this.current.nib,
+          npwp: d.npwp ?? this.current.npwp,
           address: d.address || this.current.address,
           city: d.city || this.current.city,
           province: d.province || this.current.province,
@@ -169,10 +170,8 @@ class TenantStore {
           bankAccountNumber: d.bankAccountNumber || this.current.bankAccountNumber,
           bankAccountHolder: d.bankAccountHolder || d.name || this.current.bankAccountHolder,
           bankAccounts: parseBankAccounts(d.bankAccounts),
-          signatureUrl: d.signatureUrl || this.current.signatureUrl,
-          stampUrl: d.stampUrl || this.current.stampUrl,
-          receiptHeader: d.receiptHeader || this.current.receiptHeader,
-          receiptFooter: d.receiptFooter || this.current.receiptFooter,
+          signatureUrl: d.signatureUrl ?? this.current.signatureUrl,
+          stampUrl: d.stampUrl ?? this.current.stampUrl,
           taxPercent: Number(d.taxPercent ?? this.current.taxPercent),
           defaultTuslah: Number(d.defaultTuslah ?? this.current.defaultTuslah ?? 1000),
           defaultEmbalase: Number(d.defaultEmbalase ?? this.current.defaultEmbalase ?? 500),

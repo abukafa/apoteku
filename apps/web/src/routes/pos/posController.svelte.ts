@@ -741,7 +741,7 @@ export class PosState {
       }
 
       this.lastCheckoutResult = result;
-      this.activeThermalReceipt = mapCheckoutToThermalReceipt(result);
+      this.activeThermalReceipt = mapCheckoutToThermalReceipt(result, this.selectedBranch);
       if (this.selectedPaymentMethod === "CASH") {
         this.shiftCashSales += this.totals.grandTotal;
       }

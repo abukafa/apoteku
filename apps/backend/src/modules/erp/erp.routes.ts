@@ -394,13 +394,27 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
 
       return {
         success: true,
-        data: branches.map((b) => ({
-          id: b.id,
-          code: b.code,
-          name: b.name,
-          address: b.address || "",
-          phone: b.phone || ""
-        }))
+        data: branches.map((b) => {
+          const pharmacists = Array.isArray(b.pharmacistName) ? b.pharmacistName.filter(Boolean) : [];
+          const sipas = Array.isArray(b.sipaNumber) ? b.sipaNumber.filter(Boolean) : [];
+          return {
+            id: b.id,
+            code: b.code,
+            name: b.name,
+            address: b.address || "",
+            phone: b.phone || "",
+            pharmacistName: pharmacists,
+            sipaNumber: sipas,
+            sipaExpiry: b.sipaExpiry || "",
+            siaNumber: b.siaNumber || "",
+            sia: b.siaNumber || "",
+            sipa: sipas[0] || "",
+            nib: b.nib || "",
+            npwp: b.npwp || "",
+            signatureUrl: b.signatureUrl || "",
+            stampUrl: b.stampUrl || ""
+          };
+        })
       };
     } catch (err: any) {
       return { success: false, error: err.message, data: [] };
@@ -1416,7 +1430,10 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           branchId: schema.salesTransactions.branchId,
           branchName: schema.branches.name,
           branchCode: schema.branches.code,
+          branchAddress: schema.branches.address,
           branchPhone: schema.branches.phone,
+          branchSiaNumber: schema.branches.siaNumber,
+          branchPharmacistName: schema.branches.pharmacistName,
           customerType: schema.salesTransactions.customerType,
           customerId: schema.salesTransactions.customerId,
           customerName: schema.customers.name,
@@ -1575,11 +1592,19 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             paymentStatus = paid > 0 ? "PARTIAL" : "UNPAID";
           }
 
+          const saleBranchPharmacists = Array.isArray(s.branchPharmacistName)
+            ? s.branchPharmacistName.filter(Boolean)
+            : [];
+
           return {
             id: s.id,
             branchId: s.branchId,
             branchName: s.branchName || "Apotek Hafidz Farma",
+            branchAddress: s.branchAddress || "",
             branchPhone: s.branchPhone || "",
+            branchSiaNumber: s.branchSiaNumber || "",
+            sia: s.branchSiaNumber || "",
+            pharmacistName: saleBranchPharmacists[0] || "",
             invoiceNo: s.invoiceNo,
             invoiceNumber: s.invoiceNo,
             status: (hasVoided && activeItems.length === 0 && items.length > 0) ? "VOID" : (s.status || "COMPLETED"),
@@ -2686,6 +2711,11 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           branchAddress: schema.branches.address,
           branchPhone: schema.branches.phone,
           branchId: schema.branches.id,
+          branchPharmacistName: schema.branches.pharmacistName,
+          branchSipaNumber: schema.branches.sipaNumber,
+          branchSiaNumber: schema.branches.siaNumber,
+          branchSignatureUrl: schema.branches.signatureUrl,
+          branchStampUrl: schema.branches.stampUrl,
           createdBy: schema.purchaseOrders.createdBy,
           createdByName: schema.users.fullName
         })
@@ -2740,15 +2770,13 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         }
       }
 
-      const [tenant] = await db.select().from(schema.tenants).limit(1);
-      const defaultPharmacist = tenant?.pharmacistName || "apt. Ghina Nadhifah, S.Farm.";
-      const defaultSipa = tenant?.sipaNumber || "500.16.7.2/0289/SIPA/DPMPTSP/II/2026";
-
       return {
         success: true,
         data: orders.map((o) => {
           const items = itemsMap.get(o.id) || [];
           const inferredType = inferPurchaseOrderType(o.poNumber, o.notes);
+          const branchPharmacists = Array.isArray(o.branchPharmacistName) ? o.branchPharmacistName.filter(Boolean) : [];
+          const branchSipas = Array.isArray(o.branchSipaNumber) ? o.branchSipaNumber.filter(Boolean) : [];
 
           return {
             id: o.id,
@@ -2760,10 +2788,15 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             branchName: o.branchName || "Apotek Hafidz Farma 1",
             branchAddress: o.branchAddress || "",
             branchPhone: o.branchPhone || "",
+            branchSiaNumber: o.branchSiaNumber || "",
+            branchSignatureUrl: o.branchSignatureUrl || "",
+            branchStampUrl: o.branchStampUrl || "",
             orderDate: o.orderDate,
             status: o.status,
-            pharmacistName: defaultPharmacist,
-            sipa: defaultSipa,
+            pharmacistName: branchPharmacists[0] || "",
+            pharmacistNames: branchPharmacists,
+            sipa: branchSipas[0] || "",
+            sipaNumbers: branchSipas,
             createdBy: o.createdBy,
             createdByName: o.createdByName || "Petugas Pengadaan",
             totalItems: items.length > 0 ? items.length : 1,
@@ -2794,6 +2827,11 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           branchName: schema.branches.name,
           branchAddress: schema.branches.address,
           branchPhone: schema.branches.phone,
+          branchPharmacistName: schema.branches.pharmacistName,
+          branchSipaNumber: schema.branches.sipaNumber,
+          branchSiaNumber: schema.branches.siaNumber,
+          branchSignatureUrl: schema.branches.signatureUrl,
+          branchStampUrl: schema.branches.stampUrl,
           createdBy: schema.purchaseOrders.createdBy,
           createdByName: schema.users.fullName
         })

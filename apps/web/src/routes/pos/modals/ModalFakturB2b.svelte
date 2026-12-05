@@ -76,8 +76,8 @@
       <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3 text-xs">
         <div class="flex justify-between items-start border-b border-slate-200 pb-2">
           <div>
-            <div class="font-black text-sm text-[#091b42]">{(tenantStore.current?.name || "APOTEK HAFIDZ FARMA").toUpperCase()}</div>
-            <div class="text-[10px] text-slate-500">SIA: {selectedBranch?.sia || "-"} &bull; NPWP Terdaftar</div>
+            <div class="font-black text-sm text-[#091b42]">{(selectedBranch?.name || tenantStore.current?.name || "APOTEK HAFIDZ FARMA").toUpperCase()}</div>
+            <div class="text-[10px] text-slate-500">SIA: {selectedBranch?.siaNumber || selectedBranch?.sia || "-"} &bull; {selectedBranch?.npwp ? `NPWP: ${selectedBranch.npwp}` : "NPWP Terdaftar"}</div>
           </div>
           <div class="text-right">
             <div class="font-mono font-bold text-xs text-purple-900">{lastCheckoutResult.invoiceNumber}</div>

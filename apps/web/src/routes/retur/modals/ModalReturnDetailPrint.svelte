@@ -6,6 +6,31 @@
   import type { ReturnState } from "../returnController.svelte";
 
   let { ctrl }: { ctrl: ReturnState } = $props();
+
+  let returnBranch = $derived.by(() => {
+    const rec =
+      ctrl.selectedDetailType === "PENJUALAN"
+        ? ctrl.selectedCustomerReturn
+        : ctrl.selectedSupplierReturn;
+    if (!rec) return ctrl.branches[0] || null;
+    return (
+      ctrl.branches.find(
+        (b: any) =>
+          (rec.branchId && b.id === rec.branchId) ||
+          (rec.branchName && b.name === rec.branchName)
+      ) ||
+      ctrl.branches[0] ||
+      null
+    );
+  });
+
+  let returnBranchTitle = $derived.by(() => {
+    const rec =
+      ctrl.selectedDetailType === "PENJUALAN"
+        ? ctrl.selectedCustomerReturn
+        : ctrl.selectedSupplierReturn;
+    return returnBranch?.name || rec?.branchName || tenantStore.current.name;
+  });
 </script>
 
 {#if ctrl.isDetailModalOpen}
@@ -19,14 +44,14 @@
     role="presentation"
   >
     <div class="bg-white rounded-2xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border border-slate-200 space-y-4 my-auto text-xs print-sheet-card">
-      <!-- KOP APOTEK RESMI -->
+      <!-- KOP APOTEK RESMI (DINAMIS PER CABANG) -->
       <div class="border-b-2 border-slate-900 pb-3 text-center space-y-0.5">
-        <div class="font-black text-sm uppercase tracking-wide text-slate-900">{tenantStore.current.name}</div>
+        <div class="font-black text-sm uppercase tracking-wide text-slate-900">{returnBranchTitle}</div>
         <div class="text-[11px] text-slate-600">
-          SIA: {tenantStore.current.siaNumber} • {tenantStore.current.address}, {tenantStore.current.city}
+          SIA: {returnBranch?.siaNumber || returnBranch?.sia || tenantStore.current.siaNumber || "-"} • {returnBranch?.address || (tenantStore.current.city ? `${tenantStore.current.address}, ${tenantStore.current.city}` : tenantStore.current.address)}
         </div>
         <div class="text-[10px] text-slate-500 font-mono">
-          Telp: {tenantStore.current.phone} • Pengendalian Mutu & Retur Farmasi
+          Telp: {returnBranch?.phone || tenantStore.current.phone || "-"} • Pengendalian Mutu & Retur Farmasi
         </div>
       </div>
 

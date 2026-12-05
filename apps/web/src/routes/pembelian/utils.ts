@@ -340,29 +340,50 @@ export async function fetchInvoiceDetail(inv: PurchaseInvoiceRecord): Promise<Pu
 export async function fetchSpForPrint(
   sp: PurchaseOrderRecord,
   branches: any[],
-  tenant: { name?: string; address?: string; city?: string; phone?: string }
+  tenant: { name?: string; address?: string; city?: string; phone?: string; siaNumber?: string; pharmacistName?: string; sipaNumber?: string; signatureUrl?: string; stampUrl?: string }
 ): Promise<PurchaseOrderRecord> {
-  const br = branches.find((b: any) => b.id === sp.branchId);
+  const br = branches.find((b: any) => b.id === sp.branchId || (sp.branchName && b.name === sp.branchName));
+  const brPharmacist = Array.isArray(br?.pharmacistName) ? br.pharmacistName[0] : br?.pharmacistName;
+  const brSipa = Array.isArray(br?.sipaNumber) ? br.sipaNumber[0] : br?.sipa;
   const resolvedBranchName = sp.branchName || br?.name || tenant.name;
   const resolvedBranchAddress = sp.branchAddress || br?.address || (tenant.city ? `${tenant.address}, ${tenant.city}` : tenant.address);
   const resolvedBranchPhone = sp.branchPhone || br?.phone || tenant.phone;
+  const resolvedBranchSia = sp.branchSiaNumber || br?.siaNumber || br?.sia || tenant.siaNumber;
+  const resolvedBranchSignature = sp.branchSignatureUrl || br?.signatureUrl || tenant.signatureUrl;
+  const resolvedBranchStamp = sp.branchStampUrl || br?.stampUrl || tenant.stampUrl;
+  const resolvedPharmacist = sp.pharmacistName || brPharmacist || tenant.pharmacistName || "";
+  const resolvedSipa = sp.sipa || brSipa || tenant.sipaNumber || "";
+
   let resolvedSp: PurchaseOrderRecord = {
     ...sp,
     branchName: resolvedBranchName,
     branchAddress: resolvedBranchAddress,
-    branchPhone: resolvedBranchPhone
+    branchPhone: resolvedBranchPhone,
+    branchSiaNumber: resolvedBranchSia,
+    branchSignatureUrl: resolvedBranchSignature,
+    branchStampUrl: resolvedBranchStamp,
+    pharmacistName: resolvedPharmacist,
+    sipa: resolvedSipa
   };
   if (!sp.items || sp.items.length === 0) {
     try {
       const detailRes = await api.erp.getPurchaseOrderById(sp.id);
       if (detailRes?.success && Array.isArray(detailRes.data?.items)) {
+        const d = detailRes.data;
+        const dPharmacist = Array.isArray(d?.branchPharmacistName) ? d.branchPharmacistName[0] : d?.pharmacistName;
+        const dSipa = Array.isArray(d?.branchSipaNumber) ? d.branchSipaNumber[0] : d?.sipa;
         resolvedSp = {
           ...resolvedSp,
-          ...detailRes.data,
-          branchName: detailRes.data?.branchName || resolvedBranchName,
-          branchAddress: detailRes.data?.branchAddress || resolvedBranchAddress,
-          branchPhone: detailRes.data?.branchPhone || resolvedBranchPhone,
-          items: detailRes.data.items
+          ...d,
+          branchName: d?.branchName || resolvedBranchName,
+          branchAddress: d?.branchAddress || resolvedBranchAddress,
+          branchPhone: d?.branchPhone || resolvedBranchPhone,
+          branchSiaNumber: d?.branchSiaNumber || resolvedBranchSia,
+          branchSignatureUrl: d?.branchSignatureUrl || resolvedBranchSignature,
+          branchStampUrl: d?.branchStampUrl || resolvedBranchStamp,
+          pharmacistName: dPharmacist || resolvedPharmacist,
+          sipa: dSipa || resolvedSipa,
+          items: d.items
         };
       }
     } catch (_) {}

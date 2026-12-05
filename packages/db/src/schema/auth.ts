@@ -30,15 +30,6 @@ export const tenants = pgTable("tenants", {
   tagline: varchar("tagline", { length: 255 }),
   logoUrl: text("logo_url"),
 
-  // Data Apoteker & Legal Perizinan
-  pharmacistName: varchar("pharmacist_name", { length: 255 }),
-  responsiblePerson: varchar("responsible_person", { length: 255 }),
-  sipaNumber: varchar("sipa_number", { length: 100 }),
-  sipaExpiry: varchar("sipa_expiry", { length: 50 }),
-  siaNumber: varchar("sia_number", { length: 100 }),
-  nib: varchar("nib", { length: 100 }),
-  npwp: varchar("npwp", { length: 50 }),
-
   // Kontak & Lokasi Domisili
   address: text("address"),
   city: varchar("city", { length: 100 }),
@@ -51,12 +42,6 @@ export const tenants = pgTable("tenants", {
 
   // Rekening Bank (Multi Akun JSONB)
   bankAccounts: jsonb("bank_accounts").$type<BankAccountItem[]>().default([]),
-
-  // Percetakan Dokumen & Legalitas Cetak
-  signatureUrl: text("signature_url"),
-  stampUrl: text("stamp_url"),
-  receiptHeader: text("receipt_header"),
-  receiptFooter: text("receipt_footer"),
 
   taxPercent: numeric("tax_percent", { precision: 5, scale: 2 }).default("11.00").notNull(),
   defaultTuslah: numeric("default_tuslah", { precision: 12, scale: 2 }).default("1000.00").notNull(),
@@ -81,8 +66,16 @@ export const branches = pgTable(
     name: varchar("name", { length: 255 }).notNull(),
     address: text("address"),
     phone: varchar("phone", { length: 50 }),
-    receiptHeader: text("receipt_header"),
-    receiptFooter: text("receipt_footer"),
+    // Legalitas Farmasi & SIPA Kemenkes / BPOM per Cabang
+    pharmacistName: text("pharmacist_name").array().default([]).notNull(),
+    sipaNumber: text("sipa_number").array().default([]).notNull(),
+    sipaExpiry: varchar("sipa_expiry", { length: 50 }),
+    siaNumber: varchar("sia_number", { length: 100 }),
+    nib: varchar("nib", { length: 100 }),
+    npwp: varchar("npwp", { length: 50 }),
+    // Legalitas Percetakan & Tanda Tangan Digital per Cabang
+    signatureUrl: text("signature_url"),
+    stampUrl: text("stamp_url"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
   },
   (t) => [

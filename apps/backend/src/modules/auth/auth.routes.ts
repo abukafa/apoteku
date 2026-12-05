@@ -963,6 +963,25 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           isDefault: true
         };
 
+        const [primaryBranch] = await db
+          .select({
+            pharmacistName: schema.branches.pharmacistName,
+            sipaNumber: schema.branches.sipaNumber,
+            sipaExpiry: schema.branches.sipaExpiry,
+            siaNumber: schema.branches.siaNumber,
+            nib: schema.branches.nib,
+            npwp: schema.branches.npwp,
+            signatureUrl: schema.branches.signatureUrl,
+            stampUrl: schema.branches.stampUrl
+          })
+          .from(schema.branches)
+          .where(eq(schema.branches.tenantId, tenantRow.id))
+          .orderBy(schema.branches.code)
+          .limit(1);
+
+        const primaryPharmacists = Array.isArray(primaryBranch?.pharmacistName) ? primaryBranch.pharmacistName.filter(Boolean) : [];
+        const primarySipas = Array.isArray(primaryBranch?.sipaNumber) ? primaryBranch.sipaNumber.filter(Boolean) : [];
+
         return {
           success: true,
           data: {
@@ -972,13 +991,14 @@ export const authRoutes = new Elysia({ prefix: "/api" })
             legalName: tenantRow.legalName || "PT Putra Mufti Sejahtera",
             tagline: tenantRow.tagline || "Ikhtiar Sehat Keluarga",
             logoUrl: tenantRow.logoUrl || "/uploads/branding/1794931507963_ahf.png",
-            pharmacistName: tenantRow.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
-            responsiblePerson: tenantRow.responsiblePerson || tenantRow.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
-            sipaNumber: tenantRow.sipaNumber || "500.16.7.2/0289/SIPA/DPMPTSP/II/2026",
-            sipaExpiry: tenantRow.sipaExpiry || "2029-12-31",
-            siaNumber: tenantRow.siaNumber || "503/0124/SIA/DPMPTSP/2024",
-            nib: tenantRow.nib || "1234000567891",
-            npwp: tenantRow.npwp || "01.234.567.8-123.000",
+            pharmacistName: primaryPharmacists[0] || "",
+            pharmacistNames: primaryPharmacists,
+            sipaNumber: primarySipas[0] || "",
+            sipaNumbers: primarySipas,
+            sipaExpiry: primaryBranch?.sipaExpiry || "",
+            siaNumber: primaryBranch?.siaNumber || "",
+            nib: primaryBranch?.nib || "",
+            npwp: primaryBranch?.npwp || "",
             address: tenantRow.address || "Jl. Letjen Ibrahim Adjie No. 125 Indihiang",
             city: tenantRow.city || "Tasikmalaya",
             province: tenantRow.province || "Jawa Barat",
@@ -991,10 +1011,8 @@ export const authRoutes = new Elysia({ prefix: "/api" })
             bankAccountNumber: primaryAcc.accountNumber || "0123-01-000456-50-8",
             bankAccountHolder: primaryAcc.accountHolder || tenantRow.name,
             bankAccounts: rawAccounts,
-            signatureUrl: tenantRow.signatureUrl || "/uploads/signatures/1794931571561_Untitled_design.png",
-            stampUrl: tenantRow.stampUrl || "/uploads/branding/1794931676593_pngtree-example-sample-grungy-stamp-vector-png-image_15560590.png",
-            receiptHeader: tenantRow.receiptHeader || "APOTEK HAFIDZ FARMA\nJl. Letjen Ibrahim Adjie No. 125 Indihiang, Kota Tasikmalaya\nTelp / WA: 081221672110",
-            receiptFooter: tenantRow.receiptFooter || "Semoga Lekas Sembuh & Terima Kasih\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
+            signatureUrl: primaryBranch?.signatureUrl || "",
+            stampUrl: primaryBranch?.stampUrl || "",
             taxPercent: Number(tenantRow.taxPercent || 11),
             defaultTuslah: Number(tenantRow.defaultTuslah || 1000),
             defaultEmbalase: Number(tenantRow.defaultEmbalase || 500),
@@ -1036,13 +1054,6 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         if (body.legalName !== undefined) updatePayload.legalName = body.legalName?.trim() || null;
         if (body.tagline !== undefined) updatePayload.tagline = body.tagline?.trim() || null;
         if (body.logoUrl !== undefined) updatePayload.logoUrl = body.logoUrl?.trim() || null;
-        if (body.pharmacistName !== undefined) updatePayload.pharmacistName = body.pharmacistName?.trim() || null;
-        if (body.responsiblePerson !== undefined) updatePayload.responsiblePerson = body.responsiblePerson?.trim() || null;
-        if (body.sipaNumber !== undefined) updatePayload.sipaNumber = body.sipaNumber?.trim() || null;
-        if (body.sipaExpiry !== undefined) updatePayload.sipaExpiry = body.sipaExpiry?.trim() || null;
-        if (body.siaNumber !== undefined) updatePayload.siaNumber = body.siaNumber?.trim() || null;
-        if (body.nib !== undefined) updatePayload.nib = body.nib?.trim() || null;
-        if (body.npwp !== undefined) updatePayload.npwp = body.npwp?.trim() || null;
         if (body.address !== undefined) updatePayload.address = body.address?.trim() || null;
         if (body.city !== undefined) updatePayload.city = body.city?.trim() || null;
         if (body.province !== undefined) updatePayload.province = body.province?.trim() || null;
@@ -1054,10 +1065,6 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         if (body.bankAccounts !== undefined) {
           updatePayload.bankAccounts = typeof body.bankAccounts === "string" ? JSON.parse(body.bankAccounts) : body.bankAccounts;
         }
-        if (body.signatureUrl !== undefined) updatePayload.signatureUrl = body.signatureUrl?.trim() || null;
-        if (body.stampUrl !== undefined) updatePayload.stampUrl = body.stampUrl?.trim() || null;
-        if (body.receiptHeader !== undefined) updatePayload.receiptHeader = body.receiptHeader || null;
-        if (body.receiptFooter !== undefined) updatePayload.receiptFooter = body.receiptFooter || null;
         if (body.taxPercent !== undefined) updatePayload.taxPercent = String(Number(body.taxPercent));
         if (body.defaultTuslah !== undefined) updatePayload.defaultTuslah = String(Number(body.defaultTuslah));
         if (body.defaultEmbalase !== undefined) updatePayload.defaultEmbalase = String(Number(body.defaultEmbalase));
@@ -1086,6 +1093,29 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           isDefault: true
         };
 
+        const [primaryBranchUpdated] = await db
+          .select({
+            pharmacistName: schema.branches.pharmacistName,
+            sipaNumber: schema.branches.sipaNumber,
+            sipaExpiry: schema.branches.sipaExpiry,
+            siaNumber: schema.branches.siaNumber,
+            nib: schema.branches.nib,
+            npwp: schema.branches.npwp,
+            signatureUrl: schema.branches.signatureUrl,
+            stampUrl: schema.branches.stampUrl
+          })
+          .from(schema.branches)
+          .where(eq(schema.branches.tenantId, updated.id))
+          .orderBy(schema.branches.code)
+          .limit(1);
+
+        const primaryUpdatedPharmacists = Array.isArray(primaryBranchUpdated?.pharmacistName)
+          ? primaryBranchUpdated.pharmacistName.filter(Boolean)
+          : [];
+        const primaryUpdatedSipas = Array.isArray(primaryBranchUpdated?.sipaNumber)
+          ? primaryBranchUpdated.sipaNumber.filter(Boolean)
+          : [];
+
         return {
           success: true,
           message: `Data organisasi "${updated.name}" berhasil diperbarui`,
@@ -1096,13 +1126,14 @@ export const authRoutes = new Elysia({ prefix: "/api" })
             legalName: updated.legalName || "PT Putra Mufti Sejahtera",
             tagline: updated.tagline || "Ikhtiar Sehat Keluarga",
             logoUrl: updated.logoUrl || "/uploads/branding/1794931507963_ahf.png",
-            pharmacistName: updated.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
-            responsiblePerson: updated.responsiblePerson || updated.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
-            sipaNumber: updated.sipaNumber || "500.16.7.2/0289/SIPA/DPMPTSP/II/2026",
-            sipaExpiry: updated.sipaExpiry || "2029-12-31",
-            siaNumber: updated.siaNumber || "503/0124/SIA/DPMPTSP/2024",
-            nib: updated.nib || "1234000567891",
-            npwp: updated.npwp || "01.234.567.8-123.000",
+            pharmacistName: primaryUpdatedPharmacists[0] || "",
+            pharmacistNames: primaryUpdatedPharmacists,
+            sipaNumber: primaryUpdatedSipas[0] || "",
+            sipaNumbers: primaryUpdatedSipas,
+            sipaExpiry: primaryBranchUpdated?.sipaExpiry || "",
+            siaNumber: primaryBranchUpdated?.siaNumber || "",
+            nib: primaryBranchUpdated?.nib || "",
+            npwp: primaryBranchUpdated?.npwp || "",
             address: updated.address || "Jl. Letjen Ibrahim Adjie No. 125 Indihiang",
             city: updated.city || "Tasikmalaya",
             province: updated.province || "Jawa Barat",
@@ -1115,10 +1146,8 @@ export const authRoutes = new Elysia({ prefix: "/api" })
             bankAccountNumber: primaryUpdatedAcc.accountNumber || "0123-01-000456-50-8",
             bankAccountHolder: primaryUpdatedAcc.accountHolder || updated.name,
             bankAccounts: rawUpdatedAccounts,
-            signatureUrl: updated.signatureUrl || "/uploads/signatures/1794931571561_Untitled_design.png",
-            stampUrl: updated.stampUrl || "/uploads/branding/1794931676593_pngtree-example-sample-grungy-stamp-vector-png-image_15560590.png",
-            receiptHeader: updated.receiptHeader || "APOTEK HAFIDZ FARMA\nJl. Letjen Ibrahim Adjie No. 125 Indihiang, Kota Tasikmalaya\nTelp / WA: 081221672110",
-            receiptFooter: updated.receiptFooter || "Semoga Lekas Sembuh & Terima Kasih\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
+            signatureUrl: primaryBranchUpdated?.signatureUrl || "",
+            stampUrl: primaryBranchUpdated?.stampUrl || "",
             taxPercent: Number(updated.taxPercent || 11),
             defaultTuslah: Number(updated.defaultTuslah || 1000),
             defaultEmbalase: Number(updated.defaultEmbalase || 500),
@@ -1141,13 +1170,6 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         legalName: t.Optional(t.String()),
         tagline: t.Optional(t.String()),
         logoUrl: t.Optional(t.String()),
-        pharmacistName: t.Optional(t.String()),
-        responsiblePerson: t.Optional(t.String()),
-        sipaNumber: t.Optional(t.String()),
-        sipaExpiry: t.Optional(t.String()),
-        siaNumber: t.Optional(t.String()),
-        nib: t.Optional(t.String()),
-        npwp: t.Optional(t.String()),
         address: t.Optional(t.String()),
         city: t.Optional(t.String()),
         province: t.Optional(t.String()),
@@ -1160,10 +1182,6 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         bankAccountNumber: t.Optional(t.String()),
         bankAccountHolder: t.Optional(t.String()),
         bankAccounts: t.Optional(t.Any()),
-        signatureUrl: t.Optional(t.String()),
-        stampUrl: t.Optional(t.String()),
-        receiptHeader: t.Optional(t.String()),
-        receiptFooter: t.Optional(t.String()),
         taxPercent: t.Optional(t.Union([t.Number(), t.String()])),
         defaultTuslah: t.Optional(t.Union([t.Number(), t.String()])),
         defaultEmbalase: t.Optional(t.Union([t.Number(), t.String()])),
@@ -1192,8 +1210,14 @@ export const authRoutes = new Elysia({ prefix: "/api" })
               name: schema.branches.name,
               address: schema.branches.address,
               phone: schema.branches.phone,
-              receiptHeader: schema.branches.receiptHeader,
-              receiptFooter: schema.branches.receiptFooter,
+              pharmacistName: schema.branches.pharmacistName,
+              sipaNumber: schema.branches.sipaNumber,
+              sipaExpiry: schema.branches.sipaExpiry,
+              siaNumber: schema.branches.siaNumber,
+              nib: schema.branches.nib,
+              npwp: schema.branches.npwp,
+              signatureUrl: schema.branches.signatureUrl,
+              stampUrl: schema.branches.stampUrl,
               createdAt: schema.branches.createdAt
             })
             .from(schema.branches)
@@ -1221,18 +1245,30 @@ export const authRoutes = new Elysia({ prefix: "/api" })
 
         return {
           success: true,
-          data: branchList.map((b) => ({
-            id: b.id,
-            tenantId: b.tenantId,
-            code: b.code,
-            name: b.name,
-            address: b.address || "",
-            phone: b.phone || "",
-            receiptHeader: b.receiptHeader || b.name,
-            receiptFooter: b.receiptFooter || "Semoga lekas sembuh. Terima kasih.",
-            createdAt: b.createdAt,
-            locations: locationsByBranch.get(b.id) || []
-          }))
+          data: branchList.map((b) => {
+            const pharmacists = Array.isArray(b.pharmacistName) ? b.pharmacistName.filter(Boolean) : [];
+            const sipas = Array.isArray(b.sipaNumber) ? b.sipaNumber.filter(Boolean) : [];
+            return {
+              id: b.id,
+              tenantId: b.tenantId,
+              code: b.code,
+              name: b.name,
+              address: b.address || "",
+              phone: b.phone || "",
+              pharmacistName: pharmacists,
+              sipaNumber: sipas,
+              sipaExpiry: b.sipaExpiry || "",
+              siaNumber: b.siaNumber || "",
+              sia: b.siaNumber || "",
+              sipa: sipas[0] || "",
+              nib: b.nib || "",
+              npwp: b.npwp || "",
+              signatureUrl: b.signatureUrl || "",
+              stampUrl: b.stampUrl || "",
+              createdAt: b.createdAt,
+              locations: locationsByBranch.get(b.id) || []
+            };
+          })
         };
       } catch (err: any) {
         return { success: false, error: err.message };
@@ -1264,6 +1300,12 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           return { success: false, error: "Kode cabang dan nama cabang wajib diisi" };
         }
 
+        const normalizeStringArray = (val: unknown): string[] => {
+          if (Array.isArray(val)) return val.map((v) => String(v ?? "").trim()).filter(Boolean);
+          if (typeof val === "string" && val.trim()) return [val.trim()];
+          return [];
+        };
+
         const [createdBranch] = await db
           .insert(schema.branches)
           .values({
@@ -1272,8 +1314,14 @@ export const authRoutes = new Elysia({ prefix: "/api" })
             name,
             address: body.address?.trim() || null,
             phone: body.phone?.trim() || null,
-            receiptHeader: body.receiptHeader?.trim() || name,
-            receiptFooter: body.receiptFooter?.trim() || "Semoga lekas sembuh. Terima kasih."
+            pharmacistName: normalizeStringArray(body.pharmacistName),
+            sipaNumber: normalizeStringArray(body.sipaNumber),
+            sipaExpiry: body.sipaExpiry?.trim() || null,
+            siaNumber: body.siaNumber?.trim() || null,
+            nib: body.nib?.trim() || null,
+            npwp: body.npwp?.trim() || null,
+            signatureUrl: body.signatureUrl?.trim() || null,
+            stampUrl: body.stampUrl?.trim() || null
           })
           .returning();
 
@@ -1314,8 +1362,14 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         name: t.String(),
         address: t.Optional(t.String()),
         phone: t.Optional(t.String()),
-        receiptHeader: t.Optional(t.String()),
-        receiptFooter: t.Optional(t.String()),
+        pharmacistName: t.Optional(t.Array(t.String())),
+        sipaNumber: t.Optional(t.Array(t.String())),
+        sipaExpiry: t.Optional(t.String()),
+        siaNumber: t.Optional(t.String()),
+        nib: t.Optional(t.String()),
+        npwp: t.Optional(t.String()),
+        signatureUrl: t.Optional(t.String()),
+        stampUrl: t.Optional(t.String()),
         createDefaultLocation: t.Optional(t.Boolean()),
         defaultLocationCode: t.Optional(t.String()),
         defaultLocationName: t.Optional(t.String())
@@ -1337,8 +1391,18 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         if (body.name !== undefined) updatePayload.name = body.name.trim();
         if (body.address !== undefined) updatePayload.address = body.address.trim();
         if (body.phone !== undefined) updatePayload.phone = body.phone.trim();
-        if (body.receiptHeader !== undefined) updatePayload.receiptHeader = body.receiptHeader.trim();
-        if (body.receiptFooter !== undefined) updatePayload.receiptFooter = body.receiptFooter.trim();
+        if (body.pharmacistName !== undefined) {
+          updatePayload.pharmacistName = body.pharmacistName.map((v) => String(v ?? "").trim()).filter(Boolean);
+        }
+        if (body.sipaNumber !== undefined) {
+          updatePayload.sipaNumber = body.sipaNumber.map((v) => String(v ?? "").trim()).filter(Boolean);
+        }
+        if (body.sipaExpiry !== undefined) updatePayload.sipaExpiry = body.sipaExpiry.trim() || null;
+        if (body.siaNumber !== undefined) updatePayload.siaNumber = body.siaNumber.trim() || null;
+        if (body.nib !== undefined) updatePayload.nib = body.nib.trim() || null;
+        if (body.npwp !== undefined) updatePayload.npwp = body.npwp.trim() || null;
+        if (body.signatureUrl !== undefined) updatePayload.signatureUrl = body.signatureUrl.trim() || null;
+        if (body.stampUrl !== undefined) updatePayload.stampUrl = body.stampUrl.trim() || null;
 
         const [updated] = await db
           .update(schema.branches)
@@ -1377,8 +1441,14 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         name: t.Optional(t.String()),
         address: t.Optional(t.String()),
         phone: t.Optional(t.String()),
-        receiptHeader: t.Optional(t.String()),
-        receiptFooter: t.Optional(t.String())
+        pharmacistName: t.Optional(t.Array(t.String())),
+        sipaNumber: t.Optional(t.Array(t.String())),
+        sipaExpiry: t.Optional(t.String()),
+        siaNumber: t.Optional(t.String()),
+        nib: t.Optional(t.String()),
+        npwp: t.Optional(t.String()),
+        signatureUrl: t.Optional(t.String()),
+        stampUrl: t.Optional(t.String())
       }),
       detail: {
         tags: ["Auth & Users"],

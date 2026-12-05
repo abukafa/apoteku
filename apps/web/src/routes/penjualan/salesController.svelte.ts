@@ -472,7 +472,10 @@ export class SalesState {
   async handleReprintThermal(trx: any) {
     if (!trx) return;
     this.cleanupPrintListener?.();
-    this.activeReprintReceipt = mapSaleToThermalReceipt(trx);
+    const matchedBranch = this.branches.find(
+      (b) => b.id === trx.branchId || (trx.branchName && b.name === trx.branchName)
+    );
+    this.activeReprintReceipt = mapSaleToThermalReceipt(trx, matchedBranch);
     this.cleanupPrintListener = await triggerThermalPrint(() => {
       this.activeReprintReceipt = null;
     });

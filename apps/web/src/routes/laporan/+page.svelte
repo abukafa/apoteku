@@ -239,6 +239,29 @@
     loadReports();
   });
 
+  // Active branch for report header & pharmacist signature
+  let activeReportBranch = $derived.by(() => {
+    if (selectedBranchId && selectedBranchId !== "ALL") {
+      return branches.find((b) => b.id === selectedBranchId) || null;
+    }
+    if (authStore.user?.branchId) {
+      return branches.find((b) => b.id === authStore.user?.branchId) || branches[0] || null;
+    }
+    return branches[0] || null;
+  });
+
+  let reportBranchPharmacist = $derived.by(() => {
+    const ph = activeReportBranch?.pharmacistName;
+    if (Array.isArray(ph)) return ph.filter(Boolean)[0] || tenantStore.current.pharmacistName || "-";
+    return ph || tenantStore.current.pharmacistName || "-";
+  });
+
+  let reportBranchSipa = $derived.by(() => {
+    const sp = activeReportBranch?.sipaNumber;
+    if (Array.isArray(sp)) return sp.filter(Boolean)[0] || tenantStore.current.sipaNumber || "-";
+    return activeReportBranch?.sipa || sp || tenantStore.current.sipaNumber || "-";
+  });
+
   // Branch-filtered arrays
   let branchSalesRecords = $derived(
     salesShiftRecords.filter(
@@ -1712,11 +1735,19 @@
     role="presentation"
   >
     <div class="bg-white rounded-2xl max-w-5xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-4 my-auto text-xs max-h-[92vh] overflow-y-auto scrollbar-minimalist print-sheet-card">
-      <!-- KOP APOTEK RESMI -->
+      <!-- KOP APOTEK RESMI (DINAMIS PER CABANG) -->
       <div class="border-b-2 border-slate-900 pb-3 text-center space-y-0.5">
-        <div class="font-black text-base uppercase tracking-wider text-slate-900">{tenantStore.current.name}</div>
-        <div class="text-[11px] text-slate-600">SIA: {tenantStore.current.siaNumber} &bull; {tenantStore.current.address}, {tenantStore.current.city} &bull; Telp: {tenantStore.current.phone}</div>
-        <div class="text-[10px] text-slate-500 font-mono">Email: {tenantStore.current.email} &bull; Sistem Informasi Manajemen Farmasi Terpadu</div>
+        <div class="font-black text-base uppercase tracking-wider text-slate-900">
+          {selectedBranchId !== "ALL" && activeReportBranch?.name ? activeReportBranch.name : tenantStore.current.name}
+        </div>
+        <div class="text-[11px] text-slate-600">
+          SIA: {activeReportBranch?.siaNumber || activeReportBranch?.sia || tenantStore.current.siaNumber || "-"}
+          &bull; {activeReportBranch?.address || (tenantStore.current.city ? `${tenantStore.current.address}, ${tenantStore.current.city}` : tenantStore.current.address)}
+          &bull; Telp: {activeReportBranch?.phone || tenantStore.current.phone || "-"}
+        </div>
+        <div class="text-[10px] text-slate-500 font-mono">
+          {#if activeReportBranch?.npwp}NPWP: {activeReportBranch.npwp} &bull; {/if}Email: {tenantStore.current.email} &bull; Sistem Informasi Manajemen Farmasi Terpadu
+        </div>
       </div>
 
       <!-- JUDUL LAPORAN & METADATA -->
@@ -2139,18 +2170,18 @@
           <div>{tenantStore.current.city}, {new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}</div>
           <div class="text-slate-500 text-[10px]">Apoteker Pengelola Apotek (APA),</div>
           <div class="h-14 flex items-center justify-end relative">
-            {#if tenantStore.current.signatureUrl}
-              <img src={tenantStore.current.signatureUrl} alt="TTD APA" class="h-12 w-auto object-contain" />
+            {#if activeReportBranch?.signatureUrl || tenantStore.current.signatureUrl}
+              <img src={activeReportBranch?.signatureUrl || tenantStore.current.signatureUrl} alt="TTD APA" class="h-12 w-auto object-contain" />
             {/if}
-            {#if tenantStore.current.stampUrl}
-              <img src={tenantStore.current.stampUrl} alt="Stempel Apotek" class="h-12 w-auto object-contain -ml-6 opacity-85" />
+            {#if activeReportBranch?.stampUrl || tenantStore.current.stampUrl}
+              <img src={activeReportBranch?.stampUrl || tenantStore.current.stampUrl} alt="Stempel Apotek" class="h-12 w-auto object-contain -ml-6 opacity-85" />
             {/if}
-            {#if !tenantStore.current.signatureUrl && !tenantStore.current.stampUrl}
+            {#if !(activeReportBranch?.signatureUrl || tenantStore.current.signatureUrl) && !(activeReportBranch?.stampUrl || tenantStore.current.stampUrl)}
               <span class="text-[9px] text-slate-400 italic">(Tanda Tangan & Cap Apotek)</span>
             {/if}
           </div>
-          <div class="font-bold text-slate-900 underline">{tenantStore.current.pharmacistName}</div>
-          <div class="text-[10px] text-slate-500 font-mono">SIPA: {tenantStore.current.sipaNumber}</div>
+          <div class="font-bold text-slate-900 underline">{reportBranchPharmacist}</div>
+          <div class="text-[10px] text-slate-500 font-mono">SIPA: {reportBranchSipa}</div>
         </div>
       </div>
 

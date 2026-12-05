@@ -243,14 +243,21 @@
     type: "PUTIH" as "PUTIH" | "BIRU"
   });
 
+  function getBranchPrimaryPharmacist(br: any): string {
+    if (!br) return "";
+    if (Array.isArray(br.pharmacistName)) return br.pharmacistName.filter(Boolean)[0] || "";
+    return typeof br.pharmacistName === "string" ? br.pharmacistName : "";
+  }
+
   // Sinkronkan identitas cabang & apoteker ke etiket selama user belum mengklik cetak resep tertentu
   $effect(() => {
     if (activeBranchObj && !selectedEtiket.recipeNumber) {
       selectedEtiket.branchName = activeBranchObj.name || tenantStore.current.name;
-      selectedEtiket.branchAddress = activeBranchObj.address || "";
-      selectedEtiket.branchPhone = activeBranchObj.phone || "";
-    }
-    if (authStore.user?.fullName) {
+      selectedEtiket.branchAddress = activeBranchObj.address || tenantStore.current.address || "";
+      selectedEtiket.branchPhone = activeBranchObj.phone || tenantStore.current.phone || "";
+      const brPharmacist = getBranchPrimaryPharmacist(activeBranchObj);
+      selectedEtiket.pharmacistName = brPharmacist || authStore.user?.fullName || tenantStore.current.pharmacistName;
+    } else if (authStore.user?.fullName && !selectedEtiket.pharmacistName) {
       selectedEtiket.pharmacistName = authStore.user.fullName;
     }
   });
@@ -1106,12 +1113,16 @@
     r: PrescriptionRecord,
     mode: "per_item" | "combined"
   ): EtiketLabelItem[] {
+    const rxBranch =
+      branches.find((b) => (r.branchId && b.id === r.branchId) || (r.branchName && b.name === r.branchName)) ||
+      activeBranchObj;
+    const rxBranchPharmacist = getBranchPrimaryPharmacist(rxBranch);
     const baseHeader = {
       recipeNumber: r.recipeNumber,
-      branchName: (r.branchName || activeBranchObj?.name || tenantStore.current.name).toUpperCase(),
-      branchAddress: r.branchAddress || activeBranchObj?.address || tenantStore.current.address,
-      branchPhone: r.branchPhone || activeBranchObj?.phone || tenantStore.current.phone,
-      pharmacistName: r.verifiedByName || authStore.user?.fullName || tenantStore.current.pharmacistName,
+      branchName: (r.branchName || rxBranch?.name || tenantStore.current.name).toUpperCase(),
+      branchAddress: r.branchAddress || rxBranch?.address || tenantStore.current.address,
+      branchPhone: r.branchPhone || rxBranch?.phone || tenantStore.current.phone,
+      pharmacistName: r.verifiedByName || rxBranchPharmacist || authStore.user?.fullName || tenantStore.current.pharmacistName,
       patientName: r.patientName,
       instruction: r.instruction || "Sesudah Makan",
       date: r.date.split(" ")[0] || formatTodayDdMmYyyy(),

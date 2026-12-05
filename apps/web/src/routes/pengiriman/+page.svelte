@@ -71,6 +71,12 @@
     name: string;
     address?: string;
     phone?: string;
+    pharmacistName?: string[] | string;
+    sipaNumber?: string[];
+    siaNumber?: string;
+    sia?: string;
+    nib?: string;
+    npwp?: string;
   }
 
   interface TransferItem {
@@ -159,6 +165,16 @@
   let userResolvedBranchId = $derived(
     resolveBranchId(authStore.user?.branchId, branches) || branches[0]?.id || ""
   );
+
+  let detailOriginBranch = $derived.by(() => {
+    if (!selectedTransferForDetail) return null;
+    return (
+      branches.find((b) => b.id === selectedTransferForDetail?.fromBranchId) ||
+      branches.find((b) => b.name === selectedTransferForDetail?.fromBranchName) ||
+      branches[0] ||
+      null
+    );
+  });
 
   function resolveBranchId(candidate: string | undefined, list: BranchInfo[]): string {
     if (!candidate || list.length === 0) return "";
@@ -1913,11 +1929,18 @@
     role="presentation"
   >
     <div class="bg-white rounded-2xl max-w-3xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-4 my-auto text-xs max-h-[92vh] overflow-y-auto scrollbar-minimalist print-sheet-card">
-      <!-- KOP APOTEK RESMI -->
+      <!-- KOP APOTEK RESMI (DINAMIS DARI CABANG PENGIRIM) -->
       <div class="border-b-2 border-slate-900 pb-3 text-center space-y-0.5">
-        <div class="font-black text-sm uppercase tracking-wide text-slate-900">{tenantStore.current.name}</div>
-        <div class="text-[11px] text-slate-600">SIA: {tenantStore.current.siaNumber} &bull; {tenantStore.current.address}, {tenantStore.current.city}</div>
-        <div class="text-[10px] text-slate-500 font-mono">Telp: {tenantStore.current.phone} &bull; Logistik Farmasi & Distribusi Antar Cabang</div>
+        <div class="font-black text-sm uppercase tracking-wide text-slate-900">
+          {detailOriginBranch?.name || selectedTransferForDetail.fromBranchName || tenantStore.current.name}
+        </div>
+        <div class="text-[11px] text-slate-600">
+          SIA: {detailOriginBranch?.siaNumber || detailOriginBranch?.sia || tenantStore.current.siaNumber || "-"}
+          &bull; {detailOriginBranch?.address || (tenantStore.current.city ? `${tenantStore.current.address}, ${tenantStore.current.city}` : tenantStore.current.address)}
+        </div>
+        <div class="text-[10px] text-slate-500 font-mono">
+          Telp: {detailOriginBranch?.phone || tenantStore.current.phone || "-"} &bull; Logistik Farmasi & Distribusi Antar Cabang
+        </div>
       </div>
 
       <div class="flex items-start justify-between border-b border-slate-200 pb-2">

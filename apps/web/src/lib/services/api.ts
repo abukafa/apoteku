@@ -553,13 +553,6 @@ export const api = {
       legalName?: string;
       tagline?: string;
       logoUrl?: string;
-      pharmacistName?: string;
-      responsiblePerson?: string;
-      sipaNumber?: string;
-      sipaExpiry?: string;
-      siaNumber?: string;
-      nib?: string;
-      npwp?: string;
       address?: string;
       city?: string;
       province?: string;
@@ -572,10 +565,6 @@ export const api = {
       bankAccountNumber?: string;
       bankAccountHolder?: string;
       bankAccounts?: any;
-      signatureUrl?: string;
-      stampUrl?: string;
-      receiptHeader?: string;
-      receiptFooter?: string;
       taxPercent?: number;
       isActive?: boolean;
       [key: string]: any;
@@ -595,8 +584,14 @@ export const api = {
       name: string;
       address?: string;
       phone?: string;
-      receiptHeader?: string;
-      receiptFooter?: string;
+      pharmacistName?: string[];
+      sipaNumber?: string[];
+      sipaExpiry?: string;
+      siaNumber?: string;
+      nib?: string;
+      npwp?: string;
+      signatureUrl?: string;
+      stampUrl?: string;
       createDefaultLocation?: boolean;
       defaultLocationCode?: string;
       defaultLocationName?: string;
@@ -606,7 +601,24 @@ export const api = {
         body: JSON.stringify(payload)
       });
     },
-    async update(id: string, payload: any) {
+    async update(
+      id: string,
+      payload: {
+        code?: string;
+        name?: string;
+        address?: string;
+        phone?: string;
+        pharmacistName?: string[];
+        sipaNumber?: string[];
+        sipaExpiry?: string;
+        siaNumber?: string;
+        nib?: string;
+        npwp?: string;
+        signatureUrl?: string;
+        stampUrl?: string;
+        [key: string]: any;
+      }
+    ) {
       return await apiFetch<any>(`/api/branches/${id}`, {
         method: "PUT",
         body: JSON.stringify(payload)

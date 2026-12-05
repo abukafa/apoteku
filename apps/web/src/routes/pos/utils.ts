@@ -119,13 +119,16 @@ export function buildReceiptPreviewText(
   branch?: any
 ): string {
   const p = res.payload;
+  const branchPharmacist = Array.isArray(branch?.pharmacistName)
+    ? (branch.pharmacistName[0] || "-")
+    : (branch?.pharmacistName || "-");
   const lines = [
     "========================================",
     `          ${(tenantName || "APOTEK HAFIDZ FARMA").toUpperCase()}          `,
     `      ${branch?.name || "KOTA TASIKMALAYA"}      `,
     `Telp: ${branch?.phone || "-"}`,
-    `SIA: ${branch?.sia || "-"}`,
-    `Apoteker: ${branch?.pharmacistName || "-"}`,
+    `SIA: ${branch?.siaNumber || branch?.sia || "-"}`,
+    `Apoteker: ${branchPharmacist}`,
     "========================================",
     `No. Faktur: ${res.invoiceNumber}`,
     `Waktu     : ${new Date(res.transactionTime).toLocaleString("id-ID")}`,

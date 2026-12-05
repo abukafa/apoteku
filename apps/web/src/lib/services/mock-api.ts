@@ -70,8 +70,15 @@ export interface Branch {
   phone: string;
   address: string;
   sia: string;
+  siaNumber?: string;
   sipa: string;
-  pharmacistName: string;
+  sipaNumber?: string[];
+  sipaExpiry?: string;
+  pharmacistName: string[] | string;
+  nib?: string;
+  npwp?: string;
+  signatureUrl?: string;
+  stampUrl?: string;
 }
 
 export interface Category {

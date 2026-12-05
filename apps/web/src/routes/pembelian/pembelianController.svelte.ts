@@ -119,11 +119,18 @@ export class PembelianState {
       if (poRes?.success && Array.isArray(poRes.data)) {
         this.purchaseOrders = poRes.data.map((po: any) => {
           const br = this.branches.find((b: any) => b.id === po.branchId);
+          const brPharmacist = Array.isArray(br?.pharmacistName) ? br.pharmacistName[0] : br?.pharmacistName;
+          const brSipa = Array.isArray(br?.sipaNumber) ? br.sipaNumber[0] : br?.sipa;
           return {
             ...po,
             branchName: po.branchName || br?.name || tenantStore.current.name,
             branchAddress: po.branchAddress || br?.address || tenantStore.current.address,
-            branchPhone: po.branchPhone || br?.phone || tenantStore.current.phone
+            branchPhone: po.branchPhone || br?.phone || tenantStore.current.phone,
+            branchSiaNumber: po.branchSiaNumber || br?.siaNumber || br?.sia || tenantStore.current.siaNumber,
+            branchSignatureUrl: po.branchSignatureUrl || br?.signatureUrl || tenantStore.current.signatureUrl,
+            branchStampUrl: po.branchStampUrl || br?.stampUrl || tenantStore.current.stampUrl,
+            pharmacistName: po.pharmacistName || brPharmacist || tenantStore.current.pharmacistName,
+            sipa: po.sipa || brSipa || tenantStore.current.sipaNumber
           };
         });
       }
@@ -168,11 +175,18 @@ export class PembelianState {
       if (poRes?.success && Array.isArray(poRes.data)) {
         this.purchaseOrders = poRes.data.map((po: any) => {
           const br = this.branches.find((b: any) => b.id === po.branchId);
+          const brPharmacist = Array.isArray(br?.pharmacistName) ? br.pharmacistName[0] : br?.pharmacistName;
+          const brSipa = Array.isArray(br?.sipaNumber) ? br.sipaNumber[0] : br?.sipa;
           return {
             ...po,
             branchName: po.branchName || br?.name || tenantStore.current.name,
             branchAddress: po.branchAddress || br?.address || tenantStore.current.address,
-            branchPhone: po.branchPhone || br?.phone || tenantStore.current.phone
+            branchPhone: po.branchPhone || br?.phone || tenantStore.current.phone,
+            branchSiaNumber: po.branchSiaNumber || br?.siaNumber || br?.sia || tenantStore.current.siaNumber,
+            branchSignatureUrl: po.branchSignatureUrl || br?.signatureUrl || tenantStore.current.signatureUrl,
+            branchStampUrl: po.branchStampUrl || br?.stampUrl || tenantStore.current.stampUrl,
+            pharmacistName: po.pharmacistName || brPharmacist || tenantStore.current.pharmacistName,
+            sipa: po.sipa || brSipa || tenantStore.current.sipaNumber
           };
         });
       }

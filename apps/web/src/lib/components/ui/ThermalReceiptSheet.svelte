@@ -19,6 +19,7 @@
   export interface ThermalReceiptData {
     storeName?: string;
     branchName?: string | null;
+    branchAddress?: string | null;
     branchPhone?: string | null;
     sia?: string | null;
     pharmacistName?: string | null;
@@ -79,12 +80,17 @@
         : []
     }));
 
+    const primaryPharmacist = Array.isArray(branch?.pharmacistName)
+      ? (branch.pharmacistName[0] || "")
+      : (branch?.pharmacistName || "");
+
     return {
       storeName: (tenantStore.current?.name || "APOTEK HAFIDZ FARMA").toUpperCase(),
-      branchName: branch?.name || tenantStore.current?.city || "KOTA TASIKMALAYA",
+      branchName: branch?.name || tenantStore.current?.name || "APOTEK HAFIDZ FARMA",
+      branchAddress: branch?.address || tenantStore.current?.address || "",
       branchPhone: branch?.phone || tenantStore.current?.phone || "-",
-      sia: branch?.sia || tenantStore.current?.siaNumber || "-",
-      pharmacistName: branch?.pharmacistName || tenantStore.current?.pharmacistName || "-",
+      sia: branch?.siaNumber || branch?.sia || tenantStore.current?.siaNumber || "-",
+      pharmacistName: primaryPharmacist || tenantStore.current?.pharmacistName || "-",
       invoiceNumber: result?.invoiceNumber || "-",
       transactionTime: result?.transactionTime || new Date().toISOString(),
       cashierName: p.cashierName || "Kasir Utama",
@@ -144,12 +150,20 @@
       paidAmount = grandTotal;
     }
 
+    const fallbackPharmacist = Array.isArray(branchFallback?.pharmacistName)
+      ? (branchFallback.pharmacistName[0] || "")
+      : (branchFallback?.pharmacistName || "");
+    const trxPharmacist = Array.isArray(trx?.pharmacistName)
+      ? (trx.pharmacistName[0] || "")
+      : (trx?.pharmacistName || "");
+
     return {
       storeName: (tenantStore.current?.name || "APOTEK HAFIDZ FARMA").toUpperCase(),
-      branchName: trx?.branchName || branchFallback?.name || tenantStore.current?.city || "KOTA TASIKMALAYA",
+      branchName: trx?.branchName || branchFallback?.name || tenantStore.current?.name || "APOTEK HAFIDZ FARMA",
+      branchAddress: trx?.branchAddress || branchFallback?.address || tenantStore.current?.address || "",
       branchPhone: trx?.branchPhone || branchFallback?.phone || tenantStore.current?.phone || "-",
-      sia: trx?.sia || branchFallback?.sia || tenantStore.current?.siaNumber || null,
-      pharmacistName: trx?.pharmacistName || branchFallback?.pharmacistName || tenantStore.current?.pharmacistName || null,
+      sia: trx?.sia || trx?.branchSiaNumber || branchFallback?.siaNumber || branchFallback?.sia || tenantStore.current?.siaNumber || null,
+      pharmacistName: trxPharmacist || fallbackPharmacist || tenantStore.current?.pharmacistName || null,
       invoiceNumber: trx?.invoiceNo || trx?.invoiceNumber || "-",
       transactionTime: trx?.transactionTime || trx?.createdAt || new Date().toISOString(),
       cashierName: trx?.cashierName || "Kasir Utama",
@@ -236,7 +250,9 @@
   >
     <div class="text-center space-y-0.5 mb-1.5">
       <div class="font-bold text-[12px] tracking-wide">{receipt.branchName || tenantStore.current.name}</div>
-      <div class="font-semibold text-[10.5px]">{tenantStore.current.address}</div>
+      {#if receipt.branchAddress || tenantStore.current.address}
+        <div class="font-semibold text-[10.5px]">{receipt.branchAddress || tenantStore.current.address}</div>
+      {/if}
       <div class="text-[9.5px]">Telp/WA: {receipt.branchPhone || tenantStore.current.phone}</div>
       {#if receipt.sia || tenantStore.current.siaNumber}
         <div class="text-[9.5px]">SIA: {receipt.sia || tenantStore.current.siaNumber}</div>

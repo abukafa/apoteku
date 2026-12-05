@@ -73,6 +73,9 @@ export interface PurchaseOrderRecord {
   branchName?: string;
   branchAddress?: string;
   branchPhone?: string;
+  branchSiaNumber?: string;
+  branchSignatureUrl?: string;
+  branchStampUrl?: string;
   orderDate: string;
   status: string;
   pharmacistName: string;

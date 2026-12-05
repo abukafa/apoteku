@@ -78,9 +78,9 @@
           <div class="rounded-xl border-2 p-3 text-xs space-y-1.5 shadow-xs {isExternal ? 'border-blue-600 bg-blue-50/50' : 'border-slate-800 bg-white'}">
             <!-- Header Apotek -->
             <div class="text-center pb-1.5 border-b border-dashed {isExternal ? 'border-blue-300' : 'border-slate-300'}">
-              <div class="font-black text-xs tracking-wide">{(tenantStore.current?.name || "APOTEK HAFIDZ FARMA").toUpperCase()}</div>
-              <div class="text-[9px] text-slate-600">{selectedBranch?.address || "Indihiang Tasikmalaya"} &bull; SIA: {selectedBranch?.sia || "-"}</div>
-              <div class="text-[9px] text-slate-500">APA: {selectedBranch?.pharmacistName || "Apoteker Pengelola"}</div>
+              <div class="font-black text-xs tracking-wide">{(selectedBranch?.name || tenantStore.current?.name || "APOTEK HAFIDZ FARMA").toUpperCase()}</div>
+              <div class="text-[9px] text-slate-600">{selectedBranch?.address || "Indihiang Tasikmalaya"} &bull; SIA: {selectedBranch?.siaNumber || selectedBranch?.sia || "-"}</div>
+              <div class="text-[9px] text-slate-500">APA: {Array.isArray(selectedBranch?.pharmacistName) ? (selectedBranch.pharmacistName[0] || "Apoteker Pengelola") : (selectedBranch?.pharmacistName || "Apoteker Pengelola")}</div>
             </div>
 
             <!-- Banner Obat Luar jika Biru -->

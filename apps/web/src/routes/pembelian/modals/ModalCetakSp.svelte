@@ -28,7 +28,7 @@
       <!-- KOP APOTEK RESMI -->
       <div class="border-b-2 border-slate-900 pb-3 text-center space-y-0.5">
         <div class="font-black text-sm uppercase tracking-wide text-slate-900">{sp.branchName || tenantStore.current.name}</div>
-        <div class="text-[11px] text-slate-600">SIA: {tenantStore.current.siaNumber} &bull; {sp.branchAddress || (tenantStore.current.city ? `${tenantStore.current.address}, ${tenantStore.current.city}` : tenantStore.current.address)}</div>
+        <div class="text-[11px] text-slate-600">SIA: {sp.branchSiaNumber || tenantStore.current.siaNumber} &bull; {sp.branchAddress || (tenantStore.current.city ? `${tenantStore.current.address}, ${tenantStore.current.city}` : tenantStore.current.address)}</div>
         <div class="text-[10px] text-slate-500 font-mono">Telp: {sp.branchPhone || tenantStore.current.phone} &bull; Email: {tenantStore.current.email}</div>
       </div>
 
@@ -114,13 +114,13 @@
           <div>{tenantStore.current.city}, {sp.orderDate}</div>
           <div class="text-slate-500 text-[10px]">Apoteker Pengelola Apotek (APA),</div>
           <div class="h-14 flex items-center justify-end relative">
-            {#if tenantStore.current.signatureUrl}
-              <img src={tenantStore.current.signatureUrl} alt="TTD APA" class="h-12 w-auto object-contain" />
+            {#if sp.branchSignatureUrl || tenantStore.current.signatureUrl}
+              <img src={sp.branchSignatureUrl || tenantStore.current.signatureUrl} alt="TTD APA" class="h-12 w-auto object-contain" />
             {/if}
-            {#if tenantStore.current.stampUrl}
-              <img src={tenantStore.current.stampUrl} alt="Stempel Apotek" class="h-12 w-auto object-contain -ml-6 opacity-85" />
+            {#if sp.branchStampUrl || tenantStore.current.stampUrl}
+              <img src={sp.branchStampUrl || tenantStore.current.stampUrl} alt="Stempel Apotek" class="h-12 w-auto object-contain -ml-6 opacity-85" />
             {/if}
-            {#if !tenantStore.current.signatureUrl && !tenantStore.current.stampUrl}
+            {#if !(sp.branchSignatureUrl || tenantStore.current.signatureUrl) && !(sp.branchStampUrl || tenantStore.current.stampUrl)}
               <span class="text-[9px] text-slate-400 italic">(Tanda Tangan & Stempel)</span>
             {/if}
           </div>

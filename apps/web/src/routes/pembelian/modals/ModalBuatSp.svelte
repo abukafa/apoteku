@@ -58,6 +58,28 @@
     )
   );
 
+  function resolveBranchPharmacist(brId: string) {
+    const br = branches.find((b) => b.id === brId);
+    const names = Array.isArray(br?.pharmacistName)
+      ? br.pharmacistName.filter(Boolean)
+      : br?.pharmacistName
+        ? [String(br.pharmacistName)]
+        : [];
+    const sipas = Array.isArray(br?.sipaNumber)
+      ? br.sipaNumber.filter(Boolean)
+      : br?.sipa
+        ? [String(br.sipa)]
+        : [];
+    return {
+      names,
+      sipas,
+      primaryName: names[0] || tenantStore.current.pharmacistName || "",
+      primarySipa: sipas[0] || tenantStore.current.sipaNumber || ""
+    };
+  }
+
+  let selectedBranchLegality = $derived(resolveBranchPharmacist(newSpForm.branchId));
+
   $effect(() => {
     if (open) {
       const branchToUse =
@@ -68,8 +90,9 @@
       if (!newSpForm.supplierName && suppliers.length > 0) {
         newSpForm.supplierName = suppliers[0].name;
       }
-      newSpForm.pharmacistName = tenantStore.current.pharmacistName;
-      newSpForm.sipa = tenantStore.current.sipaNumber;
+      const leg = resolveBranchPharmacist(branchToUse);
+      newSpForm.pharmacistName = leg.primaryName;
+      newSpForm.sipa = leg.primarySipa;
       loadLastOrder(newSpForm.supplierName, newSpForm.branchId);
     }
   });
@@ -102,6 +125,9 @@
 
   function handleSpBranchChange(val: string) {
     newSpForm.branchId = val;
+    const leg = resolveBranchPharmacist(val);
+    newSpForm.pharmacistName = leg.primaryName;
+    newSpForm.sipa = leg.primarySipa;
     loadLastOrder(newSpForm.supplierName, val);
   }
 
@@ -261,9 +287,28 @@
         onReloadLastOrder={reloadLastOrderItems}
       />
 
-      <div class="p-3 bg-blue-50/50 rounded-xl border border-blue-100 text-slate-600 text-xs space-y-1">
-        <div class="font-bold text-brand-blue text-[11px]">Penanggung Jawab:</div>
-        <div>Apoteker: <strong>{newSpForm.pharmacistName}</strong> • SIPA: <strong>{newSpForm.sipa}</strong></div>
+      <div class="p-3 bg-blue-50/50 rounded-xl border border-blue-100 text-slate-600 text-xs space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="font-bold text-brand-blue text-[11px]">Apoteker Penanggung Jawab Cabang:</div>
+          {#if selectedBranchLegality.names.length > 1}
+            <select
+              class="bg-white border border-blue-200 rounded-lg px-2 py-0.5 text-[11px] font-semibold text-slate-700"
+              value={newSpForm.pharmacistName}
+              onchange={(e) => {
+                const idx = selectedBranchLegality.names.indexOf((e.currentTarget as HTMLSelectElement).value);
+                if (idx >= 0) {
+                  newSpForm.pharmacistName = selectedBranchLegality.names[idx];
+                  newSpForm.sipa = selectedBranchLegality.sipas[idx] || selectedBranchLegality.sipas[0] || "";
+                }
+              }}
+            >
+              {#each selectedBranchLegality.names as name}
+                <option value={name}>{name}</option>
+              {/each}
+            </select>
+          {/if}
+        </div>
+        <div>Apoteker: <strong>{newSpForm.pharmacistName || "-"}</strong> • SIPA: <strong class="font-mono">{newSpForm.sipa || "-"}</strong></div>
       </div>
 
       <div class="border-t border-slate-100 pt-4 flex items-center justify-end gap-2">

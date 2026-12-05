@@ -24,15 +24,22 @@
       <div class="font-black text-xs sm:text-sm tracking-wide text-slate-900 uppercase break-words leading-tight">
         {receipt.branchName || receipt.storeName || tenantStore.current.name}
       </div>
-      <div class="font-semibold text-[10.5px] text-slate-700 leading-tight break-words">
-        {tenantStore.current.address}
-      </div>
+      {#if receipt.branchAddress || tenantStore.current.address}
+        <div class="font-semibold text-[10.5px] text-slate-700 leading-tight break-words">
+          {receipt.branchAddress || tenantStore.current.address}
+        </div>
+      {/if}
       <div class="text-[10px] text-slate-600 break-words">
         Telp/WA: {receipt.branchPhone || tenantStore.current.phone}
       </div>
       {#if receipt.sia || tenantStore.current.siaNumber}
         <div class="text-[9.5px] text-slate-500 break-words">
           SIA: {receipt.sia || tenantStore.current.siaNumber}
+        </div>
+      {/if}
+      {#if receipt.pharmacistName || tenantStore.current.pharmacistName}
+        <div class="text-[9.5px] text-slate-500 break-words">
+          Apoteker: {receipt.pharmacistName || tenantStore.current.pharmacistName}
         </div>
       {/if}
       {#if receipt.isReprint}

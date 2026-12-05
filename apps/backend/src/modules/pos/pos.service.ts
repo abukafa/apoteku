@@ -99,19 +99,23 @@ export class PosService {
       // If database has records, build from DB
       if (tenantData.length > 0 && branchData.length > 0) {
         const t0 = tenantData[0];
+        const b0 = branchData[0];
+        const b0Pharmacists = Array.isArray(b0.pharmacistName) ? b0.pharmacistName.filter(Boolean) : [];
+        const b0Sipas = Array.isArray(b0.sipaNumber) ? b0.sipaNumber.filter(Boolean) : [];
         const tenant = {
           id: t0.id,
           name: t0.name,
           legalName: t0.legalName || "PT Putra Mufti Sejahtera",
           tagline: t0.tagline || "Ikhtiar Sehat Keluarga",
           logoUrl: t0.logoUrl || "/uploads/branding/1794931507963_ahf.png",
-          pharmacistName: t0.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
-          responsiblePerson: t0.responsiblePerson || t0.pharmacistName || "apt. Ghina Nadhifah, S.Farm.",
-          sipaNumber: t0.sipaNumber || "500.16.7.2/0289/SIPA/DPMPTSP/II/2026",
-          sipaExpiry: t0.sipaExpiry || "2029-12-31",
-          siaNumber: t0.siaNumber || "503/0124/SIA/DPMPTSP/2024",
-          nib: t0.nib || "1234000567891",
-          npwp: t0.npwp || "01.234.567.8-123.000",
+          pharmacistName: b0Pharmacists[0] || "",
+          pharmacistNames: b0Pharmacists,
+          sipaNumber: b0Sipas[0] || "",
+          sipaNumbers: b0Sipas,
+          sipaExpiry: b0.sipaExpiry || "",
+          siaNumber: b0.siaNumber || "",
+          nib: b0.nib || "",
+          npwp: b0.npwp || "",
           address: t0.address || "Jl. Letjen Ibrahim Adjie No. 125 Indihiang",
           city: t0.city || "Tasikmalaya",
           province: t0.province || "Jawa Barat",
@@ -137,21 +141,27 @@ export class PosService {
               bankAccounts: rawBankAccounts
             };
           })(),
-          signatureUrl: t0.signatureUrl || "/uploads/signatures/1794931571561_Untitled_design.png",
-          stampUrl: t0.stampUrl || "/uploads/branding/1794931676593_pngtree-example-sample-grungy-stamp-vector-png-image_15560590.png",
-          receiptHeader: t0.receiptHeader || "APOTEK HAFIDZ FARMA\nJl. Letjen Ibrahim Adjie No. 125 Indihiang, Kota Tasikmalaya\nTelp / WA: 081221672110",
-          receiptFooter: t0.receiptFooter || "Semoga Lekas Sembuh & Terima Kasih\nObat yang sudah dibeli tidak dapat ditukar/dikembalikan",
+          signatureUrl: b0.signatureUrl || "",
+          stampUrl: b0.stampUrl || "",
           taxPercent: Number(t0.taxPercent || 11)
         };
 
         const branch = {
-          id: branchData[0].id,
-          code: branchData[0].code,
-          name: branchData[0].name,
-          address: branchData[0].address || t0.address || "Jl. Letjen Ibrahim Adjie No. 125 Indihiang",
-          phone: branchData[0].phone || t0.phone || "081221672110",
-          receiptHeader: branchData[0].receiptHeader || t0.receiptHeader || "APOTEK HAFIDZ FARMA",
-          receiptFooter: branchData[0].receiptFooter || t0.receiptFooter || "Semoga Lekas Sembuh & Terima Kasih"
+          id: b0.id,
+          code: b0.code,
+          name: b0.name,
+          address: b0.address || t0.address || "Jl. Letjen Ibrahim Adjie No. 125 Indihiang",
+          phone: b0.phone || t0.phone || "081221672110",
+          pharmacistName: b0Pharmacists,
+          sipaNumber: b0Sipas,
+          sipaExpiry: b0.sipaExpiry || "",
+          siaNumber: b0.siaNumber || "",
+          sia: b0.siaNumber || "",
+          sipa: b0Sipas[0] || "",
+          nib: b0.nib || "",
+          npwp: b0.npwp || "",
+          signatureUrl: b0.signatureUrl || "",
+          stampUrl: b0.stampUrl || ""
         };
 
         // Shift kasir aktif
@@ -241,17 +251,28 @@ export class PosService {
           .from(schema.customers)
           .where(eq(schema.customers.tenantId, tenantId));
 
-        const formattedBranches = branchesList.map((b) => ({
-          id: b.id,
-          code: b.code,
-          name: b.name,
-          isCenter: b.code === "1" || b.code === "GUDANG",
-          phone: b.phone || "",
-          address: b.address || "",
-          sia: "SIA/440/123/DISKES",
-          sipa: "SIPA/19870505/2012/1001",
-          pharmacistName: "apt. Hafidz, S.Farm"
-        }));
+        const formattedBranches = branchesList.map((b) => {
+          const pharmacists = Array.isArray(b.pharmacistName) ? b.pharmacistName.filter(Boolean) : [];
+          const sipas = Array.isArray(b.sipaNumber) ? b.sipaNumber.filter(Boolean) : [];
+          return {
+            id: b.id,
+            code: b.code,
+            name: b.name,
+            isCenter: b.code === "1" || b.code === "GUDANG",
+            phone: b.phone || "",
+            address: b.address || "",
+            pharmacistName: pharmacists,
+            sipaNumber: sipas,
+            sipaExpiry: b.sipaExpiry || "",
+            siaNumber: b.siaNumber || "",
+            sia: b.siaNumber || "",
+            sipa: sipas[0] || "",
+            nib: b.nib || "",
+            npwp: b.npwp || "",
+            signatureUrl: b.signatureUrl || "",
+            stampUrl: b.stampUrl || ""
+          };
+        });
 
         const formattedCustomers = customersList.map((c) => ({
           id: c.id,
@@ -462,9 +483,7 @@ export class PosService {
           code: "-",
           name: "-",
           address: "",
-          phone: "",
-          receiptHeader: "",
-          receiptFooter: ""
+          phone: ""
         },
         branches: [],
         customers: [],

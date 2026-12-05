@@ -17,6 +17,7 @@
     "db:generate": "bun --filter @apoteku/db db:generate",
     "db:push": "bun --filter @apoteku/db db:push",
     "db:migrate": "bun --filter @apoteku/db db:migrate",
+    "db:migrate:all": "bun --filter @apoteku/db db:migrate:all",
     "db:studio": "bun --filter @apoteku/db db:studio",
     "db:reset-transactions": "bun --filter @apoteku/db db:reset-transactions",
     "db:migrate-master": "bun --filter @apoteku/db migrate:master"

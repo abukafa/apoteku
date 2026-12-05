@@ -42,5 +42,9 @@ jobs:
           port: ${{ secrets.VPS_PORT || 22 }}
           script: |
             set -e
+            cd /opt/apoteku
+            git fetch origin develop
+            git checkout develop
+            git reset --hard origin/develop
             chmod +x /opt/apoteku/deploy/deploy.sh
             APP_DIR=/opt/apoteku DEPLOY_BRANCH=develop /opt/apoteku/deploy/deploy.sh

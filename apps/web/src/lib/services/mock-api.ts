@@ -340,9 +340,9 @@ class MockApiService {
               const prodBatches = batchesByProductId.get(p.id) || [];
               let mappedBatches: ProductBatch[] = prodBatches.map((b: any) => ({
                 id: b.batchId || b.id || `batch-${p.id}`,
-                batchNumber: b.batchNo || "BATCH-REG",
+                batchNumber: b.batchNo || "NON-BATCH",
                 branchId: activeBranchId,
-                expiryDate: b.expiredDate || "2027-12-31",
+                expiryDate: b.expiredDate || "",
                 stock: Number(b.qtyBase ?? 0),
                 buyPrice: Number(b.buyPrice || 0)
               }));
@@ -364,7 +364,7 @@ class MockApiService {
                       id: `stock-${p.id}`,
                       batchNumber: "STOK-AKTIF",
                       branchId: activeBranchId,
-                      expiryDate: "2027-12-31",
+                      expiryDate: "",
                       stock: finalSystemStock,
                       buyPrice: Number(p.referenceBuyPriceBase || 0)
                     }
@@ -384,9 +384,9 @@ class MockApiService {
                   mappedBatches = [
                     {
                       id: `stock-${p.id}`,
-                      batchNumber: "DEFAULT",
+                      batchNumber: "NON-BATCH",
                       branchId: activeBranchId,
-                      expiryDate: "2027-12-31",
+                      expiryDate: "",
                       stock: 0,
                       buyPrice: Number(p.referenceBuyPriceBase || 0)
                     }

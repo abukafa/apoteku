@@ -30,6 +30,7 @@ export interface OpnameAdjustmentRecord {
   sku: string;
   batchId: string;
   batchNumber: string;
+  expiredDate?: string;
   unit: string;
   systemQty: number;
   actualQty: number;

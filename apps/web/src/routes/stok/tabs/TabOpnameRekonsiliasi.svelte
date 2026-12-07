@@ -153,7 +153,14 @@
       alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang untuk menyetujui hasil stok opname.");
       return;
     }
-    if (!confirm(`Setujui hasil SO Kilat ${docNumber}? Stok sistem akan disinkronkan menggunakan rumus Delta Adjustment.`)) {
+    const confirmed = await alertStore.confirm({
+      type: "warning",
+      title: `Setujui Hasil SO ${docNumber}?`,
+      message: "Stok sistem akan disinkronkan menggunakan rumus Delta Adjustment berdasarkan selisih hasil pencacahan fisik.",
+      confirmText: "Ya, Setujui & Terapkan",
+      cancelText: "Batal"
+    });
+    if (!confirmed) {
       return;
     }
     isApprovingOpname = true;
@@ -173,7 +180,17 @@
   }
 
   async function handleRejectOpname(docId: string, docNumber: string) {
-    const reason = prompt(`Masukkan alasan penolakan/pembatalan untuk ${docNumber}:`, "Salah hitung / salah scan kemasan");
+    const reason = await alertStore.prompt({
+      type: "danger",
+      title: `Tolak / Batalkan SO ${docNumber}`,
+      message: "Dokumen pencacahan ini akan dibatalkan dan tidak akan memengaruhi saldo stok sistem.",
+      inputLabel: "Alasan Penolakan / Pembatalan",
+      inputPlaceholder: "Contoh: Salah hitung / salah scan kemasan",
+      defaultValue: "Salah hitung / salah scan kemasan",
+      required: true,
+      confirmText: "Ya, Batalkan SO",
+      cancelText: "Batal"
+    });
     if (reason === null) return;
     try {
       const res = await api.inventory.rejectOpname(docId, reason);
@@ -189,7 +206,17 @@
   }
 
   async function handleRecountOpname(docId: string, docNumber: string) {
-    const notes = prompt(`Catatan instruksi hitung ulang untuk petugas lapangan (${docNumber}):`, "Tolong cek ulang rak fisik");
+    const notes = await alertStore.prompt({
+      type: "warning",
+      title: `Minta Hitung Ulang (${docNumber})`,
+      message: "Status dokumen akan ditandai sebagai perlu hitung ulang agar petugas lapangan mengecek kembali fisik obat di rak.",
+      inputLabel: "Catatan Instruksi untuk Petugas Lapangan",
+      inputPlaceholder: "Contoh: Tolong cek ulang rak fisik",
+      defaultValue: "Tolong cek ulang rak fisik",
+      required: true,
+      confirmText: "Kirim Instruksi",
+      cancelText: "Batal"
+    });
     if (notes === null) return;
     try {
       const res = await api.inventory.recountOpname(docId, notes);
@@ -384,7 +411,7 @@
             <td class="py-3.5 px-4">
               <div class="font-bold text-slate-900">{item.productName}</div>
               <div class="text-[11px] font-mono text-slate-500">
-                <strong>{item.batchNumber}</strong> | {item.sku}
+                <strong>{item.batchNumber || "NON-BATCH"}</strong> &bull; ED: {item.expiredDate && item.expiredDate !== "-" ? item.expiredDate : "-"} | {item.sku}
               </div>
             </td>
             <td class="py-3.5 px-4 text-right font-mono font-bold text-slate-500">

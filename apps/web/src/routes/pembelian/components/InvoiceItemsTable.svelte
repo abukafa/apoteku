@@ -39,8 +39,8 @@
     items.push({
       productId: p?.id || "",
       productName: p?.name || "Produk Baru",
-      batchNo: `BATCH-${Date.now().toString().slice(-6)}`,
-      expiredDate: "2027-12-31",
+      batchNo: "",
+      expiredDate: "",
       unit: meta.unit,
       conversionFactor: meta.factor,
       baseUnit: meta.baseUnit,

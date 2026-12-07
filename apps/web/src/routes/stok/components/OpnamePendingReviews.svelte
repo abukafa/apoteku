@@ -5,7 +5,8 @@
     RotateCcw,
     X,
     Hourglass,
-    ShieldAlert
+    ShieldAlert,
+    AlertTriangle
   } from "lucide-svelte";
   import { formatRupiah } from "@apoteku/core";
 
@@ -64,12 +65,18 @@
                   <span>&gt;24 Jam (Periksa Mutasi)</span>
                 </span>
               {/if}
+              {#if doc.hasDuplicateItems}
+                <span
+                  class="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-700 border border-rose-300 inline-flex items-center gap-1"
+                  title="Terdapat obat & batch yang juga ada di dokumen SO Pending lain. Menyetujui dokumen ini akan otomatis membatalkan duplikatnya."
+                >
+                  <AlertTriangle class="w-3 h-3" />
+                  <span>Duplikat Pending</span>
+                </span>
+              {/if}
             </div>
             <p class="text-xs text-slate-600">
               Dihitung oleh: <strong>{doc.performedByName || "Petugas Kasir"}</strong> &bull; {doc.date} ({doc.hoursAgo || 0} jam yang lalu)
-            </p>
-            <p class="text-[11px] text-slate-500 italic">
-              "{doc.reason || 'Pemeriksaan fisik stok'}"
             </p>
           </div>
 
@@ -126,14 +133,18 @@
             </thead>
             <tbody class="divide-y divide-slate-100">
               {#each (doc.items || []) as item}
+                {@const postCountDelta = Number(item.postCountMovements ?? item.postCountMutation ?? 0)}
                 <tr class="hover:bg-slate-50/60 transition-colors">
-                  <td class="py-3 px-4">
+                  <td class="py-3 px-4 w-64">
                     <div class="font-bold text-slate-900">{item.productName}</div>
                     <div class="text-[11px] font-mono text-slate-500">
-                      Batch: <strong>{item.batchNumber}</strong> &bull; ED: {item.expiredDate || "-"}
+                      <strong>{item.batchNumber && item.batchNumber !== "-" ? item.batchNumber : "NON-BATCH"}</strong> &bull; {item.expiredDate && item.expiredDate !== "-" ? item.expiredDate : "Tanpa ED"}
                     </div>
-                    {#if item.notes}
-                      <div class="text-[10px] text-slate-400 italic mt-0.5">{item.notes}</div>
+                    {#if item.hasDuplicatePending && Array.isArray(item.duplicateDocNumbers) && item.duplicateDocNumbers.length > 0}
+                      <div class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-700">
+                        <AlertTriangle class="w-3 h-3 shrink-0" />
+                        <span>Duplikat dengan {item.duplicateDocNumbers.join(", ")} (otomatis dibatalkan saat disetujui)</span>
+                      </div>
                     {/if}
                   </td>
                   <td class="py-3 px-3 text-right font-mono font-black text-slate-900">
@@ -145,11 +156,11 @@
                   <td class="py-3 px-3 text-center">
                     {#if item.differenceQty < 0}
                       <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-red-100 text-red-700 font-mono">
-                        {item.differenceQty} {item.unit}
+                        {item.differenceQty}
                       </span>
                     {:else if item.differenceQty > 0}
                       <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-100 text-blue-700 font-mono">
-                        +{item.differenceQty} {item.unit}
+                        +{item.differenceQty}
                       </span>
                     {:else}
                       <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">
@@ -158,16 +169,16 @@
                     {/if}
                   </td>
                   <td class="py-3 px-3 text-right font-mono text-slate-600">
-                    {#if item.postCountMutation && item.postCountMutation !== 0}
-                      <span class="font-bold {item.postCountMutation < 0 ? 'text-amber-700' : 'text-emerald-700'}">
-                        {item.postCountMutation > 0 ? `+${item.postCountMutation}` : item.postCountMutation} {item.unit}
+                    {#if postCountDelta !== 0}
+                      <span class="font-bold {postCountDelta < 0 ? 'text-amber-700' : 'text-emerald-700'}">
+                        {postCountDelta > 0 ? `+${postCountDelta}` : postCountDelta} {item.unit}
                       </span>
                     {:else}
                       <span class="text-slate-400">0 mutasi</span>
                     {/if}
                   </td>
                   <td class="py-3 px-3 text-right font-mono font-bold text-slate-700">
-                    {item.currentStock || item.systemQty} {item.unit}
+                    {item.currentStock ?? item.systemQty} {item.unit}
                   </td>
                   <td class="py-3 px-3 text-right font-mono font-black text-emerald-700 bg-emerald-50/50">
                     {item.recommendedFinalStock ?? item.actualQty} {item.unit}

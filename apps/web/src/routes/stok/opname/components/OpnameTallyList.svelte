@@ -45,11 +45,9 @@
               <h4 class="text-xs font-bold text-white truncate">{item.productName}</h4>
             </div>
             <div class="text-[10px] text-slate-400 font-mono flex items-center gap-2">
-              <span>Batch: <strong class="text-slate-300">{item.batchNo}</strong></span>
-              {#if item.expiredDate && item.expiredDate !== "-"}
-                <span>&bull;</span>
-                <span>ED: {item.expiredDate}</span>
-              {/if}
+              <span>Batch: <strong class="text-slate-300">{item.batchNo || "NON-BATCH"}</strong></span>
+              <span>&bull;</span>
+              <span>ED: <strong class="text-slate-300">{item.expiredDate && item.expiredDate !== "-" ? item.expiredDate : "-"}</strong></span>
             </div>
             <div class="text-[11px] font-bold text-emerald-400">
               Fisik: {item.inputQty} {item.selectedUnitName}

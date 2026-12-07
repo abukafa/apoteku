@@ -216,10 +216,11 @@ class TransferService {
     productId: string,
     batchNo: string,
     tenantId: string,
-    expiryDate?: string
+    expiryDate?: string | null
   ): Promise<string> {
-    const cleanBatchNo = (batchNo || "STOK-UMUM").trim();
-    const expDate = expiryDate || "2099-12-31";
+    const cleanBatchNo = (batchNo || "NON-BATCH").trim().toUpperCase();
+    const rawExp = String(expiryDate || "").trim();
+    const expDate = /^\d{4}-\d{2}-\d{2}$/.test(rawExp) ? rawExp : null;
 
     const [existing] = await txOrDb
       .select({ id: schema.productBatches.id })
@@ -849,9 +850,9 @@ class TransferService {
       const fallbackBatchId = await this.getOrCreateBatch(
         tx,
         product.id,
-        "STOK-UMUM",
+        "NON-BATCH",
         tenantId,
-        "2099-12-31"
+        null
       );
 
       let rem = qtyBaseNeeded;
@@ -964,9 +965,9 @@ class TransferService {
       const fallbackBatchId = await this.getOrCreateBatch(
         tx,
         product.id,
-        "STOK-UMUM",
+        "NON-BATCH",
         tenantId,
-        "2099-12-31"
+        null
       );
       for (const row of unbatchedRows) {
         if (rem <= 0) break;

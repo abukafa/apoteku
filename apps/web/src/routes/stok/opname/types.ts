@@ -5,12 +5,22 @@ export interface UnitOption {
   isBaseUnit: boolean;
 }
 
+export interface PendingOpnameInfo {
+  adjustmentId: string;
+  docNumber: string;
+  status: string;
+  actualQty: number;
+  performedByName: string;
+  createdAt?: string;
+}
+
 export interface BatchOption {
   id: string;
   batchNo: string;
   expiredDate: string;
   currentStock: number;
   buyPrice: number;
+  pendingOpname?: PendingOpnameInfo | null;
 }
 
 export interface ScannedProduct {
@@ -24,6 +34,7 @@ export interface ScannedProduct {
   drugClass: string;
   baseUnit: string;
   referenceBuyPriceBase: number;
+  hasPendingOpname?: boolean;
   units: UnitOption[];
   batches: BatchOption[];
 }

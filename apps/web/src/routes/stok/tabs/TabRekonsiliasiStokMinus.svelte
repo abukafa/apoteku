@@ -32,7 +32,8 @@
   let {
     items = [],
     isLoading = false,
-    canAdjust = true,
+    canAdjust = false,
+    canStockSwap = false,
     onRefresh,
     onViewStockCard,
     onOpenAdjust,
@@ -41,6 +42,7 @@
     items: DeficitReconciliationItem[];
     isLoading?: boolean;
     canAdjust?: boolean;
+    canStockSwap?: boolean;
     onRefresh: () => void;
     onViewStockCard: (productId: string) => void;
     onOpenAdjust: (productId: string) => void;
@@ -220,7 +222,9 @@
                         <Scale class="w-3 h-3" />
                         <span>Adjust</span>
                       </button>
+                    {/if}
 
+                    {#if canStockSwap}
                       <button
                         type="button"
                         onclick={() => onOpenSwap(item.productId)}

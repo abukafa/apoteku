@@ -1,6 +1,6 @@
 import { Elysia, t } from "elysia";
 import { db, schema } from "@apoteku/db";
-import { eq, and, desc, asc, sql, inArray, or, ilike } from "drizzle-orm";
+import { eq, ne, and, desc, asc, gt, sql, inArray, or, ilike, isNull } from "drizzle-orm";
 import { generateAdjustmentNumber, calculateStockDifference } from "@apoteku/core";
 import { resolveUnbatchedAfterPhysicalAdjust } from "./reconciliation.service.js";
 
@@ -128,6 +128,142 @@ async function executeRecordOpname({
       throw new Error("Daftar item penyesuaian/SO tidak boleh kosong");
     }
 
+    const replacePending = Boolean(body.replacePending);
+
+    // Helper normalisasi batchNo & expiredDate
+    const normalizeBatchSpec = (item: any) => {
+      const rawBatchNo = String(item.batchNo || item.batchNumber || "").trim().toUpperCase();
+      const isBlankBatch =
+        !rawBatchNo ||
+        rawBatchNo === "-" ||
+        rawBatchNo === "PENDING-RECON" ||
+        rawBatchNo === "NO-BATCH" ||
+        rawBatchNo === "BATCH-BARU";
+      const cleanBatchNo = isBlankBatch ? "NON-BATCH" : rawBatchNo;
+      const rawExp = String(item.expiredDate || item.expiryDate || "").trim();
+      const cleanExpiredDate = /^\d{4}-\d{2}-\d{2}$/.test(rawExp) ? rawExp : null;
+      return { cleanBatchNo, cleanExpiredDate };
+    };
+
+    // Deduplikasi internal dalam 1 pengiriman (jika client mengirim item produk+batch yang sama berulang)
+    const dedupedRawItems: any[] = [];
+    const seenInputIndex = new Map<string, number>();
+    for (const item of rawItems) {
+      const { cleanBatchNo, cleanExpiredDate } = normalizeBatchSpec(item);
+      const pKey = isUuid(item.productId)
+        ? item.productId
+        : String(item.productName || "").trim().toLowerCase();
+      const bKey = isUuid(item.batchId)
+        ? `id:${item.batchId}`
+        : `spec:${cleanBatchNo}::${cleanExpiredDate || ""}`;
+      const compositeKey = `${pKey}::${bKey}`;
+      const prevIdx = seenInputIndex.get(compositeKey);
+      if (prevIdx !== undefined) {
+        dedupedRawItems[prevIdx] = item;
+      } else {
+        seenInputIndex.set(compositeKey, dedupedRawItems.length);
+        dedupedRawItems.push(item);
+      }
+    }
+
+    // Lapis 2 (Pre-check sebelum menulis DB): Deteksi item yang masih punya SO PENDING / RECOUNT_REQUESTED di cabang yang sama
+    if (isPending && !replacePending) {
+      const candidateProductIds = new Set<string>();
+      const candidateKeys = new Set<string>();
+
+      for (const item of dedupedRawItems) {
+        let productId = isUuid(item.productId) ? item.productId : undefined;
+        if (!productId && item.productName) {
+          const [p] = await db
+            .select({ id: schema.products.id })
+            .from(schema.products)
+            .where(sql`${schema.products.name} ILIKE ${item.productName}`)
+            .limit(1);
+          if (p) productId = p.id;
+        }
+        if (!productId) continue;
+        candidateProductIds.add(productId);
+
+        let batchId: string | null = isUuid(item.batchId) ? item.batchId : null;
+        if (!batchId) {
+          const { cleanBatchNo, cleanExpiredDate } = normalizeBatchSpec(item);
+          const [b] = await db
+            .select({ id: schema.productBatches.id })
+            .from(schema.productBatches)
+            .where(
+              and(
+                eq(schema.productBatches.productId, productId),
+                eq(schema.productBatches.batchNo, cleanBatchNo),
+                cleanExpiredDate
+                  ? eq(schema.productBatches.expiredDate, cleanExpiredDate)
+                  : isNull(schema.productBatches.expiredDate)
+              )
+            )
+            .limit(1);
+          if (b) batchId = b.id;
+        }
+        candidateKeys.add(`${productId}::${batchId || "NULL"}`);
+      }
+
+      if (candidateProductIds.size > 0) {
+        const existingPendingRows = await db
+          .select({
+            itemId: schema.stockAdjustmentItems.id,
+            adjustmentId: schema.stockAdjustments.id,
+            docNumber: schema.stockAdjustments.adjustmentNumber,
+            status: schema.stockAdjustments.status,
+            createdAt: schema.stockAdjustments.createdAt,
+            performedByName: schema.users.fullName,
+            productId: schema.stockAdjustmentItems.productId,
+            productName: schema.products.name,
+            unit: schema.products.baseUnit,
+            batchId: schema.stockAdjustmentItems.batchId,
+            batchNumber: schema.productBatches.batchNo,
+            expiredDate: schema.productBatches.expiredDate,
+            actualQty: schema.stockAdjustmentItems.actualQtyBase
+          })
+          .from(schema.stockAdjustmentItems)
+          .innerJoin(schema.stockAdjustments, eq(schema.stockAdjustmentItems.adjustmentId, schema.stockAdjustments.id))
+          .leftJoin(schema.products, eq(schema.stockAdjustmentItems.productId, schema.products.id))
+          .leftJoin(schema.productBatches, eq(schema.stockAdjustmentItems.batchId, schema.productBatches.id))
+          .leftJoin(schema.users, eq(schema.stockAdjustments.performedBy, schema.users.id))
+          .where(
+            and(
+              eq(schema.stockAdjustments.branchId, branchId),
+              inArray(schema.stockAdjustments.status, ["PENDING", "RECOUNT_REQUESTED"]),
+              inArray(schema.stockAdjustmentItems.productId, Array.from(candidateProductIds))
+            )
+          )
+          .orderBy(desc(schema.stockAdjustments.createdAt));
+
+        const conflicts = existingPendingRows
+          .filter((r) => candidateKeys.has(`${r.productId}::${r.batchId || "NULL"}`))
+          .map((r) => ({
+            adjustmentId: r.adjustmentId,
+            docNumber: r.docNumber,
+            status: r.status,
+            productId: r.productId,
+            productName: r.productName || "Obat",
+            unit: r.unit || "TABLET",
+            batchId: r.batchId,
+            batchNumber: r.batchNumber || "NON-BATCH",
+            expiredDate: r.expiredDate || "",
+            actualQty: Number(r.actualQty || 0),
+            performedByName: r.performedByName || "Petugas",
+            createdAt: r.createdAt
+          }));
+
+        if (conflicts.length > 0) {
+          return {
+            success: false,
+            code: "DUPLICATE_PENDING_OPNAME",
+            error: `Terdapat ${conflicts.length} item obat & batch yang masih memiliki antrean SO Pending.`,
+            conflicts
+          };
+        }
+      }
+    }
+
     // Jalankan transaksi database atomik
     const result = await db.transaction(async (tx) => {
       // A. Insert ke stock_adjustments
@@ -148,9 +284,9 @@ async function executeRecordOpname({
         .returning();
 
       let lineNo = 1;
-      const insertedItems = [];
+      const insertedItems: Array<{ productId: string; batchId: string | null; actualQty: number; diffQty: number }> = [];
 
-      for (const item of rawItems) {
+      for (const item of dedupedRawItems) {
         // Resolve Product
         let productId = isUuid(item.productId) ? item.productId : undefined;
         if (!productId && item.productName) {
@@ -167,15 +303,23 @@ async function executeRecordOpname({
           productId = firstP.id;
         }
 
-        // Resolve Batch (hindari membuat batch fisik bernama placeholder PENDING-RECON)
+        // Resolve Batch (hindari membuat batch fisik bernama placeholder PENDING-RECON atau ED fiktif)
         let batchId: string | null = isUuid(item.batchId) ? item.batchId : null;
         if (!batchId) {
-          const rawBatchNo = (item.batchNo || item.batchNumber || "DEFAULT").trim().toUpperCase();
-          const cleanBatchNo = rawBatchNo === "PENDING-RECON" || rawBatchNo === "" ? "DEFAULT" : rawBatchNo;
+          const { cleanBatchNo, cleanExpiredDate } = normalizeBatchSpec(item);
+
           const [b] = await tx
             .select({ id: schema.productBatches.id })
             .from(schema.productBatches)
-            .where(and(eq(schema.productBatches.productId, productId), eq(schema.productBatches.batchNo, cleanBatchNo)))
+            .where(
+              and(
+                eq(schema.productBatches.productId, productId),
+                eq(schema.productBatches.batchNo, cleanBatchNo),
+                cleanExpiredDate
+                  ? eq(schema.productBatches.expiredDate, cleanExpiredDate)
+                  : isNull(schema.productBatches.expiredDate)
+              )
+            )
             .limit(1);
           if (b) {
             batchId = b.id;
@@ -186,7 +330,7 @@ async function executeRecordOpname({
               tenantId,
               productId,
               batchNo: cleanBatchNo,
-              expiredDate: item.expiredDate || "2027-12-31"
+              expiredDate: cleanExpiredDate
             });
           }
         }
@@ -337,16 +481,92 @@ async function executeRecordOpname({
         });
       }
 
+      // Jika mode Timpa Pending (replacePending), hapus item tumpang-tindih dari dokumen PENDING/RECOUNT_REQUESTED lama
+      const supersededDocs: string[] = [];
+      if (isPending && replacePending && insertedItems.length > 0) {
+        const insertedProductIds = Array.from(new Set(insertedItems.map((i) => i.productId)));
+        const insertedKeySet = new Set(insertedItems.map((i) => `${i.productId}::${i.batchId || "NULL"}`));
+
+        const oldPendingItems = await tx
+          .select({
+            itemId: schema.stockAdjustmentItems.id,
+            adjustmentId: schema.stockAdjustments.id,
+            adjustmentNumber: schema.stockAdjustments.adjustmentNumber,
+            reason: schema.stockAdjustments.reason,
+            productId: schema.stockAdjustmentItems.productId,
+            batchId: schema.stockAdjustmentItems.batchId
+          })
+          .from(schema.stockAdjustmentItems)
+          .innerJoin(schema.stockAdjustments, eq(schema.stockAdjustmentItems.adjustmentId, schema.stockAdjustments.id))
+          .where(
+            and(
+              ne(schema.stockAdjustments.id, adjustmentId),
+              eq(schema.stockAdjustments.branchId, branchId),
+              inArray(schema.stockAdjustments.status, ["PENDING", "RECOUNT_REQUESTED"]),
+              inArray(schema.stockAdjustmentItems.productId, insertedProductIds)
+            )
+          );
+
+        const matchingOldItems = oldPendingItems.filter((r) =>
+          insertedKeySet.has(`${r.productId}::${r.batchId || "NULL"}`)
+        );
+
+        if (matchingOldItems.length > 0) {
+          const itemIdsToDelete = matchingOldItems.map((r) => r.itemId);
+          await tx
+            .delete(schema.stockAdjustmentItems)
+            .where(inArray(schema.stockAdjustmentItems.id, itemIdsToDelete));
+
+          const affectedAdjMap = new Map<string, { adjustmentNumber: string; reason: string }>();
+          for (const m of matchingOldItems) {
+            if (!affectedAdjMap.has(m.adjustmentId)) {
+              affectedAdjMap.set(m.adjustmentId, { adjustmentNumber: m.adjustmentNumber, reason: m.reason });
+            }
+          }
+
+          for (const [oldAdjId, meta] of affectedAdjMap.entries()) {
+            const remaining = await tx
+              .select({ id: schema.stockAdjustmentItems.id })
+              .from(schema.stockAdjustmentItems)
+              .where(eq(schema.stockAdjustmentItems.adjustmentId, oldAdjId))
+              .limit(1);
+
+            if (remaining.length === 0) {
+              await tx
+                .update(schema.stockAdjustments)
+                .set({
+                  status: "SUPERSEDED",
+                  reason: `${meta.reason} [Digantikan oleh ${adjustmentNumber}]`
+                })
+                .where(eq(schema.stockAdjustments.id, oldAdjId));
+              supersededDocs.push(meta.adjustmentNumber);
+            } else {
+              await tx
+                .update(schema.stockAdjustments)
+                .set({
+                  reason: `${meta.reason} [Sebagian item diperbarui di ${adjustmentNumber}]`
+                })
+                .where(eq(schema.stockAdjustments.id, oldAdjId));
+            }
+          }
+        }
+      }
+
       return {
         adjustment: createdAdjustment,
-        itemsCount: insertedItems.length
+        itemsCount: insertedItems.length,
+        supersededDocs
       };
     });
 
     if (isPending) {
+      const supMsg =
+        result.supersededDocs && result.supersededDocs.length > 0
+          ? ` (${result.supersededDocs.length} antrean SO lama otomatis digantikan: ${result.supersededDocs.join(", ")}).`
+          : "";
       return {
         success: true,
-        message: `Lembar kerja Opname ${adjustmentNumber} berhasil disimpan. Menunggu verifikasi Supervisor di Back-Office.`,
+        message: `Lembar kerja Opname ${adjustmentNumber} berhasil disimpan.${supMsg} Menunggu verifikasi Supervisor di Back-Office.`,
         data: result
       };
     }
@@ -463,6 +683,18 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             .map((a) => a.id)
         );
 
+        // Deteksi duplikat (branchId + productId + batchId) antar dokumen PENDING / RECOUNT_REQUESTED
+        const pendingKeyToDocs = new Map<string, Set<string>>();
+        for (const it of items) {
+          if (!pendingAdjSet.has(it.adjustmentId)) continue;
+          const adj = adjustments.find((a) => a.id === it.adjustmentId);
+          if (!adj) continue;
+          const key = `${adj.branchId}::${it.productId}::${it.batchId || "NULL"}`;
+          const set = pendingKeyToDocs.get(key) || new Set<string>();
+          set.add(adj.adjustmentNumber);
+          pendingKeyToDocs.set(key, set);
+        }
+
         const itemsByAdjId = new Map<string, any[]>();
         const nowMs = Date.now();
 
@@ -514,7 +746,7 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
                 and(
                   eq(schema.stockLedger.branchId, adj.branchId),
                   eq(schema.stockLedger.productId, it.productId),
-                  sql`${schema.stockLedger.createdAt} > ${adj.createdAt}`
+                  gt(schema.stockLedger.createdAt, adj.createdAt)
                 )
               );
 
@@ -535,6 +767,12 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             ? Math.round((nowMs - new Date(adj.createdAt).getTime()) / (1000 * 3600))
             : 0;
 
+          const dupKey = adj ? `${adj.branchId}::${it.productId}::${it.batchId || "NULL"}` : "";
+          const duplicateDocNumbers =
+            isPending && adj
+              ? Array.from(pendingKeyToDocs.get(dupKey) || []).filter((n) => n !== adj.adjustmentNumber)
+              : [];
+
           const arr = itemsByAdjId.get(it.adjustmentId) || [];
           arr.push({
             id: it.id,
@@ -543,8 +781,8 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             sku: it.sku || "-",
             unit: it.unit || "TABLET",
             batchId: it.batchId,
-            batchNumber: it.batchNumber || "-",
-            expiredDate: it.expiredDate || "-",
+            batchNumber: it.batchNumber || "NON-BATCH",
+            expiredDate: it.expiredDate || "",
             systemQty: Number(it.systemQty),
             actualQty: Number(it.actualQty),
             differenceQty: diffQty,
@@ -557,7 +795,9 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             postCountSales,
             recommendedFinalStock,
             hoursSinceCount,
-            isStale: hoursSinceCount >= 24
+            isStale: hoursSinceCount >= 24,
+            hasDuplicatePending: duplicateDocNumbers.length > 0,
+            duplicateDocNumbers
           });
           itemsByAdjId.set(it.adjustmentId, arr);
         }
@@ -567,6 +807,7 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
           data: adjustments.map((a) => {
             const docItems = itemsByAdjId.get(a.id) || [];
             const hoursAgo = Math.round((nowMs - new Date(a.createdAt).getTime()) / (1000 * 3600));
+            const hasDuplicateItems = docItems.some((item) => item.hasDuplicatePending);
 
             return {
               id: a.id,
@@ -586,6 +827,7 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
               approvedByName: a.approvedBy ? approversMap.get(a.approvedBy) || "Supervisor" : null,
               hoursAgo,
               isStale: a.status === "PENDING" && hoursAgo >= 24,
+              hasDuplicateItems,
               items: docItems
             };
           })
@@ -694,7 +936,58 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             )
           )
           .where(inArray(schema.productBatches.productId, productIds))
-          .orderBy(schema.productBatches.expiredDate);
+          .orderBy(sql`${schema.productBatches.expiredDate} ASC NULLS LAST`);
+
+        // Ambil info SO Pending aktif untuk produk-produk ini di cabang aktif (indikator anti double-input)
+        const pendingByBatchKey = new Map<string, {
+          adjustmentId: string;
+          docNumber: string;
+          status: string;
+          actualQty: number;
+          performedByName: string;
+          createdAt: Date;
+        }>();
+        const pendingProductIds = new Set<string>();
+
+        if (branchId) {
+          const pendingRows = await db
+            .select({
+              adjustmentId: schema.stockAdjustments.id,
+              docNumber: schema.stockAdjustments.adjustmentNumber,
+              status: schema.stockAdjustments.status,
+              createdAt: schema.stockAdjustments.createdAt,
+              performedByName: schema.users.fullName,
+              productId: schema.stockAdjustmentItems.productId,
+              batchId: schema.stockAdjustmentItems.batchId,
+              actualQty: schema.stockAdjustmentItems.actualQtyBase
+            })
+            .from(schema.stockAdjustmentItems)
+            .innerJoin(schema.stockAdjustments, eq(schema.stockAdjustmentItems.adjustmentId, schema.stockAdjustments.id))
+            .leftJoin(schema.users, eq(schema.stockAdjustments.performedBy, schema.users.id))
+            .where(
+              and(
+                eq(schema.stockAdjustments.branchId, branchId),
+                inArray(schema.stockAdjustments.status, ["PENDING", "RECOUNT_REQUESTED"]),
+                inArray(schema.stockAdjustmentItems.productId, productIds)
+              )
+            )
+            .orderBy(desc(schema.stockAdjustments.createdAt));
+
+          for (const pr of pendingRows) {
+            pendingProductIds.add(pr.productId);
+            const k = `${pr.productId}::${pr.batchId || "NULL"}`;
+            if (!pendingByBatchKey.has(k)) {
+              pendingByBatchKey.set(k, {
+                adjustmentId: pr.adjustmentId,
+                docNumber: pr.docNumber,
+                status: pr.status,
+                actualQty: Number(pr.actualQty || 0),
+                performedByName: pr.performedByName || "Petugas",
+                createdAt: pr.createdAt
+              });
+            }
+          }
+        }
 
         // Kelompokkan data per produk
         const result = matchedProducts.map((p) => {
@@ -714,10 +1007,11 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
 
           const prodBatches = batches.filter((b) => b.productId === p.id).map((b) => ({
             id: b.batchId,
-            batchNo: b.batchNo || "NO-BATCH",
-            expiredDate: b.expiredDate || "-",
+            batchNo: b.batchNo || "NON-BATCH",
+            expiredDate: b.expiredDate || "",
             currentStock: Number(b.stockQty || 0),
-            buyPrice: Number(b.buyPrice || p.referenceBuyPriceBase || 0)
+            buyPrice: Number(b.buyPrice || p.referenceBuyPriceBase || 0),
+            pendingOpname: pendingByBatchKey.get(`${p.id}::${b.batchId}`) || null
           }));
 
           return {
@@ -731,6 +1025,7 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             drugClass: p.drugClass,
             baseUnit: p.baseUnit,
             referenceBuyPriceBase: Number(p.referenceBuyPriceBase || 0),
+            hasPendingOpname: pendingProductIds.has(p.id),
             units: allUnits.map((u) => ({
               id: u.id,
               unitName: u.unitName,
@@ -850,7 +1145,8 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
 
       const now = new Date();
 
-      // Jalankan transaksi update stok berbasis Delta
+      // Jalankan transaksi update stok berbasis Delta + pengaman anti double-delta untuk pending duplikat
+      const supersededDocs: string[] = [];
       await db.transaction(async (tx) => {
         // A. Update status dokumen
         await tx
@@ -971,11 +1267,85 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             });
           }
         }
+
+        // Lapis 3 (Anti Double-Delta): Batalkan / bersihkan item duplikat di dokumen PENDING lain pada cabang & produk+batch yang sama
+        const approvedProductIds = Array.from(new Set(items.map((i) => i.productId)));
+        const approvedKeySet = new Set(items.map((i) => `${i.productId}::${i.batchId || "NULL"}`));
+
+        const overlappingPending = await tx
+          .select({
+            itemId: schema.stockAdjustmentItems.id,
+            adjustmentId: schema.stockAdjustments.id,
+            adjustmentNumber: schema.stockAdjustments.adjustmentNumber,
+            reason: schema.stockAdjustments.reason,
+            productId: schema.stockAdjustmentItems.productId,
+            batchId: schema.stockAdjustmentItems.batchId
+          })
+          .from(schema.stockAdjustmentItems)
+          .innerJoin(schema.stockAdjustments, eq(schema.stockAdjustmentItems.adjustmentId, schema.stockAdjustments.id))
+          .where(
+            and(
+              ne(schema.stockAdjustments.id, adjustmentId),
+              eq(schema.stockAdjustments.branchId, adjustment.branchId),
+              inArray(schema.stockAdjustments.status, ["PENDING", "RECOUNT_REQUESTED"]),
+              inArray(schema.stockAdjustmentItems.productId, approvedProductIds)
+            )
+          );
+
+        const matchingOverlap = overlappingPending.filter((r) =>
+          approvedKeySet.has(`${r.productId}::${r.batchId || "NULL"}`)
+        );
+
+        if (matchingOverlap.length > 0) {
+          await tx
+            .delete(schema.stockAdjustmentItems)
+            .where(inArray(schema.stockAdjustmentItems.id, matchingOverlap.map((r) => r.itemId)));
+
+          const affectedDocs = new Map<string, { adjustmentNumber: string; reason: string }>();
+          for (const m of matchingOverlap) {
+            if (!affectedDocs.has(m.adjustmentId)) {
+              affectedDocs.set(m.adjustmentId, { adjustmentNumber: m.adjustmentNumber, reason: m.reason });
+            }
+          }
+
+          for (const [dupAdjId, meta] of affectedDocs.entries()) {
+            const remaining = await tx
+              .select({ id: schema.stockAdjustmentItems.id })
+              .from(schema.stockAdjustmentItems)
+              .where(eq(schema.stockAdjustmentItems.adjustmentId, dupAdjId))
+              .limit(1);
+
+            if (remaining.length === 0) {
+              await tx
+                .update(schema.stockAdjustments)
+                .set({
+                  status: "SUPERSEDED",
+                  approvedBy: approverId,
+                  reason: `${meta.reason} [Otomatis dibatalkan — duplikat telah disetujui di ${adjustment.adjustmentNumber}]`
+                })
+                .where(eq(schema.stockAdjustments.id, dupAdjId));
+              supersededDocs.push(meta.adjustmentNumber);
+            } else {
+              await tx
+                .update(schema.stockAdjustments)
+                .set({
+                  reason: `${meta.reason} [Item duplikat dibersihkan setelah approval ${adjustment.adjustmentNumber}]`
+                })
+                .where(eq(schema.stockAdjustments.id, dupAdjId));
+            }
+          }
+        }
       });
+
+      const supNote =
+        supersededDocs.length > 0
+          ? ` ${supersededDocs.length} dokumen pending duplikat (${supersededDocs.join(", ")}) otomatis dibatalkan agar tidak terjadi pemotongan stok ganda.`
+          : "";
 
       return {
         success: true,
-        message: `Rekonsiliasi SO Kilat ${adjustment.adjustmentNumber} berhasil disetujui. Selisih telah diterapkan ke saldo fisik dan kartu stok.`
+        supersededDocs,
+        message: `Rekonsiliasi SO Kilat ${adjustment.adjustmentNumber} berhasil disetujui. Selisih telah diterapkan ke saldo fisik dan kartu stok.${supNote}`
       };
     } catch (err: any) {
       console.error("[Inventory POST /opname/:id/approve error]:", err);

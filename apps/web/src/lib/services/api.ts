@@ -27,7 +27,7 @@ function getStoredAuthHeaders(): Record<string, string> {
       if (parsed?.branchId) authHeaders["x-branch-id"] = String(parsed.branchId);
       if (parsed?.id) authHeaders["x-user-id"] = String(parsed.id);
       if (parsed?.role) authHeaders["x-user-role"] = String(parsed.role);
-      const perms = Array.isArray(parsed?.customPermissions) && parsed.customPermissions.length > 0
+      const perms = Array.isArray(parsed?.customPermissions)
         ? parsed.customPermissions
         : Array.isArray(parsed?.permissions) && parsed.permissions.length > 0
           ? parsed.permissions

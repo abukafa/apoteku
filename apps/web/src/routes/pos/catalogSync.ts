@@ -22,9 +22,9 @@ export async function loadLocalProducts(selectedBranchId: string): Promise<LoadL
       const list = batchMap.get(b.productId) || [];
       list.push({
         id: b.batchId,
-        batchNumber: b.batchNo || "BATCH-REG",
+        batchNumber: b.batchNo || "NON-BATCH",
         branchId: selectedBranchId,
-        expiryDate: b.expiredDate || "2029-12-31",
+        expiryDate: b.expiredDate || "",
         stock: b.qtyBase,
         buyPrice: b.buyPrice
       });

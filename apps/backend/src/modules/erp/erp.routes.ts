@@ -691,12 +691,15 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             }
 
             const batchId = crypto.randomUUID();
+            const cleanInitBatch = String(body.initialBatch || "").trim().toUpperCase() || "NON-BATCH";
+            const rawInitExp = String(body.initialExpiry || "").trim();
+            const cleanInitExp = /^\d{4}-\d{2}-\d{2}$/.test(rawInitExp) ? rawInitExp : null;
             await tx.insert(schema.productBatches).values({
               id: batchId,
               tenantId: tenant.id,
               productId: prodId,
-              batchNo: String(body.initialBatch || `BCH-${Date.now().toString().slice(-6)}`).trim().toUpperCase(),
-              expiredDate: body.initialExpiry || "2028-01-01"
+              batchNo: cleanInitBatch,
+              expiredDate: cleanInitExp
             });
 
             await tx.insert(schema.branchBatchStocks).values({
@@ -2401,8 +2404,10 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             productId = firstP.id;
           }
 
-          const batchNo = (item.batchNo || item.batchNumber || `BCH-${Date.now().toString().slice(-4)}`).trim().toUpperCase();
-          const expDate = item.expiredDate || item.expiryDate || "2027-12-31";
+          const batchNo =
+            String(item.batchNo || item.batchNumber || "").trim().toUpperCase() || "NON-BATCH";
+          const rawExpDate = String(item.expiredDate || item.expiryDate || "").trim();
+          const expDate = /^\d{4}-\d{2}-\d{2}$/.test(rawExpDate) ? rawExpDate : null;
           const rawUnitName = String(item.unitName || item.unit || "").trim().toUpperCase();
 
           // Resolve authoritative conversionFactor dari product_units sesuai satuan faktur (mis. BOX = 100 TABLET)

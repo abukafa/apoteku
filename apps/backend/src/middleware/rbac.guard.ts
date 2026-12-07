@@ -47,44 +47,46 @@ export const rbacGuard = new Elysia({ name: "rbac-guard" })
     const method = request.method;
 
     let perms: string[] = [];
+    let dbLoaded = false;
 
-    // Jika bukan SUPERADMIN dan ada currentUserId, ambil izin kustom yang valid dari cache/DB (Database sebagai Source of Truth)
-    if (currentUserRole !== "SUPERADMIN") {
-      const normPath = pathname.startsWith("/api") ? pathname.slice(4) || "/" : pathname;
-      const isPublic =
-        pathname === "/health" ||
-        pathname.startsWith("/health/") ||
-        pathname === "/auth" ||
-        pathname.startsWith("/auth/") ||
-        normPath === "/health" ||
-        normPath.startsWith("/health/") ||
-        normPath === "/auth" ||
-        normPath.startsWith("/auth/");
+    // Ambil izin kustom yang valid dari cache/DB untuk SEMUA role termasuk SUPERADMIN
+    // (Database sebagai Source of Truth, khususnya untuk izin explicit-grant seperti inventory:adjust)
+    const normPath = pathname.startsWith("/api") ? pathname.slice(4) || "/" : pathname;
+    const isPublic =
+      pathname === "/health" ||
+      pathname.startsWith("/health/") ||
+      pathname === "/auth" ||
+      pathname.startsWith("/auth/") ||
+      normPath === "/health" ||
+      normPath.startsWith("/health/") ||
+      normPath === "/auth" ||
+      normPath.startsWith("/auth/");
 
-      if (!isPublic && currentUserId) {
-        const cached = userPermsCache.get(currentUserId);
-        const now = Date.now();
-        if (cached && now - cached.ts < CACHE_TTL_MS) {
-          perms = cached.perms;
-        } else {
-          try {
-            const [u] = await db
-              .select({ customPermissions: schema.users.customPermissions })
-              .from(schema.users)
-              .where(eq(schema.users.id, currentUserId))
-              .limit(1);
-            if (u && Array.isArray(u.customPermissions)) {
-              perms = u.customPermissions as string[];
-              userPermsCache.set(currentUserId, { perms, ts: now });
-            }
-          } catch (_) {}
-        }
+    if (!isPublic && currentUserId) {
+      const cached = userPermsCache.get(currentUserId);
+      const now = Date.now();
+      if (cached && now - cached.ts < CACHE_TTL_MS) {
+        perms = cached.perms;
+        dbLoaded = true;
+      } else {
+        try {
+          const [u] = await db
+            .select({ customPermissions: schema.users.customPermissions })
+            .from(schema.users)
+            .where(eq(schema.users.id, currentUserId))
+            .limit(1);
+          if (u) {
+            perms = Array.isArray(u.customPermissions) ? (u.customPermissions as string[]) : [];
+            userPermsCache.set(currentUserId, { perms, ts: now });
+            dbLoaded = true;
+          }
+        } catch (_) {}
       }
+    }
 
-      // Fallback ke permissions dari header session jika DB belum terisi / offline session
-      if (perms.length === 0 && currentUserPermissions.length > 0) {
-        perms = currentUserPermissions;
-      }
+    // Fallback ke permissions dari header session hanya jika DB tidak ditemukan / offline session
+    if (!dbLoaded && perms.length === 0 && currentUserPermissions.length > 0) {
+      perms = currentUserPermissions;
     }
 
     const access = canAccessApi(currentUserRole, pathname, method, perms);

@@ -34,8 +34,14 @@ export function allocateBatches(product: Product, requiredUnits: number) {
     ];
   }
 
+  const toExpSortMs = (exp?: string | null) => {
+    if (!exp || exp === "-") return Number.POSITIVE_INFINITY;
+    const ms = new Date(exp).getTime();
+    return Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms;
+  };
+
   const candidates = [...product.batches]
-    .sort((a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime())
+    .sort((a, b) => toExpSortMs(a.expiryDate) - toExpSortMs(b.expiryDate))
     .map((b) => ({
       batchId: b.id,
       batchNo: b.batchNumber,
@@ -101,8 +107,8 @@ export function buildNewCartItem(
     isPrescription: isAutoResep,
     isZeroStockPending: isZeroStock,
     dosageInstruction: isServiceItem ? "" : (customerTypeDropdown === "prescription" ? (product.dosage || "3x1 Sehari") : ""),
-    selectedBatchNo: isServiceItem ? "LAYANAN" : (isZeroStock ? "PENDING-RECON" : (primaryBatch?.batchNumber || "BATCH-REG")),
-    selectedBatchExp: isServiceItem ? "-" : (isZeroStock ? "(Pending)" : (primaryBatch?.expiryDate || "12/2027")),
+    selectedBatchNo: isServiceItem ? "LAYANAN" : (isZeroStock ? "PENDING-RECON" : (primaryBatch?.batchNumber || "NON-BATCH")),
+    selectedBatchExp: isServiceItem ? "-" : (isZeroStock ? "(Pending)" : (primaryBatch?.expiryDate || "-")),
     tuslahAmount: isAutoResep ? defaultTuslah : 0,
     embalaseAmount: isAutoResep ? defaultEmbalase : 0
   };

@@ -11,7 +11,7 @@
     ledgerEntries = [],
     selectedProductIdForCard = $bindable(""),
     selectedBranchId = "1",
-    canAdjust = true,
+    canAdjust = false,
     normalizedExpiryDays = 90,
     onOpenOpname
   }: {

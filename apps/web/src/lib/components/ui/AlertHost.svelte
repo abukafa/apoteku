@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { alertStore, type AlertType } from "$lib/stores/alertStore.svelte";
   import {
     ShieldAlert,
@@ -57,6 +58,7 @@
   }
 
   let activeBtnIndex = $state(0);
+  let promptInputEl = $state<HTMLInputElement | null>(null);
 
   function getDialogButtons() {
     const dlg = alertStore.currentDialog;
@@ -80,19 +82,43 @@
   }
 
   $effect(() => {
-    if (alertStore.currentDialog) {
+    const dlg = alertStore.currentDialog;
+    if (dlg) {
       const btns = getDialogButtons();
       activeBtnIndex = btns.length - 1;
+      if (dlg.isPrompt) {
+        tick().then(() => {
+          if (promptInputEl) {
+            promptInputEl.focus();
+            promptInputEl.select();
+          }
+        });
+      }
     }
   });
 
   function handleKeydown(e: KeyboardEvent) {
-    if (!alertStore.currentDialog) return;
+    const dlg = alertStore.currentDialog;
+    if (!dlg) return;
 
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       alertStore.closeDialog(false);
+      return;
+    }
+
+    const isInputFocused =
+      dlg.isPrompt &&
+      document.activeElement &&
+      (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA");
+
+    if (isInputFocused) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        alertStore.closeDialog(true);
+      }
       return;
     }
 
@@ -193,6 +219,25 @@
           </div>
         {/if}
 
+        <!-- OPTIONAL PROMPT INPUT -->
+        {#if dlg.isPrompt}
+          <div class="mb-5 space-y-1.5">
+            {#if dlg.inputLabel}
+              <label for="alert-prompt-input" class="block text-xs font-bold text-slate-700">
+                {dlg.inputLabel}
+              </label>
+            {/if}
+            <input
+              id="alert-prompt-input"
+              bind:this={promptInputEl}
+              type="text"
+              bind:value={dlg.inputValue}
+              placeholder={dlg.inputPlaceholder || "Ketik catatan..."}
+              class="w-full px-3.5 py-2.5 rounded-xl bg-white/90 border border-slate-300 focus:border-brand-blue-500 focus:ring-2 focus:ring-brand-blue-200 text-xs font-medium text-slate-900 placeholder-slate-400 outline-none transition-all shadow-xs"
+            />
+          </div>
+        {/if}
+
         <!-- BUTTONS ROW -->
         <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-2">
           {#if dlg.isConfirm}
@@ -225,8 +270,9 @@
           <!-- CONFIRM / OK BUTTON -->
           <button
             type="button"
+            disabled={Boolean(dlg.isPrompt && dlg.inputRequired && !(dlg.inputValue || "").trim())}
             onclick={() => alertStore.closeDialog(true)}
-            class="px-5 py-2.5 rounded-xl text-xs font-bold shadow-md transition-all focus:outline-none focus:ring-2 {cfg.confirmBtn} {activeBtnIndex === confirmIdx ? 'ring-2 ring-offset-2 ring-blue-500 scale-102' : ''} {dlg.confirmClass || ''}"
+            class="px-5 py-2.5 rounded-xl text-xs font-bold shadow-md transition-all focus:outline-none focus:ring-2 disabled:opacity-50 disabled:cursor-not-allowed {cfg.confirmBtn} {activeBtnIndex === confirmIdx ? 'ring-2 ring-offset-2 ring-blue-500 scale-102' : ''} {dlg.confirmClass || ''}"
           >
             {dlg.confirmText}
           </button>

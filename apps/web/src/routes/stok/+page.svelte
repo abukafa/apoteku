@@ -56,8 +56,8 @@
   let isLoadingDeficitRecon = $state(false);
 
   const canPerformOpname = $derived(authStore.can("inventory:opname"));
-  const canAdjust = $derived(authStore.canAny(["inventory:adjust", "inventory:opname"]));
-  const canManageStock = $derived(canAdjust);
+  const canAdjust = $derived(authStore.can("inventory:adjust"));
+  const canStockSwap = $derived(authStore.canAny(["inventory:adjust", "inventory:opname"]));
 
   $effect(() => {
     if (!canPerformOpname && activeTab === "riwayat_opname") {
@@ -143,17 +143,38 @@
   }
 
   async function loadOpnameHistory() {
+    if (!canPerformOpname && !canAdjust) {
+      opnameHistory = [];
+      pendingOpnameDocs = [];
+      return;
+    }
     try {
       const res = await api.inventory.getOpnameHistory({ branchId: selectedBranchId });
-      if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
-        const parsed = parseOpnameHistoryDocs(res.data);
-        opnameHistory = parsed.committed;
-        pendingOpnameDocs = parsed.pending;
+      if (res?.success && Array.isArray(res.data)) {
+        if (res.data.length > 0) {
+          const parsed = parseOpnameHistoryDocs(res.data);
+          opnameHistory = parsed.committed;
+          pendingOpnameDocs = parsed.pending;
+        } else {
+          opnameHistory = [];
+          pendingOpnameDocs = [];
+        }
       } else {
+        console.error("Gagal memuat data opname:", res?.error || res);
+        alertStore.warning(
+          "Gagal Memuat Data Opname",
+          res?.error || "Terjadi kendala saat mengambil daftar stok opname dari server."
+        );
         opnameHistory = [];
         pendingOpnameDocs = [];
       }
-    } catch (_) {}
+    } catch (e: any) {
+      console.error("Gagal memuat data opname:", e);
+      alertStore.warning(
+        "Gagal Memuat Data Opname",
+        e?.message || "Tidak dapat terhubung ke server saat memuat data stok opname."
+      );
+    }
   }
 
   async function loadBundles() {
@@ -273,11 +294,13 @@
 
   // Opname & Stock Swap Modal Actions
   function openOpnameModal(productId?: string) {
+    if (!canAdjust) return;
     if (productId) initialOpnameProductId = productId;
     isOpnameModalOpen = true;
   }
 
   function openStockSwapModal(targetProductId?: string) {
+    if (!canStockSwap) return;
     initialSwapTargetProductId = targetProductId || "";
     isStockSwapModalOpen = true;
   }
@@ -556,6 +579,7 @@
       items={deficitReconItems}
       isLoading={isLoadingDeficitRecon}
       {canAdjust}
+      {canStockSwap}
       onRefresh={loadDeficitReconciliation}
       onOpenAdjust={openOpnameModal}
       onOpenSwap={openStockSwapModal}
@@ -577,6 +601,7 @@
   {categories}
   {selectedBranchId}
   {canAdjust}
+  {canStockSwap}
   {editingProductId}
   {selectedProductForEdit}
   {initialOpnameProductId}

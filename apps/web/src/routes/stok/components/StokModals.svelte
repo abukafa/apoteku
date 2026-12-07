@@ -15,7 +15,8 @@
     products = [],
     categories = [],
     selectedBranchId = "1",
-    canAdjust = true,
+    canAdjust = false,
+    canStockSwap = false,
 
     // Product modal
     editingProductId = null,
@@ -39,6 +40,7 @@
     categories: any[];
     selectedBranchId: string;
     canAdjust?: boolean;
+    canStockSwap?: boolean;
 
     editingProductId?: string | null;
     selectedProductForEdit?: any | null;
@@ -66,12 +68,13 @@
   {products}
   initialTargetProductId={initialSwapTargetProductId}
   {selectedBranchId}
-  {canAdjust}
+  canAdjust={canStockSwap}
   onSuccess={onSaveStockSwapSuccess}
 />
 
 <ModalQrOpname
   bind:open={isQrModalOpen}
+  {selectedBranchId}
 />
 
 <ModalTambahEditObat

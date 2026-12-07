@@ -11,19 +11,25 @@ import {
 } from "../rbac/index.js";
 
 describe("RBAC Engine - Core Permission Checks", () => {
-  it("SUPERADMIN has wildcard access to all permissions", () => {
+  it("SUPERADMIN has wildcard access to standard permissions, except explicit-grant inventory:adjust", () => {
     expect(hasPermission("SUPERADMIN", "pos:access")).toBe(true);
-    expect(hasPermission("SUPERADMIN", "inventory:adjust")).toBe(true);
     expect(hasPermission("SUPERADMIN", "finance:debt:pay")).toBe(true);
     expect(hasPermission("SUPERADMIN", "settings:users:manage")).toBe(true);
     expect(hasPermission("SUPERADMIN", "reports:sipnap:export")).toBe(true);
+    // inventory:adjust wajib dicentang di customPermissions meskipun SUPERADMIN
+    expect(hasPermission("SUPERADMIN", "inventory:adjust")).toBe(false);
+    expect(hasPermission("SUPERADMIN", "inventory:adjust", ["*"])).toBe(false);
+    expect(hasPermission("SUPERADMIN", "inventory:adjust", ["inventory:adjust"])).toBe(true);
   });
 
-  it("OWNER has comprehensive management permissions but limited to owner scope", () => {
+  it("OWNER has comprehensive management permissions, but NOT default inventory:adjust", () => {
     expect(hasPermission("OWNER", "dashboard:view")).toBe(true);
     expect(hasPermission("OWNER", "finance:read")).toBe(true);
     expect(hasPermission("OWNER", "reports:financial:view")).toBe(true);
     expect(hasPermission("OWNER", "settings:tenant:edit")).toBe(true);
+    expect(hasPermission("OWNER", "inventory:opname")).toBe(true);
+    expect(hasPermission("OWNER", "inventory:adjust")).toBe(false);
+    expect(hasPermission("OWNER", "inventory:adjust", ["inventory:adjust"])).toBe(true);
   });
 
   it("PHARMACIST has clinical, drug stock, and SIPNAP permissions, but no cashflow manage", () => {
@@ -58,7 +64,10 @@ describe("RBAC Engine - Core Permission Checks", () => {
 
   it("INVENTORY has logistics, warehouse, and supplier order permissions", () => {
     expect(hasPermission("INVENTORY", "inventory:read")).toBe(true);
-    // inventory:adjust bersifat High-Risk: default false (hanya Superadmin, kecuali diberikan izin khusus)
+    // inventory:opname tidak diberikan default ke INVENTORY — wajib dicentang di custom akses
+    expect(hasPermission("INVENTORY", "inventory:opname")).toBe(false);
+    expect(hasPermission("INVENTORY", "inventory:opname", ["inventory:opname"])).toBe(true);
+    // inventory:adjust bersifat High-Risk & Explicit-Grant: default false untuk semua role kecuali dicentang di custom akses
     expect(hasPermission("INVENTORY", "inventory:adjust")).toBe(false);
     expect(hasPermission("INVENTORY", "inventory:adjust", ["inventory:adjust"])).toBe(true);
     expect(hasPermission("INVENTORY", "inventory:transfer")).toBe(true);
@@ -218,36 +227,56 @@ describe("RBAC Engine - API Access Control", () => {
     expect(canAccessApi("FINANCE", "/shifts/open", "POST").allowed).toBe(false);
   });
 
-  it("handles custom delegation for stock and opname accurately", () => {
+  it("handles custom delegation for stock, opname, and strict explicit-grant adjust accurately", () => {
     // CASHIER dengan custom izin inventory:read saja
     const cashierRead = canAccessRoute("CASHIER", "/stok", ["inventory:read"]);
     expect(cashierRead.allowed).toBe(true);
 
-    // CASHIER dengan custom izin inventory:read saja TIDAK BISA submit opname
-    const opnameBlocked = canAccessApi("CASHIER", "/inventory/opname", "POST", ["inventory:read"]);
-    expect(opnameBlocked.allowed).toBe(false);
-    expect(opnameBlocked.requiredPermission).toBe("inventory:opname");
+    // POST /inventory/opname (Adjust Stok Langsung) DITOLAK untuk SEMUA role tanpa ceklis custom inventory:adjust
+    for (const role of ["SUPERADMIN", "OWNER", "PHARMACIST", "INVENTORY", "CASHIER", "FINANCE", "GUEST"] as UserRole[]) {
+      const blocked = canAccessApi(role, "/inventory/opname", "POST");
+      expect(blocked.allowed).toBe(false);
+      expect(blocked.requiredPermission).toBe("inventory:adjust");
+    }
 
-    // CASHIER dengan tambahan custom izin inventory:opname BISA submit opname
-    const opnameAllowed = canAccessApi("CASHIER", "/inventory/opname", "POST", [
+    // Bahkan dengan inventory:opname saja, Adjust Stok Langsung (POST /inventory/opname) tetap DITOLAK
+    const opnameOnlyAdjustBlocked = canAccessApi("CASHIER", "/inventory/opname", "POST", [
       "inventory:read",
       "inventory:opname"
     ]);
-    expect(opnameAllowed.allowed).toBe(true);
+    expect(opnameOnlyAdjustBlocked.allowed).toBe(false);
+    expect(opnameOnlyAdjustBlocked.requiredPermission).toBe("inventory:adjust");
 
-    // Saat izin inventory:opname dicabut (uncheck), akses opname kembali ditolak
-    const opnameRevoked = canAccessApi("CASHIER", "/inventory/opname", "POST", ["inventory:read"]);
-    expect(opnameRevoked.allowed).toBe(false);
-    expect(opnameRevoked.requiredPermission).toBe("inventory:opname");
+    // Baru diizinkan jika diberi ceklis khusus inventory:adjust
+    expect(canAccessApi("SUPERADMIN", "/inventory/opname", "POST", ["inventory:adjust"]).allowed).toBe(true);
+    expect(canAccessApi("OWNER", "/inventory/opname", "POST", ["inventory:adjust"]).allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/inventory/opname", "POST", ["inventory:read", "inventory:adjust"]).allowed).toBe(true);
 
-    // Staf operasional (seperti CASHIER) diizinkan search & submit lembar hitung fisik via /inventory/quick-count
+    // Saat izin inventory:adjust dicabut (uncheck), akses adjust kembali ditolak
+    const adjustRevoked = canAccessApi("CASHIER", "/inventory/opname", "POST", ["inventory:read"]);
+    expect(adjustRevoked.allowed).toBe(false);
+    expect(adjustRevoked.requiredPermission).toBe("inventory:adjust");
+
+    // Approve / reject / recount hasil SO Kilat (/inventory/opname/:id/approve) tetap berjalan dengan izin inventory:opname
+    expect(canAccessApi("SUPERADMIN", "/inventory/opname/doc-123/approve", "POST").allowed).toBe(true);
+    expect(canAccessApi("OWNER", "/inventory/opname/doc-123/approve", "POST").allowed).toBe(true);
+    expect(canAccessApi("PHARMACIST", "/inventory/opname/doc-123/approve", "POST").allowed).toBe(true);
+    // INVENTORY tidak boleh approve/reject/recount SO secara default kecuali diberi ceklis custom inventory:opname
+    expect(canAccessApi("INVENTORY", "/inventory/opname/doc-123/approve", "POST").allowed).toBe(false);
+    expect(canAccessApi("INVENTORY", "/inventory/opname/doc-123/approve", "POST", ["inventory:opname"]).allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/inventory/opname/doc-123/approve", "POST", ["inventory:opname"]).allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/inventory/opname/doc-123/approve", "POST", ["inventory:read"]).allowed).toBe(false);
+
+    // Staf operasional (termasuk CASHIER & INVENTORY tanpa inventory:opname) tetap diizinkan search & submit lembar hitung fisik via /inventory/quick-count
     expect(canAccessApi("CASHIER", "/inventory/quick-count/search", "GET").allowed).toBe(true);
     expect(canAccessApi("CASHIER", "/inventory/quick-count/submit", "POST").allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/inventory/quick-count/search", "GET").allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/inventory/quick-count/submit", "POST").allowed).toBe(true);
     // GUEST TIDAK diizinkan search maupun submit lembar hitung fisik
     expect(canAccessApi("GUEST", "/inventory/quick-count/search", "GET").allowed).toBe(false);
     expect(canAccessApi("GUEST", "/inventory/quick-count/submit", "POST").allowed).toBe(false);
 
-    // Rekonsiliasi Stok Minus & Tukar Stok (Stock Swap)
+    // Rekonsiliasi Stok Minus & Tukar Stok (Stock Swap) tetap jalan untuk PHARMACIST/INVENTORY/OWNER
     expect(canAccessApi("PHARMACIST", "/inventory/deficit-reconciliation", "GET").allowed).toBe(true);
     expect(canAccessApi("PHARMACIST", "/inventory/stock-swap", "POST").allowed).toBe(true);
     expect(canAccessApi("CASHIER", "/inventory/stock-swap", "POST").allowed).toBe(false);

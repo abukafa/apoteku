@@ -24,10 +24,23 @@ export interface DialogOptions {
   showCloseButton?: boolean;
 }
 
+export interface PromptOptions extends Omit<DialogOptions, "isConfirm"> {
+  inputLabel?: string;
+  inputPlaceholder?: string;
+  defaultValue?: string;
+  required?: boolean;
+}
+
 export interface ActiveDialog extends DialogOptions {
   id: string;
   type: AlertType;
+  isPrompt?: boolean;
+  inputLabel?: string;
+  inputPlaceholder?: string;
+  inputValue?: string;
+  inputRequired?: boolean;
   resolve: (value: boolean) => void;
+  resolvePrompt?: (value: string | null) => void;
   timerId?: any;
 }
 
@@ -104,6 +117,40 @@ export class AlertState {
   }
 
   /**
+   * Menampilkan modal dialog input teks standar aplikasi (pengganti window.prompt)
+   * Mengembalikan string input saat dikonfirmasi, atau null saat dibatalkan.
+   */
+  prompt(options: PromptOptions): Promise<string | null> {
+    if (!browser) return Promise.resolve(null);
+
+    return new Promise((resolvePrompt) => {
+      if (this.currentDialog?.timerId) {
+        clearTimeout(this.currentDialog.timerId);
+      }
+
+      const id = options.id || "dlg_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const type = options.type || "warning";
+
+      this.currentDialog = {
+        ...options,
+        id,
+        type,
+        isConfirm: true,
+        isPrompt: true,
+        inputLabel: options.inputLabel,
+        inputPlaceholder: options.inputPlaceholder || "Ketik catatan...",
+        inputValue: options.defaultValue ?? "",
+        inputRequired: options.required ?? false,
+        confirmText: options.confirmText || "Simpan",
+        cancelText: options.cancelText || "Batal",
+        showCloseButton: options.showCloseButton ?? true,
+        resolve: () => {},
+        resolvePrompt
+      };
+    });
+  }
+
+  /**
    * Shortcut Alert Danger / Error (Merah)
    */
   danger(title: string, message: string, options?: Partial<DialogOptions>): Promise<boolean> {
@@ -156,12 +203,19 @@ export class AlertState {
    */
   closeDialog(result: boolean = false) {
     if (!this.currentDialog) return;
-    if (this.currentDialog.timerId) {
-      clearTimeout(this.currentDialog.timerId);
+    const dlg = this.currentDialog;
+    if (result && dlg.isPrompt && dlg.inputRequired && !(dlg.inputValue || "").trim()) {
+      return;
     }
-    const resolve = this.currentDialog.resolve;
+    if (dlg.timerId) {
+      clearTimeout(dlg.timerId);
+    }
     this.currentDialog = null;
-    resolve(result);
+    if (dlg.isPrompt && dlg.resolvePrompt) {
+      dlg.resolvePrompt(result ? (dlg.inputValue ?? "").trim() : null);
+    } else {
+      dlg.resolve(result);
+    }
   }
 
   /**

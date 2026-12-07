@@ -55,9 +55,9 @@
         <AlertCircle class="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
         <div class="leading-relaxed">
           {#if isSuperUser}
-            <span class="font-bold">Akun Super Administrator memiliki akses tak terbatas (*).</span> Seluruh izin aktif otomatis.
+            <span class="font-bold">Akun Super Administrator memiliki akses tak terbatas (*) untuk modul standar.</span> Khusus izin berlabel <span class="px-1.5 py-0.5 bg-rose-100 text-rose-800 font-bold rounded text-[10px]">Wajib Custom Akses</span> (seperti <em>inventory:adjust</em>) tetap <strong>nonaktif secara default</strong> dan harus dicentang di bawah bila diizinkan.
           {:else}
-            Izin bertanda <span class="px-1.5 py-0.5 bg-blue-100 text-blue-800 font-bold rounded text-[10px]">Bawaan Role</span> aktif otomatis sesuai peran <strong>{ctrl.selectedUserForPermissions.role}</strong>. Centang kotak di bawah untuk memberikan <strong>izin tambahan khusus</strong> (misal: kasir dipercaya melakukan <em>sales:void</em> atau <em>inventory:adjust</em>).
+            Izin bertanda <span class="px-1.5 py-0.5 bg-blue-100 text-blue-800 font-bold rounded text-[10px]">Bawaan Role</span> aktif otomatis sesuai peran <strong>{ctrl.selectedUserForPermissions.role}</strong>. Centang kotak di bawah untuk memberikan <strong>izin tambahan khusus</strong> (misal: <em>sales:void</em> atau <em>inventory:adjust</em> yang wajib diaktifkan manual).
           {/if}
         </div>
       </div>
@@ -113,7 +113,8 @@
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {#each group.items as perm}
-                  {@const isGrantedByRole = defaultRolePerms.includes("*") || defaultRolePerms.includes(perm.key)}
+                  {@const requiresExplicitGrant = Boolean(perm.requiresExplicitGrant)}
+                  {@const isGrantedByRole = !requiresExplicitGrant && (defaultRolePerms.includes("*") || defaultRolePerms.includes(perm.key))}
                   {@const isCustomChecked = ctrl.selectedPermissions.includes(perm.key)}
                   {@const isEffectiveActive = isGrantedByRole || isCustomChecked}
                   {@const isNonDelegable = Boolean(perm.nonDelegable)}
@@ -142,6 +143,10 @@
                         {:else if isCustomChecked}
                           <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-purple-100 text-purple-700">
                             Khusus
+                          </span>
+                        {:else if requiresExplicitGrant}
+                          <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-100 text-rose-700">
+                            Wajib Custom Akses
                           </span>
                         {/if}
                         {#if perm.isHighRisk}

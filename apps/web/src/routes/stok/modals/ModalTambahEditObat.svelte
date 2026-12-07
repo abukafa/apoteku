@@ -50,8 +50,8 @@
   let formProdPriceMember = $state(1400);
   let formProdPriceWholesale = $state(1300);
 
-  let formProdInitialBatch = $state("BATCH25A01");
-  let formProdInitialExpiry = $state("2028-12-31");
+  let formProdInitialBatch = $state("");
+  let formProdInitialExpiry = $state("");
   let formProdInitialStock = $state(100);
   let formProdBuyPrice = $state(1000);
   let formProdIsConsignment = $state(false);
@@ -81,8 +81,8 @@
         formProdPriceResep = product.units?.[0]?.prices?.prescription || 1000;
         formProdPriceMember = product.units?.[0]?.prices?.member || Math.round(formProdPriceGeneral * 0.95);
         formProdPriceWholesale = product.units?.[0]?.prices?.wholesale || 900;
-        formProdInitialBatch = product.batches?.[0]?.batchNumber || "BATCH-01";
-        formProdInitialExpiry = product.batches?.[0]?.expiryDate || "2027-12-31";
+        formProdInitialBatch = product.batches?.[0]?.batchNumber || "";
+        formProdInitialExpiry = product.batches?.[0]?.expiryDate || "";
         formProdInitialStock = (product.batches || []).reduce((acc: number, b: any) => acc + (Number(b.stock) || 0), 0);
         const refBaseBuy = Number(product.referenceBuyPriceBase || product.batches?.[0]?.buyPrice || 0);
         formProdBuyPrice = Math.round(refBaseBuy);
@@ -155,8 +155,8 @@
         formProdPriceResep = 1800;
         formProdPriceMember = 1400;
         formProdPriceWholesale = 1300;
-        formProdInitialBatch = "BATCH25A01";
-        formProdInitialExpiry = "2028-12-31";
+        formProdInitialBatch = "";
+        formProdInitialExpiry = "";
         formProdInitialStock = 100;
         formProdBuyPrice = 1000;
         formProdIsConsignment = false;
@@ -361,8 +361,8 @@
             wholesale: Number(formProdPriceWholesale) || 0
           },
           units: unitsPayload,
-          initialBatch: formProdInitialBatch.trim() || "BCH26A01",
-          initialExpiry: formProdInitialExpiry || "2028-01-01",
+          initialBatch: formProdInitialBatch.trim().toUpperCase(),
+          initialExpiry: formProdInitialExpiry.trim(),
           initialStock: initStock,
           buyPrice,
           branchId: selectedBranchId,
@@ -403,9 +403,9 @@
           batches: [
             {
               id: newBatchId,
-              batchNumber: payload.initialBatch,
+              batchNumber: payload.initialBatch || "NON-BATCH",
               branchId: selectedBranchId,
-              expiryDate: payload.initialExpiry,
+              expiryDate: payload.initialExpiry || "",
               stock: initStock,
               buyPrice
             }

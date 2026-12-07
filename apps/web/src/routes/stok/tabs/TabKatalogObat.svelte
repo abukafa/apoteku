@@ -11,7 +11,7 @@
   let {
     products = [],
     categories = [],
-    canAdjust = true,
+    canAdjust = false,
     onOpenEditProduct,
     onOpenOpname,
     onDeleteProduct,

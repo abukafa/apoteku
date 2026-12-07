@@ -88,7 +88,7 @@
                   <tr class="hover:bg-slate-50/50">
                     <td class="py-2 px-3 font-medium text-slate-900">{item.productName}</td>
                     <td class="py-2 px-3 font-mono text-[11px] text-slate-600">
-                      {item.batchNo} <span class="text-slate-400">({item.expiredDate})</span>
+                      {item.batchNo || "NON-BATCH"} <span class="text-slate-400">(ED: {item.expiredDate || "-"})</span>
                     </td>
                     <td class="py-2 px-3 text-center font-bold text-slate-800 font-mono">
                       {item.qty} {item.unit}

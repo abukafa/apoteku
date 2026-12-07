@@ -81,6 +81,13 @@ export interface PermissionDefinition {
   categoryLabel: string;
   isHighRisk?: boolean;
   nonDelegable?: boolean; // Khusus Owner & Superadmin mutlak, tidak dapat didelegasikan ke staf biasa
+  requiresExplicitGrant?: boolean; // Tidak diberikan otomatis ke role manapun (termasuk Owner/Superadmin); wajib dicentang di Custom Akses
+}
+
+export const EXPLICIT_GRANT_PERMISSIONS: readonly PermissionKey[] = ["inventory:adjust"];
+
+export function isExplicitGrantPermission(permission: PermissionKey): boolean {
+  return EXPLICIT_GRANT_PERMISSIONS.includes(permission);
 }
 
 export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
@@ -186,10 +193,12 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   {
     key: "inventory:adjust",
     label: "Adjust Stok Langsung",
-    description: "Koreksi langsung angka stok fisik obat (COMMITTED langsung ke buku besar, risiko tinggi - khusus Superadmin atau izin delegasi)",
+    description:
+      "Koreksi langsung angka stok (risiko tinggi)",
     category: "INVENTORY",
     categoryLabel: "Inventori & Stok",
-    isHighRisk: true
+    isHighRisk: true,
+    requiresExplicitGrant: true
   },
   {
     key: "inventory:opname",

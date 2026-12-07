@@ -18,7 +18,7 @@
     products = [],
     initialProductId = "",
     selectedBranchId = "1",
-    canAdjust = true,
+    canAdjust = false,
     onSuccess
   }: {
     open?: boolean;
@@ -56,8 +56,8 @@
     selectedOpnameProduct?.batches?.find((b: any) => b.id === opnameBatchId) ||
       selectedOpnameProduct?.batches?.[0] || {
         id: `batch-${selectedOpnameProduct?.id || 'default'}`,
-        batchNumber: "DEFAULT",
-        expiryDate: "2027-12-31",
+        batchNumber: "NON-BATCH",
+        expiryDate: "",
         stock: productSystemStock,
         buyPrice: selectedOpnameProduct?.referenceBuyPriceBase || 500
       }
@@ -118,8 +118,8 @@
 
     const batch = selectedOpnameBatch || {
       id: `batch-${selectedOpnameProduct.id}`,
-      batchNumber: "DEFAULT",
-      expiryDate: "2027-12-31",
+      batchNumber: "NON-BATCH",
+      expiryDate: "",
       stock: singleSystemQty,
       buyPrice: selectedOpnameProduct.referenceBuyPriceBase || 500
     };
@@ -133,7 +133,7 @@
     const diffQty = discrepancy.differenceQty;
     const isPlaceholderBatch = batch.batchNumber === "PENDING-RECON" || String(batch.id || "").startsWith("deficit-");
     const cleanBatchId = isPlaceholderBatch ? "" : batch.id;
-    const cleanBatchNo = isPlaceholderBatch ? "DEFAULT" : batch.batchNumber;
+    const cleanBatchNo = isPlaceholderBatch ? "NON-BATCH" : batch.batchNumber;
     const reasonText =
       opnameNotes.trim() ||
       (sysQty < 0
@@ -216,7 +216,7 @@
                 <span class="px-1.5 py-0.2 rounded text-[9px] bg-amber-100 text-amber-800 font-bold border border-amber-200">COMMITTED</span>
               </span>
               <p class="text-[11px] text-slate-500">
-                Koreksi langsung saldo fisik & kartu stok <span class="hidden md:inline">(khusus Superadmin atau izin delegasi)</span>
+                Koreksi langsung saldo fisik & kartu stok <span class="hidden md:inline">(khusus pengguna dengan izin khusus Adjust Stok)</span>
               </p>
             </div>
           </div>
@@ -263,13 +263,13 @@
                 ? selectedOpnameProduct.batches
                 : [{
                     id: selectedOpnameBatch?.id || `batch-${selectedOpnameProduct?.id || 'default'}`,
-                    batchNumber: selectedOpnameBatch?.batchNumber || "DEFAULT",
-                    expiryDate: selectedOpnameBatch?.expiryDate || "2027-12-31",
+                    batchNumber: selectedOpnameBatch?.batchNumber || "NON-BATCH",
+                    expiryDate: selectedOpnameBatch?.expiryDate || "",
                     stock: selectedOpnameBatch?.stock ?? 0
                   }]).map((b: any) => ({
                 value: b.id,
-                label: b.batchNumber,
-                sublabel: `ED: ${b.expiryDate}`,
+                label: `${b.batchNumber || "NON-BATCH"} • ED: ${b.expiryDate || "-"}`,
+                sublabel: `ED: ${b.expiryDate || "-"}`,
                 badge: `Sistem: ${b.stock}`
               }))}
             />

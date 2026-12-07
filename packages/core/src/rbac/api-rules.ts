@@ -3,6 +3,7 @@ import type { PermissionKey } from "./permissions.js";
 export interface ApiRule {
   pathPrefix: string;
   method?: string; // Optional: GET, POST, PUT, DELETE, PATCH
+  exact?: boolean; // Jika true, hanya cocok untuk path persis (tidak mencakup subpath)
   requiredPermission: PermissionKey | readonly PermissionKey[];
   description: string;
 }
@@ -38,8 +39,9 @@ export const API_ACCESS_RULES: ApiRule[] = [
   { pathPrefix: "/inventory/transfers/branch-products", requiredPermission: ["inventory:read", "pos:access", "returns:read"] as const, description: "Stok produk cabang untuk transaksi & retur" },
   { pathPrefix: "/inventory/transfers", method: "POST", requiredPermission: "inventory:transfer", description: "Buat atau proses transfer antar cabang" },
   { pathPrefix: "/inventory/transfers", requiredPermission: "inventory:read", description: "Daftar transfer antar cabang" },
-  { pathPrefix: "/inventory/opname", method: "POST", requiredPermission: ["inventory:opname", "inventory:adjust"] as const, description: "Simpan rekonsiliasi opname atau adjust stok" },
-  { pathPrefix: "/inventory/opname", requiredPermission: "inventory:opname", description: "Daftar riwayat opname" },
+  { pathPrefix: "/inventory/opname", method: "POST", exact: true, requiredPermission: "inventory:adjust", description: "Adjust stok langsung (COMMITTED) - khusus izin custom inventory:adjust" },
+  { pathPrefix: "/inventory/opname", method: "POST", requiredPermission: "inventory:opname", description: "Approve, reject, atau recount hasil stok opname (SO Kilat)" },
+  { pathPrefix: "/inventory/opname", requiredPermission: ["inventory:opname", "inventory:adjust"] as const, description: "Daftar riwayat opname & penyesuaian stok" },
   { pathPrefix: "/inventory/stock-swap", method: "POST", requiredPermission: ["inventory:adjust", "inventory:opname"] as const, description: "Tukar stok / reklasifikasi obat identik" },
   { pathPrefix: "/inventory/deficit-reconciliation", requiredPermission: ["inventory:read", "inventory:opname", "inventory:adjust"] as const, description: "Audit & daftar rekonsiliasi stok minus" },
   { pathPrefix: "/inventory/ledger", requiredPermission: "inventory:read", description: "Audit kartu stok obat" },

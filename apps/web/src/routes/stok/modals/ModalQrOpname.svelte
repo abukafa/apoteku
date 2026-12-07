@@ -6,10 +6,22 @@
   import { alertStore } from "$lib/stores/alertStore.svelte";
 
   let {
-    open = $bindable(false)
+    open = $bindable(false),
+    selectedBranchId = ""
   }: {
     open?: boolean;
+    selectedBranchId?: string;
   } = $props();
+
+  let lastInitBranchId = $state("");
+
+  function buildOpnamePath(): string {
+    const cleanBranch = (selectedBranchId || "").trim();
+    if (cleanBranch && cleanBranch !== "1" && cleanBranch !== "ALL") {
+      return `/stok/opname?branch_id=${encodeURIComponent(cleanBranch)}`;
+    }
+    return "/stok/opname";
+  }
 
   let qrDataUrl = $state("");
   let qrTargetUrl = $state("");
@@ -42,7 +54,7 @@
   function selectNetworkIp(ipAddress: string) {
     const port = window.location.port ? `:${window.location.port}` : "";
     const protocol = window.location.protocol;
-    qrTargetUrl = `${protocol}//${ipAddress}${port}/stok/opname`;
+    qrTargetUrl = `${protocol}//${ipAddress}${port}${buildOpnamePath()}`;
     generateQrForUrl(qrTargetUrl);
   }
 
@@ -69,7 +81,7 @@
 
       if (baseUrl) {
         isEnvConfigured = true;
-        qrTargetUrl = `${baseUrl}/stok/opname`;
+        qrTargetUrl = `${baseUrl}${buildOpnamePath()}`;
       } else {
         isEnvConfigured = false;
         let host = window.location.hostname;
@@ -79,9 +91,10 @@
         if ((host === "localhost" || host === "127.0.0.1") && detectedPrimaryIp) {
           host = detectedPrimaryIp;
         }
-        qrTargetUrl = `${protocol}//${host}${port}/stok/opname`;
+        qrTargetUrl = `${protocol}//${host}${port}${buildOpnamePath()}`;
       }
 
+      lastInitBranchId = selectedBranchId || "";
       await generateQrForUrl(qrTargetUrl);
     } catch (e) {
       console.error("Gagal menyiapkan QR Code:", e);
@@ -91,7 +104,7 @@
   }
 
   $effect(() => {
-    if (open && !qrDataUrl) {
+    if (open && (!qrDataUrl || lastInitBranchId !== (selectedBranchId || ""))) {
       initQr();
     }
   });

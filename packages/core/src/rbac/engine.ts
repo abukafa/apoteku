@@ -1,5 +1,5 @@
 import type { UserRole } from "./roles.js";
-import type { PermissionKey } from "./permissions.js";
+import { isExplicitGrantPermission, type PermissionKey } from "./permissions.js";
 import { ROLE_PERMISSIONS } from "./matrix.js";
 import { ROUTE_ACCESS_RULES, ROLE_DEFAULT_ROUTES } from "./route-rules.js";
 import { API_ACCESS_RULES, PUBLIC_API_PREFIXES } from "./api-rules.js";
@@ -25,8 +25,16 @@ export function hasPermission(
   permission: PermissionKey,
   customPermissions?: string[] | null
 ): boolean {
-  if (role === "SUPERADMIN") return true;
   if (permission === "*") return true;
+
+  // Izin Explicit-Grant (seperti inventory:adjust):
+  // TIDAK pernah diberikan otomatis ke role manapun (termasuk OWNER & SUPERADMIN).
+  // Wajib dicentang secara eksplisit di customPermissions pengguna pada Pengaturan Pengguna.
+  if (isExplicitGrantPermission(permission)) {
+    return Boolean(customPermissions && Array.isArray(customPermissions) && customPermissions.includes(permission));
+  }
+
+  if (role === "SUPERADMIN") return true;
 
   // Cek custom override permissions (jika ada di user profile)
   if (customPermissions && Array.isArray(customPermissions)) {
@@ -59,11 +67,15 @@ export function resolveEffectivePermissions(
   role: UserRole,
   customPermissions?: string[] | null
 ): string[] {
-  if (role === "SUPERADMIN") return ["*"];
-  const roleDefaultPerms = (ROLE_PERMISSIONS[role] || []) as string[];
   const customUserPerms = (customPermissions || []) as string[];
+  const explicitGranted = customUserPerms.filter((p) => isExplicitGrantPermission(p as PermissionKey));
+
+  if (role === "SUPERADMIN") {
+    return Array.from(new Set(["*", ...explicitGranted]));
+  }
+  const roleDefaultPerms = (ROLE_PERMISSIONS[role] || []) as string[];
   if (roleDefaultPerms.includes("*") || customUserPerms.includes("*")) {
-    return ["*"];
+    return Array.from(new Set(["*", ...explicitGranted]));
   }
   return Array.from(new Set([...roleDefaultPerms, ...customUserPerms]));
 }
@@ -125,8 +137,6 @@ export function canAccessApi(
   method: string = "GET",
   customPermissions?: string[] | null
 ): ApiAccessResult {
-  if (role === "SUPERADMIN") return { allowed: true };
-
   const normPath = pathname.startsWith("/api") ? pathname.slice(4) || "/" : pathname;
 
   // 1. Cek endpoint publik yang di-whitelist
@@ -141,21 +151,25 @@ export function canAccessApi(
 
   const normMethod = method.toUpperCase();
 
-  // 2. Cari aturan API yang cocok (paling spesifik path & kecocokan method)
+  // 2. Cari aturan API yang cocok (paling spesifik exact, method, & pathPrefix)
   const candidateRules = API_ACCESS_RULES.filter((rule) => {
-    const pathMatch =
-      pathname === rule.pathPrefix ||
-      pathname.startsWith(rule.pathPrefix + "/") ||
-      normPath === rule.pathPrefix ||
-      normPath.startsWith(rule.pathPrefix + "/");
+    const pathMatch = rule.exact
+      ? pathname === rule.pathPrefix || normPath === rule.pathPrefix
+      : pathname === rule.pathPrefix ||
+        pathname.startsWith(rule.pathPrefix + "/") ||
+        normPath === rule.pathPrefix ||
+        normPath.startsWith(rule.pathPrefix + "/");
     if (!pathMatch) return false;
     if (rule.method && rule.method.toUpperCase() !== normMethod) return false;
     return true;
   });
 
   if (candidateRules.length > 0) {
-    // Urutkan berdasarkan spesifisitas (aturan dengan method spesifik didahulukan)
+    // Urutkan berdasarkan spesifisitas (exact -> method spesifik -> pathPrefix terpanjang)
     candidateRules.sort((a, b) => {
+      const aExactScore = a.exact ? 2 : 1;
+      const bExactScore = b.exact ? 2 : 1;
+      if (aExactScore !== bExactScore) return bExactScore - aExactScore;
       const aMethodScore = a.method ? 2 : 1;
       const bMethodScore = b.method ? 2 : 1;
       if (aMethodScore !== bMethodScore) return bMethodScore - aMethodScore;

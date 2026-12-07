@@ -276,12 +276,12 @@
           </div>
 
           <div>
-            <label for="tn-web" class="font-bold text-slate-700 block mb-1">Website</label>
+            <label for="tn-web" class="font-bold text-slate-700 block mb-1">Website Aplikasi</label>
             <input
               id="tn-web"
               type="text"
               bind:value={ctrl.tenantForm.website}
-              placeholder="https://hafidzfarma.com"
+              placeholder="https://abukafa.apoteku.id"
               class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
             />
           </div>

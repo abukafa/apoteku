@@ -145,7 +145,7 @@
       <!-- Input Identifier (Username / Email Resmi) -->
       <div>
         <label for="login-identifier" class="block text-xs font-semibold text-slate-700 mb-1.5">
-          Username atau Email Resmi Apotek
+          Username atau Email Apotek
         </label>
         <div class="relative">
           <User class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -153,7 +153,7 @@
             id="login-identifier"
             type="text"
             bind:value={inputIdentifier}
-            placeholder={`Contoh: abukafa atau abukafa@${domainInfo.domain}`}
+            placeholder={`Contoh: abukafa@${domainInfo.domain}`}
             required
             autocomplete="username"
             class="w-full pl-10 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1d63d8]/20 focus:border-[#1d63d8] transition-all"

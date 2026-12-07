@@ -178,7 +178,7 @@
       <div>
         <h2 class="text-xl font-bold text-slate-800">Pendaftaran Akun Baru</h2>
         <p class="text-xs text-slate-500 mt-1">
-          Buat akun resmi apotek dengan domain <span class="font-semibold text-[#1d63d8]">@{domainInfo.domain}</span>
+          Buat akun dengan domain <span class="font-semibold text-[#1d63d8]">@{domainInfo.domain}</span>
         </p>
       </div>
     </div>
@@ -239,7 +239,7 @@
             id="reg-username"
             type="text"
             bind:value={username}
-            placeholder="abukafa (huruf kecil & angka)"
+            placeholder="abukafa (huruf kecil tanpa spasi)"
             required
             class="w-full pl-10 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1d63d8]/20 focus:border-[#1d63d8] transition-all"
           />

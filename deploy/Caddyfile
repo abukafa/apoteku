@@ -1,4 +1,4 @@
-{$SITE_ADDRESS::80} {
+(app_proxy) {
 	encode zstd gzip
 
 	# Backend API, media uploads, healthcheck, and Swagger docs
@@ -22,4 +22,13 @@
 	handle {
 		reverse_proxy web:3000
 	}
+}
+
+{$SITE_ADDRESS::80} {
+	import app_proxy
+}
+
+# Keep direct IP / localhost HTTP working for CI healthcheck & legacy IP bookmarks
+http://127.0.0.1, http://localhost, http://139.190.110.21 {
+	import app_proxy
 }

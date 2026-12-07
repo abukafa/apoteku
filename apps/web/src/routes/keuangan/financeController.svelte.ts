@@ -15,7 +15,7 @@ export class FinanceState {
   canSelectBranch = $derived(authStore.canSelectBranch);
   canManageCashflow = $derived(authStore.can("finance:cashflow:manage"));
   branches = $state<any[]>([]);
-  selectedBranchId = $state<string>(authStore.isAllBranches ? "ALL" : (authStore.user?.branchId || "1"));
+  selectedBranchId = $state<string>(authStore.getInitialBranchId({ allowAll: true, fallback: "ALL" }));
   activeTab = $state<"buku_kas" | "rekonsiliasi_shift">("buku_kas");
 
   ledgerTypeFilter = $state<"ALL" | "IN" | "OUT">("ALL");
@@ -305,17 +305,15 @@ export class FinanceState {
       const bList = bRes?.data || (Array.isArray(bRes) ? bRes : []);
       if (bList.length > 0) {
         this.branches = bList;
-        if (authStore.isAllBranches) {
-          this.selectedBranchId = "ALL";
-        } else if (!this.selectedBranchId || this.selectedBranchId === "ALL") {
-          this.selectedBranchId = authStore.user?.branchId || bList[0].id;
-        }
-
-        const exists = this.selectedBranchId === "ALL" || bList.some((b: any) => b.id === this.selectedBranchId);
-        if (!exists) {
-          this.selectedBranchId = authStore.isAllBranches ? "ALL" : bList[0].id;
-        }
-        this.expenseForm.branchId = this.selectedBranchId === "ALL" ? bList[0].id : this.selectedBranchId;
+        const resolved = authStore.resolveBranchSelection(bList, {
+          allowAll: true,
+          currentBranchId: this.selectedBranchId
+        });
+        this.selectedBranchId = resolved.branchId;
+        this.expenseForm.branchId =
+          this.selectedBranchId === "ALL"
+            ? (authStore.resolveBranchSelection(bList, { allowAll: false }).branchId || bList[0].id)
+            : this.selectedBranchId;
       }
       await this.loadFinanceData(this.selectedBranchId);
     } catch (err) {

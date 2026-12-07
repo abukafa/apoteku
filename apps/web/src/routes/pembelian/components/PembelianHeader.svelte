@@ -59,7 +59,11 @@
         <div class="w-56">
           <Select
             value={selectedBranchId}
-            onchange={(val) => (selectedBranchId = val)}
+            onchange={(val) => {
+              selectedBranchId = val;
+              const br = branches.find((b) => b.id === val);
+              authStore.setPreferredBranch(val, br?.name);
+            }}
             options={[
               { value: "ALL", label: "Semua Cabang Apotek" },
               ...branches.map((b) => ({ value: b.id, label: b.name }))

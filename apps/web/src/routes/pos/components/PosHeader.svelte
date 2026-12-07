@@ -19,28 +19,24 @@
 
   let {
     selectedBranch = null,
-    branches = [],
     activeShift = null,
     isSyncingCatalog = false,
     isFullscreen = false,
     showModeBar = $bindable(false),
     customerTypeDropdown = "general",
     onBack,
-    onOpenBranchModal,
     onOpenShiftModal,
     onSyncCatalog,
     onManualSync,
     onSelectPriceTier
   }: {
     selectedBranch?: Branch | null;
-    branches?: Branch[];
     activeShift?: CashierShift | null;
     isSyncingCatalog?: boolean;
     isFullscreen?: boolean;
     showModeBar?: boolean;
     customerTypeDropdown?: PriceTier;
     onBack: () => void;
-    onOpenBranchModal: () => void;
     onOpenShiftModal: () => void;
     onSyncCatalog: () => void;
     onManualSync: () => void;
@@ -68,23 +64,12 @@
 
     <!-- Header Text: Current Branch Data (Code, Name, Address) -->
     <div class="flex items-center gap-2.5">
-      {#if authStore.canSelectBranch}
-        <button
-          type="button"
-          onclick={onOpenBranchModal}
-          class="h-8 px-2 rounded-lg bg-[#0c2e7a] hover:bg-[#1d63d8] active:scale-95 text-white flex items-center justify-center font-black text-xs sm:text-sm shadow-2xs transition-all cursor-pointer group relative border border-blue-900/40"
-          title="Klik untuk memilih / ganti cabang aktif ({branches.length} cabang)"
-        >
-          <span>{selectedBranch?.code || tenantStore.current?.code || "HF"}</span>
-        </button>
-      {:else}
-        <div
-          class="h-8 px-2 rounded-lg bg-[#0c2e7a] text-white flex items-center justify-center font-black text-xs sm:text-sm shadow-2xs"
-          title="Cabang Penugasan: {selectedBranch?.name || 'Cabang Utama'}"
-        >
-          {selectedBranch?.code || tenantStore.current?.code || "HF"}
-        </div>
-      {/if}
+      <div
+        class="h-8 px-2 rounded-lg bg-[#0c2e7a] text-white flex items-center justify-center font-black text-xs sm:text-sm shadow-2xs"
+        title="Cabang Aktif: {selectedBranch?.name || tenantStore.current?.name || 'Cabang Utama'}"
+      >
+        {selectedBranch?.code || tenantStore.current?.code || "HF"}
+      </div>
       <div>
         <div class="flex items-center gap-2">
           <h1 class="text-xs sm:text-sm font-black text-[#091b42] leading-tight">

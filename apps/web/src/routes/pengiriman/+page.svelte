@@ -145,7 +145,7 @@
   let isSubmitting = $state(false);
   let dispatchingId = $state<string | null>(null);
 
-  let selectedBranchFilter = $state<string>("ALL");
+  let selectedBranchFilter = $state<string>(authStore.getInitialBranchId({ allowAll: true, fallback: "ALL" }));
   let activeTab = $state<"semua" | "in_transit" | "requested" | "received">("semua");
   let searchQuery = $state("");
 
@@ -318,14 +318,16 @@
         throw new Error(branchRes?.error || "Gagal memuat daftar cabang");
       }
 
-      const resolvedUserBranch = resolveBranchId(authStore.user?.branchId, branches);
-      if (isAdminRole) {
-        selectedBranchFilter = "ALL";
-        formFromBranchId = resolvedUserBranch || branches[0]?.id || "";
-      } else {
-        selectedBranchFilter = resolvedUserBranch || branches[0]?.id || "";
-        formFromBranchId = selectedBranchFilter;
-      }
+      const resolvedFilter = authStore.resolveBranchSelection(branches, {
+        allowAll: true,
+        currentBranchId: selectedBranchFilter
+      });
+      const resolvedWorking = authStore.resolveBranchSelection(branches, { allowAll: false });
+      selectedBranchFilter = resolvedFilter.branchId;
+      formFromBranchId =
+        selectedBranchFilter !== "ALL"
+          ? selectedBranchFilter
+          : resolvedWorking.branchId || branches[0]?.id || "";
 
       const altDest = branches.find((b) => b.id !== formFromBranchId);
       formToBranchId = altDest?.id || "";
@@ -1090,7 +1092,11 @@
             variant="soft"
             size="sm"
             align="right"
-            onchange={() => loadTransfers()}
+            onchange={(val) => {
+              const matched = branches.find((b) => b.id === val);
+              authStore.setPreferredBranch(val, matched?.name);
+              loadTransfers();
+            }}
             options={[
               { value: "ALL", label: "Semua Cabang (Konsolidasi)" },
               ...branches.map((b) => ({

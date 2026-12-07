@@ -175,11 +175,7 @@
   // Reactive State
   let isLoading = $state(false);
   let branches = $state<any[]>([]);
-  let selectedBranchId = $state(
-    authStore.isAllBranches || !authStore.user?.branchId || authStore.user?.branchId === "ALL" || authStore.user?.branchId === "1"
-      ? "ALL"
-      : authStore.user.branchId
-  );
+  let selectedBranchId = $state(authStore.getInitialBranchId({ allowAll: true, fallback: "ALL" }));
 
   let activeTab = $state<"CASH" | "STOCK" | "FRAUD" | "VOID" | "FINANCE">("FRAUD");
   let searchQuery = $state("");
@@ -762,6 +758,11 @@
       const bList = branchRes?.data || (Array.isArray(branchRes) ? branchRes : []);
       if (bList.length > 0) {
         branches = bList;
+        const resolved = authStore.resolveBranchSelection(bList, {
+          allowAll: true,
+          currentBranchId: selectedBranchId
+        });
+        selectedBranchId = resolved.branchId;
       }
     } catch (_) {}
     await loadAllAuditData(selectedBranchId);
@@ -1023,6 +1024,8 @@
               value={selectedBranchId}
               onchange={(val) => {
                 selectedBranchId = val;
+                const br = branches.find((b) => b.id === val);
+                authStore.setPreferredBranch(val, br?.name);
                 loadAllAuditData(val);
               }}
               options={[

@@ -99,7 +99,7 @@
 
   // Master Data & Filters
   let branches = $state<any[]>([]);
-  let selectedBranchId = $state(authStore.isAllBranches ? "ALL" : (authStore.user?.branchId || "ALL"));
+  let selectedBranchId = $state(authStore.getInitialBranchId({ allowAll: true, fallback: "ALL" }));
   let selectedPeriod = $state(periodOptions[0].value);
   let activeTab = $state<"penjualan" | "pembelian" | "sipnap" | "pareto">("penjualan");
 
@@ -219,13 +219,15 @@
   }
 
   onMount(async () => {
-    if (authStore.user?.branchId) {
-      selectedBranchId = authStore.user.branchId;
-    }
     try {
       const bRes = await api.erp.getBranches();
       if (bRes?.success && Array.isArray(bRes.data) && bRes.data.length > 0) {
         branches = bRes.data;
+        const resolved = authStore.resolveBranchSelection(branches, {
+          allowAll: true,
+          currentBranchId: selectedBranchId
+        });
+        selectedBranchId = resolved.branchId;
       }
     } catch (_) {}
 
@@ -925,7 +927,11 @@
             <div class="md:w-52">
               <Select
                 value={selectedBranchId}
-                onchange={(val) => (selectedBranchId = val)}
+                onchange={(val) => {
+                  selectedBranchId = val;
+                  const br = branches.find((b) => b.id === val);
+                  authStore.setPreferredBranch(val, br?.name);
+                }}
                 options={[
                   { value: "ALL", label: "Semua Cabang Apotek" },
                   ...branches.map((b) => ({ value: b.id, label: b.name }))

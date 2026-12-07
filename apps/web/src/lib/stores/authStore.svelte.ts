@@ -40,6 +40,13 @@ export interface ActiveUser {
 const STORAGE_KEY_USER = "apoteku_session_user";
 const STORAGE_KEY_TOKEN = "apoteku_session_token";
 const STORAGE_KEY_LOCKED = "apoteku_pos_terminal_locked";
+const STORAGE_KEY_BRANCH_PREFIX = "apoteku_preferred_branch_";
+
+export interface PreferredBranchState {
+  branchId: string;
+  branchName?: string;
+  analyticsBranchId: string;
+}
 
 interface AuthSyncMessage {
   type: "AUTH_LOGIN" | "AUTH_LOGOUT" | "AUTH_BRANCH_CHANGED" | "AUTH_LOCK_STATE";
@@ -49,6 +56,7 @@ interface AuthSyncMessage {
   token?: string;
   branchId?: string;
   branchName?: string;
+  analyticsBranchId?: string;
   isLocked?: boolean;
 }
 
@@ -73,6 +81,9 @@ export class AuthState {
   accessToken = $state<string | null>(null);
   refreshToken = $state<string | null>(null);
   isLockedOffline = $state<boolean>(false);
+  preferredBranchId = $state<string>("");
+  preferredBranchName = $state<string>("");
+  preferredAnalyticsBranchId = $state<string>("");
 
   private tabId: string = typeof crypto !== "undefined" && crypto.randomUUID
     ? crypto.randomUUID()
@@ -108,6 +119,7 @@ export class AuthState {
           this.accessToken = storedToken || "jwt-session-access";
           this.refreshToken = "jwt-session-refresh";
           this.isLockedOffline = storedLocked === "true";
+          this.loadPreferredBranchFromStorage(parsed?.id);
         } else {
           this.user = null;
           this.isLockedOffline = false;
@@ -146,6 +158,8 @@ export class AuthState {
         this.handleStorageUserChange(event.newValue);
       } else if (event.key === STORAGE_KEY_LOCKED) {
         this.isLockedOffline = event.newValue === "true";
+      } else if (event.key && event.key === this.getBranchStorageKey()) {
+        this.loadPreferredBranchFromStorage();
       }
     });
   }
@@ -177,10 +191,16 @@ export class AuthState {
           this.handleLogoutSync();
           break;
         case "AUTH_BRANCH_CHANGED":
-          if (this.user && msg.branchId) {
-            this.user.branchId = msg.branchId;
-            if (msg.branchName) this.user.branchName = msg.branchName;
-            alertStore.toast(`Cabang dialihkan ke ${msg.branchName || msg.branchId} dari tab lain.`, "info", "Cabang Diperbarui");
+          if (this.user) {
+            if (msg.branchId && msg.branchId !== "ALL") {
+              this.preferredBranchId = msg.branchId;
+              if (msg.branchName) this.preferredBranchName = msg.branchName;
+            }
+            if (msg.analyticsBranchId) {
+              this.preferredAnalyticsBranchId = msg.analyticsBranchId;
+            } else if (msg.branchId) {
+              this.preferredAnalyticsBranchId = msg.branchId;
+            }
           }
           break;
         case "AUTH_LOCK_STATE":
@@ -219,6 +239,7 @@ export class AuthState {
       this.accessToken = token;
       this.refreshToken = "jwt-session-refresh";
       this.isLockedOffline = false;
+      this.loadPreferredBranchFromStorage(newUser.id);
       alertStore.toast(`Terhubung otomatis sebagai ${newUser.fullName} (${newUser.role}) dari tab lain.`, "success", "Sesi Aktif Terdeteksi");
       if (typeof window !== "undefined" && (window.location.pathname.startsWith("/login") || window.location.pathname.startsWith("/register"))) {
         goto(this.getDefaultRoute(), { replaceState: true });
@@ -290,6 +311,7 @@ export class AuthState {
     this.accessToken = tokens.access;
     this.refreshToken = tokens.refresh;
     this.isLockedOffline = false;
+    this.loadPreferredBranchFromStorage(user.id);
 
     if (browser) {
       localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(user));
@@ -507,21 +529,208 @@ export class AuthState {
     return this.loginWithPin(secTrim, branchId);
   }
 
-  switchBranch(branchId: string, branchName?: string) {
-    if (!this.user) return;
-    this.user = {
-      ...this.user,
-      branchId,
-      branchName: branchName || this.user.branchName
-    };
+  private getBranchStorageKey(userId?: string): string {
+    return `${STORAGE_KEY_BRANCH_PREFIX}${userId || this.user?.id || "anon"}`;
+  }
+
+  private loadPreferredBranchFromStorage(userId?: string) {
+    if (!browser) return;
+    try {
+      const raw = localStorage.getItem(this.getBranchStorageKey(userId));
+      if (!raw) {
+        this.preferredBranchId = "";
+        this.preferredBranchName = "";
+        this.preferredAnalyticsBranchId = "";
+        return;
+      }
+      const parsed = JSON.parse(raw) as Partial<PreferredBranchState>;
+      this.preferredBranchId =
+        parsed.branchId && parsed.branchId !== "ALL" && parsed.branchId !== "1"
+          ? String(parsed.branchId)
+          : "";
+      this.preferredBranchName = parsed.branchName ? String(parsed.branchName) : "";
+      this.preferredAnalyticsBranchId = parsed.analyticsBranchId
+        ? String(parsed.analyticsBranchId)
+        : this.preferredBranchId;
+    } catch {
+      this.preferredBranchId = "";
+      this.preferredBranchName = "";
+      this.preferredAnalyticsBranchId = "";
+    }
+  }
+
+  /**
+   * Simpan pilihan cabang aktif pengguna (khusus role multi-cabang seperti Superadmin / Owner)
+   * ke localStorage agar otomatis diikuti di seluruh halaman & tab lain.
+   */
+  setPreferredBranch(branchId: string, branchName?: string) {
+    if (!this.canSelectBranch) return;
+    const cleanId = (branchId || "").trim();
+    if (!cleanId || cleanId === "1") return;
+
+    if (cleanId === "ALL") {
+      this.preferredAnalyticsBranchId = "ALL";
+    } else {
+      this.preferredBranchId = cleanId;
+      if (branchName) {
+        this.preferredBranchName = branchName;
+      }
+      this.preferredAnalyticsBranchId = cleanId;
+    }
+
     if (browser) {
-      localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(this.user));
+      try {
+        const payload: PreferredBranchState = {
+          branchId: this.preferredBranchId,
+          branchName: this.preferredBranchName || undefined,
+          analyticsBranchId: this.preferredAnalyticsBranchId || this.preferredBranchId || "ALL"
+        };
+        localStorage.setItem(this.getBranchStorageKey(), JSON.stringify(payload));
+        if (this.preferredBranchId) {
+          localStorage.setItem("apoteku_pos_active_branch", this.preferredBranchId);
+        }
+      } catch (_) {}
+
       this.broadcast({
         type: "AUTH_BRANCH_CHANGED",
-        branchId,
-        branchName: this.user.branchName
+        branchId: this.preferredBranchId || undefined,
+        branchName: this.preferredBranchName || undefined,
+        analyticsBranchId: this.preferredAnalyticsBranchId || undefined
       });
     }
+  }
+
+  /**
+   * Nilai awal cabang sebelum daftar branches selesai dimuat dari API.
+   */
+  getInitialBranchId(options?: { allowAll?: boolean; fallback?: string }): string {
+    const allowAll = Boolean(options?.allowAll);
+    const fallback = options?.fallback ?? (allowAll ? "ALL" : "1");
+
+    if (!this.canSelectBranch) {
+      const assigned = this.user?.assignedBranchId || this.user?.branchId;
+      return assigned && assigned !== "ALL" ? assigned : fallback;
+    }
+
+    if (allowAll) {
+      return this.preferredAnalyticsBranchId || this.preferredBranchId || "ALL";
+    }
+
+    if (this.preferredBranchId) return this.preferredBranchId;
+    if (this.user?.branchId && this.user.branchId !== "ALL" && this.user.branchId !== "1") {
+      return this.user.branchId;
+    }
+    return fallback;
+  }
+
+  /**
+   * Resolusi deterministik cabang aktif setelah daftar branches tersedia dari API.
+   */
+  resolveBranchSelection<T extends { id: string; code?: string; name?: string }>(
+    branches: T[],
+    options?: { allowAll?: boolean; urlBranchId?: string | null; currentBranchId?: string | null }
+  ): { branchId: string; branchName: string; branch: T | null } {
+    const allowAll = Boolean(options?.allowAll);
+    if (!branches || branches.length === 0) {
+      return {
+        branchId: this.getInitialBranchId({ allowAll }),
+        branchName: this.preferredBranchName || this.user?.branchName || "",
+        branch: null
+      };
+    }
+
+    const findBranch = (candidate?: string | null): T | undefined => {
+      if (!candidate || candidate === "ALL") return undefined;
+      return branches.find(
+        (b) => b.id === candidate || b.code === candidate || b.code === `HF${candidate}`
+      );
+    };
+
+    // Staf cabang tunggal: selalu dikunci ke cabang penugasan
+    if (!this.canSelectBranch) {
+      const matched =
+        findBranch(this.user?.assignedBranchId) ||
+        findBranch(this.user?.branchId) ||
+        branches[0];
+      return {
+        branchId: matched.id,
+        branchName: matched.name || this.user?.branchName || "",
+        branch: matched
+      };
+    }
+
+    // Multi-cabang (Superadmin / Owner / ALL)
+    // 1. Override opsional dari query param URL (misal QR Code /stok/opname?branch_id=...)
+    if (options?.urlBranchId) {
+      const matchedUrl = findBranch(options.urlBranchId);
+      if (matchedUrl) {
+        return {
+          branchId: matchedUrl.id,
+          branchName: matchedUrl.name || "",
+          branch: matchedUrl
+        };
+      }
+    }
+
+    // 2. Halaman monitoring/laporan yang mendukung "ALL"
+    if (allowAll) {
+      if (this.preferredAnalyticsBranchId === "ALL") {
+        return { branchId: "ALL", branchName: "Semua Cabang Apotek", branch: null };
+      }
+      const matchedAnalytics = findBranch(this.preferredAnalyticsBranchId);
+      if (matchedAnalytics) {
+        return {
+          branchId: matchedAnalytics.id,
+          branchName: matchedAnalytics.name || "",
+          branch: matchedAnalytics
+        };
+      }
+      const matchedPreferred = findBranch(this.preferredBranchId);
+      if (matchedPreferred) {
+        return {
+          branchId: matchedPreferred.id,
+          branchName: matchedPreferred.name || "",
+          branch: matchedPreferred
+        };
+      }
+      return { branchId: "ALL", branchName: "Semua Cabang Apotek", branch: null };
+    }
+
+    // 3. Halaman operasional wajib 1 cabang (Stok, Stok Opname, POS)
+    const matchedPreferred = findBranch(this.preferredBranchId);
+    if (matchedPreferred) {
+      return {
+        branchId: matchedPreferred.id,
+        branchName: matchedPreferred.name || "",
+        branch: matchedPreferred
+      };
+    }
+
+    const matchedCurrent =
+      options?.currentBranchId && options.currentBranchId !== "1" && options.currentBranchId !== "ALL"
+        ? findBranch(options.currentBranchId)
+        : undefined;
+    if (matchedCurrent) {
+      this.setPreferredBranch(matchedCurrent.id, matchedCurrent.name);
+      return {
+        branchId: matchedCurrent.id,
+        branchName: matchedCurrent.name || "",
+        branch: matchedCurrent
+      };
+    }
+
+    const fallbackBranch = branches[0];
+    this.setPreferredBranch(fallbackBranch.id, fallbackBranch.name);
+    return {
+      branchId: fallbackBranch.id,
+      branchName: fallbackBranch.name || "",
+      branch: fallbackBranch
+    };
+  }
+
+  switchBranch(branchId: string, branchName?: string) {
+    if (!this.user) return;
+    this.setPreferredBranch(branchId, branchName);
   }
 
   lockScreen() {
@@ -600,6 +809,9 @@ export class AuthState {
     this.accessToken = null;
     this.refreshToken = null;
     this.isLockedOffline = false;
+    this.preferredBranchId = "";
+    this.preferredBranchName = "";
+    this.preferredAnalyticsBranchId = "";
 
     if (browser) {
       localStorage.removeItem(STORAGE_KEY_USER);

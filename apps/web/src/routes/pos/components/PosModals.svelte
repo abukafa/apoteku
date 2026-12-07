@@ -18,7 +18,6 @@
   import ModalShiftKasir from "../modals/ModalShiftKasir.svelte";
   import ModalPriceCheck from "../modals/ModalPriceCheck.svelte";
   import ModalKeyboardShortcuts from "../modals/ModalKeyboardShortcuts.svelte";
-  import ModalBranchSelector from "../modals/ModalBranchSelector.svelte";
   import ModalServiceFee from "../modals/ModalServiceFee.svelte";
   import ModalShippingFee from "../modals/ModalShippingFee.svelte";
   import ModalLockScreen from "../modals/ModalLockScreen.svelte";
@@ -237,21 +236,6 @@
 <ModalKeyboardShortcuts
   bind:open={pos.showShortcutModal}
   onClose={() => { pos.showShortcutModal = false; pos.focusSearchInput(); }}
-/>
-
-<!-- 12. MODAL GANTI CABANG -->
-<ModalBranchSelector
-  bind:open={pos.showBranchModal}
-  branches={pos.branches}
-  selectedBranchId={pos.selectedBranchId}
-  onSelectBranch={async (bId) => {
-    pos.selectedBranchId = bId;
-    pos.clearCart();
-    await pos.syncBootstrap(bId);
-    pos.showBranchModal = false;
-    pos.focusSearchInput();
-  }}
-  onClose={() => { pos.showBranchModal = false; pos.focusSearchInput(); }}
 />
 
 <!-- 13. MODAL BIAYA JASA & TINDAKAN -->

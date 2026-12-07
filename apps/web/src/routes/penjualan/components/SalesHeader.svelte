@@ -46,6 +46,8 @@
             value={sales.selectedBranchId}
             onchange={(val) => {
               sales.selectedBranchId = val;
+              const br = sales.branches.find((b) => b.id === val);
+              authStore.setPreferredBranch(val, br?.name);
               sales.currentPage = 1;
               sales.loadSalesData(val);
             }}

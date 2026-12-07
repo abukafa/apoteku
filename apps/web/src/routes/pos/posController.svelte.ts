@@ -43,7 +43,7 @@ export const POS_ACTIVE_SHIFT_KEY = "apoteku_active_cashier_shift";
 export class PosState {
   // Master Data
   branches = $state<Branch[]>([]);
-  selectedBranchId = $state(authStore.user?.branchId || "1");
+  selectedBranchId = $state(authStore.getInitialBranchId({ allowAll: false, fallback: "1" }));
   customers = $state<Customer[]>([]);
   selectedCustomerId = $state<string | null>("cust-general");
   doctors = $state<Doctor[]>([]);
@@ -863,7 +863,12 @@ export class PosState {
       const d = await syncBootstrapData(targetBranchId);
       if (d) {
         if (d.branches && d.branches.length > 0) this.branches = d.branches;
-        if (d.branch?.id) this.selectedBranchId = d.branch.id;
+        if (d.branch?.id) {
+          this.selectedBranchId = d.branch.id;
+          if (authStore.canSelectBranch && !authStore.preferredBranchId) {
+            authStore.setPreferredBranch(d.branch.id, d.branch.name);
+          }
+        }
         if (d.customers && d.customers.length > 0) this.customers = d.customers;
         if (d.cashierShifts) {
           const shiftData: CashierShift = {

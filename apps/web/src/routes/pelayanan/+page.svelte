@@ -169,11 +169,7 @@
   let isLoadingData = $state(true);
 
   // Filter & Navigation State
-  let selectedBranchId = $state(
-    authStore.isAllBranches
-      ? "ALL"
-      : authStore.user?.branchId || "ALL"
-  );
+  let selectedBranchId = $state(authStore.getInitialBranchId({ allowAll: true, fallback: "ALL" }));
   let activeTab = $state<"resep" | "etiket" | "konseling">("resep");
   let statusFilter = $state<"ALL" | "DRAFT" | "VERIFIED" | "DISPENSED">("ALL");
   let searchQuery = $state("");
@@ -544,21 +540,15 @@
 
       if (branchRes?.success && Array.isArray(branchRes.data)) {
         branches = branchRes.data;
-        if (!isPrivilegedBranchSwitcher) {
-          const matchedUserBranch = branches.find(
-            (b) => b.id === authStore.user?.branchId || b.code === authStore.user?.branchId
-          );
-          selectedBranchId = matchedUserBranch?.id || branches[0]?.id || "ALL";
-        } else if (selectedBranchId !== "ALL" && !branches.some((b) => b.id === selectedBranchId)) {
-          const matched = branches.find(
-            (b) => b.code === selectedBranchId || b.code === `HF${selectedBranchId}`
-          );
-          selectedBranchId = matched?.id || "ALL";
-        }
+        const resolved = authStore.resolveBranchSelection(branches, {
+          allowAll: true,
+          currentBranchId: selectedBranchId
+        });
+        selectedBranchId = resolved.branchId;
         newResepForm.branchId =
           selectedBranchId !== "ALL"
             ? selectedBranchId
-            : branches.find((b) => b.id === authStore.user?.branchId)?.id || branches[0]?.id || "";
+            : authStore.resolveBranchSelection(branches, { allowAll: false }).branchId || branches[0]?.id || "";
       }
 
       if (custRes?.success && Array.isArray(custRes.data)) {
@@ -591,6 +581,8 @@
 
   async function handleBranchChange(branchId: string) {
     selectedBranchId = branchId;
+    const matched = branches.find((b) => b.id === branchId);
+    authStore.setPreferredBranch(branchId, matched?.name);
     const productsBranch = branchId !== "ALL" ? branchId : branches[0]?.id || "";
     await Promise.all([
       loadPrescriptionData(branchId),

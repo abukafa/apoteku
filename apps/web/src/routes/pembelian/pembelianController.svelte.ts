@@ -22,7 +22,7 @@ export class PembelianState {
   branches = $state<any[]>([]);
 
   // Navigation & Filters
-  selectedBranchId = $state(authStore.isAllBranches ? "ALL" : (authStore.user?.branchId || "1"));
+  selectedBranchId = $state(authStore.getInitialBranchId({ allowAll: true, fallback: "ALL" }));
   canCreatePO = $derived(authStore.can("purchase:order:create"));
   canReceiveInvoice = $derived(authStore.can("purchase:invoice:receive"));
   canPayDebt = $derived(authStore.can("finance:debt:pay"));
@@ -166,6 +166,11 @@ export class PembelianState {
 
       if (branchRes?.success && Array.isArray(branchRes.data)) {
         this.branches = branchRes.data;
+        const resolved = authStore.resolveBranchSelection(this.branches, {
+          allowAll: true,
+          currentBranchId: this.selectedBranchId
+        });
+        this.selectedBranchId = resolved.branchId;
       }
 
       if (purRes?.success && Array.isArray(purRes.data)) {

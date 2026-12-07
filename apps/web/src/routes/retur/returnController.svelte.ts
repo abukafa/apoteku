@@ -25,7 +25,7 @@ export class ReturnState {
   purchaseInvoices = $state<any[]>([]);
   salesInvoices = $state<any[]>([]);
 
-  selectedBranchId = $state(authStore.isAllBranches ? "ALL" : (authStore.user?.branchId || "1"));
+  selectedBranchId = $state(authStore.getInitialBranchId({ allowAll: true, fallback: "ALL" }));
   activeTab = $state<"penjualan" | "pembelian">("penjualan");
 
   // Shift Kasir State
@@ -277,6 +277,8 @@ export class ReturnState {
 
   async handleBranchChange(newBranchId: string) {
     this.selectedBranchId = newBranchId;
+    const matched = this.branches.find((b) => b.id === newBranchId);
+    authStore.setPreferredBranch(newBranchId, matched?.name);
     this.salesReturnPage = 1;
     this.purchaseReturnPage = 1;
     if (newBranchId !== "ALL") {
@@ -302,17 +304,15 @@ export class ReturnState {
       const data = await fetchInitialReturnData(this.canSupplierReturn);
       if (data.branches.length > 0) {
         this.branches = data.branches;
-        if (authStore.isAllBranches) {
-          this.selectedBranchId = "ALL";
-        } else if (!this.selectedBranchId || this.selectedBranchId === "ALL") {
-          this.selectedBranchId = authStore.user?.branchId || data.branches[0].id;
-        }
-
-        const exists = this.selectedBranchId === "ALL" || data.branches.some((b: any) => b.id === this.selectedBranchId);
-        if (!exists) {
-          this.selectedBranchId = authStore.isAllBranches ? "ALL" : data.branches[0].id;
-        }
-        this.newReturForm.branchId = this.selectedBranchId === "ALL" ? data.branches[0].id : this.selectedBranchId;
+        const resolved = authStore.resolveBranchSelection(data.branches, {
+          allowAll: true,
+          currentBranchId: this.selectedBranchId
+        });
+        this.selectedBranchId = resolved.branchId;
+        this.newReturForm.branchId =
+          this.selectedBranchId === "ALL"
+            ? (authStore.resolveBranchSelection(data.branches, { allowAll: false }).branchId || data.branches[0].id)
+            : this.selectedBranchId;
       }
 
       this.suppliers = data.suppliers;

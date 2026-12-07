@@ -2,6 +2,7 @@
   import { onMount, onDestroy } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
   import { alertStore } from "$lib/stores/alertStore.svelte";
+  import { authStore } from "$lib/stores/authStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
 
   import { POS_CACHED_BRANCH_KEY, loadLocalProducts } from "./catalogSync";
@@ -39,8 +40,12 @@
     pos.heldCarts = loadStoredHeldCarts();
     pos.restoreWorkspace();
 
+    const preferredBranch = authStore.getInitialBranchId({ allowAll: false, fallback: "" });
     const cachedBranch = typeof window !== "undefined" ? localStorage.getItem(POS_CACHED_BRANCH_KEY) : null;
-    const branchToUse = cachedBranch || pos.selectedBranchId;
+    const branchToUse =
+      (preferredBranch && preferredBranch !== "1" && preferredBranch !== "ALL" ? preferredBranch : null) ||
+      (authStore.canSelectBranch ? cachedBranch : null) ||
+      pos.selectedBranchId;
     pos.selectedBranchId = branchToUse;
 
     const localData = await loadLocalProducts(branchToUse);
@@ -213,14 +218,12 @@
 <div class="pos-main-screen print:!hidden hidden lg:flex h-screen w-screen p-2.5 sm:p-3 bg-[#f0f4f9] flex-col overflow-hidden space-y-2 text-slate-800">
   <PosHeader
     selectedBranch={pos.selectedBranch}
-    branches={pos.branches}
     activeShift={pos.activeShift}
     isSyncingCatalog={pos.isSyncingCatalog}
     isFullscreen={pos.isFullscreen}
     bind:showModeBar={pos.showModeBar}
     customerTypeDropdown={pos.customerTypeDropdown}
     onBack={() => goto("/penjualan")}
-    onOpenBranchModal={() => (pos.showBranchModal = true)}
     onOpenShiftModal={() => (pos.isShiftModalOpen = true)}
     onSyncCatalog={() => pos.syncBootstrap(pos.selectedBranchId)}
     onManualSync={() => pos.syncBootstrap(pos.selectedBranchId)}

@@ -37,6 +37,8 @@
             value={finance.selectedBranchId}
             onchange={(val) => {
               finance.selectedBranchId = val;
+              const br = finance.branches.find((b) => b.id === val);
+              authStore.setPreferredBranch(val, br?.name);
               finance.loadFinanceData(val);
             }}
             options={[

@@ -51,11 +51,7 @@ export class SalesState {
   isCashier = $derived(authStore.user?.role === "CASHIER");
 
   branches = $state<any[]>([]);
-  selectedBranchId = $state<string>(
-    authStore.isAllBranches || !authStore.user?.branchId || authStore.user?.branchId === "ALL" || authStore.user?.branchId === "1"
-      ? "ALL"
-      : authStore.user.branchId
-  );
+  selectedBranchId = $state<string>(authStore.getInitialBranchId({ allowAll: true, fallback: "ALL" }));
 
   // Core Data
   sales = $state<any[]>([]);
@@ -389,18 +385,11 @@ export class SalesState {
       const bList = branchRes?.data || (Array.isArray(branchRes) ? branchRes : []);
       if (bList.length > 0) {
         this.branches = bList;
-        if (authStore.isAllBranches || authStore.user?.role === "OWNER" || authStore.user?.role === "SUPERADMIN") {
-          this.selectedBranchId = "ALL";
-        } else if (!this.selectedBranchId || this.selectedBranchId === "ALL" || this.selectedBranchId === "1") {
-          this.selectedBranchId = authStore.user?.branchId && bList.some((b: any) => b.id === authStore.user?.branchId)
-            ? authStore.user.branchId
-            : "ALL";
-        }
-
-        const exists = this.selectedBranchId === "ALL" || bList.some((b: any) => b.id === this.selectedBranchId);
-        if (!exists) {
-          this.selectedBranchId = "ALL";
-        }
+        const resolved = authStore.resolveBranchSelection(bList, {
+          allowAll: true,
+          currentBranchId: this.selectedBranchId
+        });
+        this.selectedBranchId = resolved.branchId;
       }
       await this.loadSalesData(this.selectedBranchId);
     } catch (e) {

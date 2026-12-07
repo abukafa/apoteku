@@ -45,11 +45,7 @@
   let pendingOpnameDocs = $state<any[]>([]);
 
   let activeTab = $state<"katalog" | "kartu_stok" | "riwayat_opname" | "ed_defekta" | "paket" | "rekonsiliasi_minus">("katalog");
-  let selectedBranchId = $state(
-    authStore.user?.branchId && authStore.user.branchId !== "ALL"
-      ? authStore.user.branchId
-      : "1"
-  );
+  let selectedBranchId = $state(authStore.getInitialBranchId({ allowAll: false, fallback: "1" }));
   let selectedProductIdForCard = $state<string>("");
   let expiryWarningDays = $state<number>(90);
   let deficitReconItems = $state<any[]>([]);
@@ -100,28 +96,17 @@
   // Data Loading
   async function fetchProducts(force = true) {
     try {
-      if (selectedBranchId === "1" && branches.length > 0) {
-        selectedBranchId = branches[0].id;
-      }
-      await mockApi.ensureDataLoaded(selectedBranchId, force);
-      const [liveProds, liveBranches] = await Promise.all([
-        mockApi.searchProducts({ branchId: selectedBranchId, forceReload: force }),
-        mockApi.getBranches()
-      ]);
+      const liveBranches = await mockApi.getBranches();
       if (liveBranches && liveBranches.length > 0) {
         branches = liveBranches as any;
-        if (
-          selectedBranchId === "1" ||
-          selectedBranchId === "ALL" ||
-          !branches.some((b) => b.id === selectedBranchId)
-        ) {
-          if (authStore.user?.branchId && authStore.user.branchId !== "ALL" && branches.some((b) => b.id === authStore.user?.branchId)) {
-            selectedBranchId = authStore.user.branchId;
-          } else if (branches[0]?.id) {
-            selectedBranchId = branches[0].id;
-          }
-        }
+        const resolved = authStore.resolveBranchSelection(liveBranches as any[], {
+          allowAll: false,
+          currentBranchId: selectedBranchId
+        });
+        selectedBranchId = resolved.branchId;
       }
+      await mockApi.ensureDataLoaded(selectedBranchId, force);
+      const liveProds = await mockApi.searchProducts({ branchId: selectedBranchId, forceReload: force });
       if (liveProds && liveProds.length > 0) {
         products = liveProds as any;
         if (!selectedProductIdForCard && products[0]) {
@@ -189,6 +174,8 @@
   }
 
   async function handleBranchChange() {
+    const matched = branches.find((b) => b.id === selectedBranchId);
+    authStore.setPreferredBranch(selectedBranchId, matched?.name);
     await fetchProducts(true);
     await Promise.all([
       loadOpnameHistory(),
@@ -199,9 +186,7 @@
   }
 
   onMount(async () => {
-    if (authStore.user?.branchId && authStore.user.branchId !== "ALL") {
-      selectedBranchId = authStore.user.branchId;
-    }
+    selectedBranchId = authStore.getInitialBranchId({ allowAll: false, fallback: "1" });
     await fetchProducts();
     await Promise.all([
       loadOpnameHistory(),

@@ -32,48 +32,13 @@
   import OpnameTallyList from "./components/OpnameTallyList.svelte";
   import OpnameSuccessModal from "./components/OpnameSuccessModal.svelte";
 
-  // Branch
-  let branches = $state<Array<{ id: string; code?: string; name: string }>>([]);
-  let activeBranchId = $state<string>(authStore.user?.branchId || "");
+  // Branch (mengikuti cabang aktif dari localStorage / halaman sebelumnya, atau ?branch_id dari QR HP)
+  let activeBranchId = $state<string>(authStore.getInitialBranchId({ allowAll: false, fallback: "" }));
   let activeBranchName = $state<string>(
+    authStore.preferredBranchName ||
     authStore.user?.branchName ||
     (tenantStore.current?.name ? `${tenantStore.current.name} Pusat` : "Apotek Hafidz Farma Pusat")
   );
-  const canSelectBranch = $derived(authStore.canSelectBranch);
-
-  async function handleBranchChange(e: Event) {
-    const selectEl = e.currentTarget as HTMLSelectElement;
-    const nextBranchId = selectEl.value;
-    if (!nextBranchId || nextBranchId === activeBranchId) return;
-
-    const nextBranch = branches.find((b) => b.id === nextBranchId);
-    if (!nextBranch) return;
-
-    if (sessionTally.length > 0) {
-      const confirmed = await alertStore.confirm({
-        type: "warning",
-        title: "Ganti Cabang Opname?",
-        message: `Daftar hitung saat ini berisi ${sessionTally.length} item untuk cabang "${activeBranchName}". Mengganti cabang ke "${nextBranch.name}" akan mengosongkan daftar hitung sementara.`,
-        confirmText: "Ya, Ganti Cabang",
-        cancelText: "Batal"
-      });
-      if (!confirmed) {
-        selectEl.value = activeBranchId;
-        return;
-      }
-      sessionTally = [];
-    }
-
-    activeBranchId = nextBranch.id;
-    activeBranchName = nextBranch.name;
-    activeProduct = null;
-    selectedUnit = null;
-    selectedBatch = null;
-    selectedBatchId = "";
-    isNewBatchMode = false;
-    searchSuggestions = [];
-    showSuggestions = false;
-  }
 
   // Search & Scanner States
   let searchQuery = $state("");
@@ -528,21 +493,17 @@
     try {
       const res = await api.branches.list();
       if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
-        branches = res.data;
         const urlBranchId =
           typeof window !== "undefined"
             ? new URLSearchParams(window.location.search).get("branch_id")
             : null;
-        const userBranchId = authStore.user?.branchId;
-        const preferredId = canSelectBranch && urlBranchId ? urlBranchId : userBranchId;
-        const matched = res.data.find((b: any) => b.id === preferredId);
-        if (matched) {
-          activeBranchId = matched.id;
-          activeBranchName = matched.name;
-        } else if (!activeBranchId || !res.data.some((b: any) => b.id === activeBranchId)) {
-          activeBranchId = res.data[0].id;
-          activeBranchName = res.data[0].name;
-        }
+        const resolved = authStore.resolveBranchSelection(res.data, {
+          allowAll: false,
+          urlBranchId,
+          currentBranchId: activeBranchId
+        });
+        activeBranchId = resolved.branchId;
+        activeBranchName = resolved.branchName || res.data[0].name;
       }
     } catch (_) {}
   });
@@ -591,28 +552,10 @@
         <h1 class="text-sm font-black tracking-tight text-white flex items-center gap-1.5">
           <span>STOK OPNAME</span>
         </h1>
-        {#if canSelectBranch && branches.length > 1}
-          <div class="mt-0.5 flex items-center gap-1">
-            <Store class="w-3 h-3 text-emerald-400 shrink-0" />
-            <select
-              value={activeBranchId}
-              onchange={handleBranchChange}
-              aria-label="Pilih cabang stok opname"
-              class="bg-slate-900/90 border border-slate-600 hover:border-emerald-500/70 focus:border-emerald-400 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-emerald-200 outline-none max-w-[210px] truncate cursor-pointer"
-            >
-              {#each branches as b (b.id)}
-                <option value={b.id} class="bg-slate-900 text-slate-100">
-                  {b.name}
-                </option>
-              {/each}
-            </select>
-          </div>
-        {:else}
-          <p class="text-[11px] text-slate-400 truncate max-w-[200px] flex items-center gap-1">
-            <Store class="w-3 h-3 text-emerald-400 shrink-0" />
-            <span class="truncate">{activeBranchName}</span>
-          </p>
-        {/if}
+        <p class="text-[11px] text-slate-400 truncate max-w-[220px] flex items-center gap-1" title="Cabang aktif opname">
+          <Store class="w-3 h-3 text-emerald-400 shrink-0" />
+          <span class="truncate">{activeBranchName}</span>
+        </p>
       </div>
     </div>
 

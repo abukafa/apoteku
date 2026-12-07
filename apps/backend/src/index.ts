@@ -21,6 +21,36 @@ import { rbacGuard } from "./middleware/rbac.guard.js";
 
 const PORT = Number(process.env.PORT || 3001);
 
+const ALLOWED_TLS_BASE_DOMAINS = (process.env.ALLOWED_TLS_BASE_DOMAINS || "apoteku.id")
+  .split(",")
+  .map((d) => d.trim().toLowerCase())
+  .filter(Boolean);
+
+const EXTRA_ALLOWED_TLS_HOSTS = new Set(
+  (process.env.EXTRA_ALLOWED_TLS_HOSTS || "139-190-110-21.sslip.io")
+    .split(",")
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean)
+);
+
+const SUBDOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+function isAllowedTlsDomain(rawDomain?: string): boolean {
+  const domain = String(rawDomain || "").trim().toLowerCase().replace(/\.$/, "");
+  if (!domain || domain.length > 253) return false;
+  if (EXTRA_ALLOWED_TLS_HOSTS.has(domain)) return true;
+
+  for (const base of ALLOWED_TLS_BASE_DOMAINS) {
+    if (domain === base) return true;
+    const suffix = `.${base}`;
+    if (domain.endsWith(suffix)) {
+      const sub = domain.slice(0, -suffix.length);
+      if (SUBDOMAIN_LABEL_RE.test(sub)) return true;
+    }
+  }
+  return false;
+}
+
 // Ensure uploads folder exists before staticPlugin mounts
 if (!existsSync(UPLOADS_ROOT)) {
   mkdirSync(UPLOADS_ROOT, { recursive: true });
@@ -79,6 +109,15 @@ export const app = new Elysia()
       engine: "Bun + Elysia.js",
       timestamp: new Date().toISOString()
     };
+  })
+  .get("/internal/caddy-allow", ({ query, set }) => {
+    const domain = typeof query?.domain === "string" ? query.domain : "";
+    if (isAllowedTlsDomain(domain)) {
+      set.status = 200;
+      return "allowed";
+    }
+    set.status = 403;
+    return "denied";
   })
   .use(rbacGuard)
   .use(posRoutes)

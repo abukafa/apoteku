@@ -47,7 +47,7 @@
     <button
       type="button"
       onclick={onF2}
-      class="px-2.5 py-1 rounded-md bg-[#10b981] hover:bg-emerald-700 text-white font-bold text-[11px] shadow-2xs flex items-center gap-1 cursor-pointer"
+      class="px-2.5 py-1.5 rounded-md bg-[#10b981] hover:bg-emerald-700 text-white font-bold text-[11px] shadow-2xs flex items-center gap-1 cursor-pointer"
     >
       <kbd class="font-mono text-[9px] bg-emerald-800 text-emerald-100 px-1 py-0.2 rounded">F2</kbd>
       <span>Simpan</span>
@@ -70,7 +70,7 @@
     >
       <kbd class="font-mono text-[9px] bg-white px-1 py-0.2 rounded border border-emerald-300">F4</kbd>
       <Stethoscope class="w-3 h-3 text-emerald-600 inline" />
-      <span>Jasa / Tindakan</span>
+      <span>Jasa</span>
     </button>
 
     <button
@@ -99,7 +99,7 @@
       title="Daftar Draft Transaksi Kasir (F7)"
     >
       <kbd class="font-mono text-[9px] bg-white px-1 py-0.2 rounded border">F7</kbd>
-      <span>Daftar Draft ({heldCartsCount})</span>
+      <span>Draft ({heldCartsCount})</span>
     </button>
 
     <button

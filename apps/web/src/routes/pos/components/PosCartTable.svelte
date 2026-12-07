@@ -57,23 +57,23 @@
 <div class="flex-1 min-h-0 flex flex-col bg-white rounded-xl border border-slate-300 shadow-2xs overflow-hidden">
   <!-- TRANSACTION TABLE BODY (SCROLLABLE SPREADSHEET GRID) -->
   <div class="flex-1 min-h-0 overflow-auto scrollbar-minimalist">
-    <table class="w-full border-collapse text-left text-xs">
-      <thead class="bg-slate-100 text-slate-700 font-bold sticky top-0 z-10 border-b border-slate-300 text-[11px] select-none">
+    <table class="w-full border-collapse text-left text-[11px]">
+      <thead class="bg-slate-100 text-slate-700 font-bold sticky top-0 z-10 border-b border-slate-300 text-[10px] select-none">
         <tr>
-          <th class="px-2 py-2 text-center w-10 border-r border-slate-300">Rsp</th>
-          <th class="px-2 py-2 min-w-[260px] border-r border-slate-300">Nama Produk / Barcode</th>
-          <th class="px-2 py-2 w-24 border-r border-slate-300">Satuan</th>
-          <th class="px-2 py-2 min-w-[150px] border-r border-slate-300">Aturan Pakai (Signa)</th>
-          <th class="px-2 py-2 w-24 border-r border-slate-300">No. Batch</th>
-          <th class="px-2 py-2 w-24 border-r border-slate-300">Exp. Date</th>
-          <th class="px-2 py-2 text-center w-16 border-r border-slate-300">Qty</th>
-          <th class="px-2 py-2 text-right w-24 border-r border-slate-300">Harga Satuan</th>
-          <th class="px-2 py-2 text-center w-16 border-r border-slate-300">Disc %</th>
-          <th class="px-2 py-2 text-right w-24 border-r border-slate-300">Discount</th>
-          <th class="px-2 py-2 text-right w-20 border-r border-slate-300">Tuslah</th>
-          <th class="px-2 py-2 text-right w-20 border-r border-slate-300">Embalase</th>
-          <th class="px-2 py-2 text-right w-28 border-r border-slate-300">Jumlah Total</th>
-          <th class="px-2 py-2 text-center w-10">#</th>
+          <th class="px-1.5 py-1.5 text-center w-9 border-r border-slate-300">Rsp</th>
+          <th class="px-2 py-1.5 min-w-[260px] border-r border-slate-300">Nama Produk / Barcode</th>
+          <th class="px-1.5 py-1.5 w-24 border-r border-slate-300">Satuan</th>
+          <th class="px-2 py-1.5 min-w-[150px] border-r border-slate-300">Aturan Pakai (Signa)</th>
+          <!-- <th class="px-2 py-1.5 w-24 border-r border-slate-300">No. Batch</th>
+          <th class="px-2 py-1.5 w-24 border-r border-slate-300">Exp. Date</th> -->
+          <th class="px-1.5 py-1.5 text-center w-14 border-r border-slate-300">Qty</th>
+          <th class="px-2 py-1.5 text-right w-24 border-r border-slate-300">Harga Satuan</th>
+          <th class="px-1.5 py-1.5 text-center w-14 border-r border-slate-300">Disc %</th>
+          <th class="px-2 py-1.5 text-right w-24 border-r border-slate-300">Discount</th>
+          <th class="px-2 py-1.5 text-right w-20 border-r border-slate-300">Tuslah</th>
+          <th class="px-2 py-1.5 text-right w-20 border-r border-slate-300">Embalase</th>
+          <th class="px-2 py-1.5 text-right w-28 border-r border-slate-300">Jumlah Total</th>
+          <th class="px-1.5 py-1.5 text-center w-9">#</th>
         </tr>
       </thead>
       <tbody>
@@ -83,38 +83,38 @@
           {@const itemRowTotal = item.isVoided ? 0 : (item.quantity * item.unitPrice) - (item.discountAmount || 0) + (item.tuslahAmount || 0) + (item.embalaseAmount || 0)}
           <tr class="transition-colors border-b border-slate-200 {item.isVoided ? 'bg-rose-50/50 text-slate-400 opacity-75' : item.isZeroStockPending ? 'bg-amber-50/50 hover:bg-amber-50/70 focus-within:bg-amber-50/80' : 'hover:bg-blue-50/20 focus-within:bg-blue-50/30'}">
             <!-- 1. Rsp Checkbox Cell -->
-            <td class="p-0 h-9 w-10 text-center border-r border-slate-200 align-middle">
+            <td class="p-0 h-[27px] w-9 text-center border-r border-slate-200 align-middle leading-none">
               <input
                 type="checkbox"
                 disabled={item.isVoided || item.sku === 'SYS-JASA' || item.sku === 'SYS-ONGKIR'}
                 bind:checked={item.isPrescription}
                 onchange={() => onToggleRsp(idx)}
-                class="w-4 h-4 rounded text-[#0c2e7a] border-slate-300 focus:ring-0 focus:outline-none cursor-pointer disabled:opacity-40"
+                class="w-3.5 h-3.5 rounded text-[#0c2e7a] border-slate-300 focus:ring-0 focus:outline-none cursor-pointer disabled:opacity-40 align-middle"
                 title={item.sku === 'SYS-JASA' || item.sku === 'SYS-ONGKIR' ? 'Layanan/Ongkir (Bukan obat resep)' : 'Centang jika resep dokter (otomatis menerapkan tuslah/embalase)'}
               />
             </td>
 
             <!-- 2. Nama Produk Cell -->
-            <td class="p-0 h-9 px-2 border-r border-slate-200 align-middle">
+            <td class="p-0 h-[27px] px-2 border-r border-slate-200 align-middle">
               <div class="flex items-center justify-between">
-                <div class="flex items-center gap-1.5 truncate">
+                <div class="flex items-center gap-1 truncate">
                   {#if item.isZeroStockPending}
-                    <span class="flex-shrink-0 animate-pulse">⚠️</span>
+                    <span class="flex-shrink-0 animate-pulse text-[10px]">⚠️</span>
                   {:else if item.sku === 'SYS-JASA'}
-                    <span class="px-1.5 py-0.2 rounded text-[9px] bg-emerald-100 text-emerald-800 font-bold border border-emerald-200 flex-shrink-0">JASA</span>
+                    <span class="px-1 py-0 rounded text-[8.5px] bg-emerald-100 text-emerald-800 font-bold border border-emerald-200 flex-shrink-0 leading-tight">JASA</span>
                   {:else if item.sku === 'SYS-ONGKIR'}
-                    <span class="px-1.5 py-0.2 rounded text-[9px] bg-orange-100 text-orange-800 font-bold border border-orange-200 flex-shrink-0">ONGKIR</span>
+                    <span class="px-1 py-0 rounded text-[8.5px] bg-orange-100 text-orange-800 font-bold border border-orange-200 flex-shrink-0 leading-tight">ONGKIR</span>
                   {:else if product?.productType === 'BUNDLE'}
-                    <span class="px-1.5 py-0.2 rounded text-[9px] bg-purple-100 text-purple-800 font-bold border border-purple-200 flex-shrink-0">PAKET</span>
+                    <span class="px-1 py-0 rounded text-[8.5px] bg-purple-100 text-purple-800 font-bold border border-purple-200 flex-shrink-0 leading-tight">PAKET</span>
                   {/if}
-                  <span class="font-bold leading-tight truncate {item.isVoided ? 'line-through text-slate-400' : 'text-slate-900'}">{item.name}</span>
+                  <span class="font-bold text-[11px] leading-tight truncate {item.isVoided ? 'line-through text-slate-400' : 'text-slate-900'}">{item.name}</span>
                 </div>
-                <span class="text-[10px] text-slate-400 font-mono ml-1.5 flex-shrink-0">{item.sku}</span>
+                <span class="text-[9.5px] text-slate-400 font-mono ml-1.5 flex-shrink-0">{item.sku}</span>
               </div>
             </td>
 
             <!-- 3. Satuan Dropdown Cell -->
-            <td class="p-0 h-9 w-24 border-r border-slate-200 relative focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
+            <td class="p-0 h-[27px] w-24 border-r border-slate-200 relative focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
               {#if product && product.units.length > 1}
                 <select
                   data-cart-unit={idx}
@@ -131,7 +131,7 @@
                       onFocusSearchInput();
                     }
                   }}
-                  class="w-full h-full px-2 py-1 text-xs font-bold text-slate-800 bg-transparent border-0 outline-none focus:outline-none focus:ring-0 cursor-pointer"
+                  class="w-full h-full px-1.5 py-0 text-[11px] font-bold text-slate-800 bg-transparent border-0 outline-none focus:outline-none focus:ring-0 cursor-pointer leading-none"
                 >
                   {#each product.units as u}
                     <option value={u.unit}>{u.unit}</option>
@@ -153,7 +153,7 @@
                       onFocusSearchInput();
                     }
                   }}
-                  class="w-full h-full px-2 flex items-center font-semibold text-slate-700 outline-none focus:outline-none cursor-default"
+                  class="w-full h-full px-1.5 flex items-center text-[11px] font-semibold text-slate-700 outline-none focus:outline-none cursor-default leading-none"
                 >
                   {item.selectedUnit}
                 </div>
@@ -161,27 +161,27 @@
             </td>
 
             <!-- 4. Aturan Pakai (Signa) Cell -->
-            <td class="p-0 h-9 border-r border-slate-200 focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
+            <td class="p-0 h-[27px] border-r border-slate-200 focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
               <input
                 type="text"
                 bind:value={item.dosageInstruction}
                 placeholder={item.sku === "SYS-JASA" ? "Catatan tindakan..." : customerTypeDropdown === "prescription" ? "3 x 1 sehari..." : ""}
-                class="w-full h-full px-2 py-1 text-xs bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-800 placeholder:text-slate-300"
+                class="w-full h-full px-2 py-0 text-[11px] bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-800 placeholder:text-slate-300 leading-none"
               />
             </td>
 
             <!-- 5. No. Batch Cell -->
-            <td class="p-0 h-9 w-24 px-2 border-r border-slate-200 align-middle font-mono text-[11px] {item.isZeroStockPending ? 'text-amber-700 font-bold' : 'text-slate-700'} truncate">
+            <!-- <td class="p-0 h-[27px] w-24 px-2 border-r border-slate-200 align-middle font-mono text-[10px] {item.isZeroStockPending ? 'text-amber-700 font-bold' : 'text-slate-700'} truncate">
               {item.sku === 'SYS-JASA' || item.sku === 'SYS-ONGKIR' ? '-' : (item.selectedBatchNo || "REGULER")}
-            </td>
+            </td> -->
 
             <!-- 6. Exp. Date Cell -->
-            <td class="p-0 h-9 w-24 px-2 border-r border-slate-200 align-middle font-mono text-[11px] {item.isZeroStockPending ? 'text-amber-700 font-semibold' : 'text-slate-600'}">
+            <!-- <td class="p-0 h-[27px] w-24 px-2 border-r border-slate-200 align-middle font-mono text-[10px] {item.isZeroStockPending ? 'text-amber-700 font-semibold' : 'text-slate-600'}">
               {item.sku === 'SYS-JASA' || item.sku === 'SYS-ONGKIR' ? '-' : (item.selectedBatchExp || "-")}
-            </td>
+            </td> -->
 
             <!-- 7. Qty Input Cell -->
-            <td class="p-0 h-9 w-16 border-r border-slate-200 text-center focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
+            <td class="p-0 h-[27px] w-14 border-r border-slate-200 text-center focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
               <input
                 data-cart-qty={idx}
                 type="number"
@@ -217,65 +217,65 @@
                     onFocusSearchInput();
                   }
                 }}
-                class="cart-qty-input w-full h-full px-1 py-1 text-xs font-mono font-bold text-center bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-900"
+                class="cart-qty-input w-full h-full px-1 py-0 text-[11px] font-mono font-bold text-center bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-900 leading-none"
               />
             </td>
 
             <!-- 8. Harga Satuan Cell -->
-            <td class="p-0 h-9 w-24 px-2 border-r border-slate-200 text-right align-middle font-mono text-slate-800">
+            <td class="p-0 h-[27px] w-24 px-2 border-r border-slate-200 text-right align-middle font-mono text-[11px] text-slate-800">
               {Math.round(item.unitPrice).toLocaleString("id-ID")}
             </td>
 
             <!-- 9. Disc % Input Cell -->
-            <td class="p-0 h-9 w-16 border-r border-slate-200 text-center focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
+            <td class="p-0 h-[27px] w-14 border-r border-slate-200 text-center focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
               <input
                 type="number"
                 min="0"
                 max="100"
                 value={item.discountPercent}
                 oninput={(e) => onUpdateDiscountPercent(idx, Number(e.currentTarget.value))}
-                class="w-full h-full px-1 py-1 text-xs font-mono text-center bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-900"
+                class="w-full h-full px-1 py-0 text-[11px] font-mono text-center bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-900 leading-none"
               />
             </td>
 
             <!-- 10. Discount Rp Input Cell -->
-            <td class="p-0 h-9 w-24 border-r border-slate-200 text-right focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
+            <td class="p-0 h-[27px] w-24 border-r border-slate-200 text-right focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
               <input
                 type="number"
                 min="0"
                 value={item.discountAmount}
                 oninput={(e) => onUpdateDiscountAmount(idx, Number(e.currentTarget.value))}
-                class="w-full h-full px-2 py-1 text-xs font-mono text-right bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-900"
+                class="w-full h-full px-2 py-0 text-[11px] font-mono text-right bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-900 leading-none"
               />
             </td>
 
             <!-- 11. Tuslah Rp Input Cell -->
-            <td class="p-0 h-9 w-20 border-r border-slate-200 text-right focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
+            <td class="p-0 h-[27px] w-20 border-r border-slate-200 text-right focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
               <input
                 type="number"
                 min="0"
                 bind:value={item.tuslahAmount}
-                class="w-full h-full px-2 py-1 text-xs font-mono text-right bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-900"
+                class="w-full h-full px-2 py-0 text-[11px] font-mono text-right bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-900 leading-none"
               />
             </td>
 
             <!-- 12. Embalase Rp Input Cell -->
-            <td class="p-0 h-9 w-20 border-r border-slate-200 text-right focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
+            <td class="p-0 h-[27px] w-20 border-r border-slate-200 text-right focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
               <input
                 type="number"
                 min="0"
                 bind:value={item.embalaseAmount}
-                class="w-full h-full px-2 py-1 text-xs font-mono text-right bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-900"
+                class="w-full h-full px-2 py-0 text-[11px] font-mono text-right bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-900 leading-none"
               />
             </td>
 
             <!-- 13. Jumlah Total Row Cell -->
-            <td class="p-0 h-9 w-28 px-2 border-r border-slate-200 text-right align-middle font-mono font-black text-slate-900">
+            <td class="p-0 h-[27px] w-28 px-2 border-r border-slate-200 text-right align-middle font-mono text-[11px] font-black text-slate-900">
               {Math.round(itemRowTotal).toLocaleString("id-ID")}
             </td>
 
             <!-- 14. Action Cell (Nolkan / Pulihkan) -->
-            <td class="p-0 h-9 w-10 text-center align-middle">
+            <td class="p-0 h-[27px] w-9 text-center align-middle">
               {#if item.isVoided}
                 <button
                   type="button"
@@ -283,7 +283,7 @@
                   class="w-full h-full flex items-center justify-center text-blue-600 hover:text-blue-800 hover:bg-blue-50/80 transition-colors cursor-pointer"
                   title="Pulihkan kembali baris obat ini (Undo)"
                 >
-                  <RotateCcw class="w-3.5 h-3.5" />
+                  <RotateCcw class="w-3 h-3" />
                 </button>
               {:else}
                 <button
@@ -292,7 +292,7 @@
                   class="w-full h-full flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50/60 transition-colors cursor-pointer"
                   title="Nolkan / Batalkan baris obat ini (Audit Void)"
                 >
-                  <Ban class="w-3.5 h-3.5" />
+                  <Ban class="w-3 h-3" />
                 </button>
               {/if}
             </td>
@@ -302,14 +302,14 @@
         <!-- 2. BARIS INPUT OBAT LANGSUNG DI TABEL (ACTIVE EDITABLE ROW) -->
         <tr class="bg-blue-50/20 focus-within:bg-blue-50/40 border-b border-slate-200 transition-colors">
           <!-- 1. Row Index Indicator Cell -->
-          <td class="p-0 h-9 w-10 text-center border-r border-slate-200 align-middle">
-            <span class="text-[10px] font-mono font-bold text-blue-600">+{cart.length + 1}</span>
+          <td class="p-0 h-[27px] w-9 text-center border-r border-slate-200 align-middle leading-none">
+            <span class="text-[9.5px] font-mono font-bold text-blue-600">+{cart.length + 1}</span>
           </td>
 
           <!-- 2. Nama Produk / Barcode Cell with Autocomplete Dropdown -->
-          <td class="p-0 h-9 border-r border-slate-200 relative focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
+          <td class="p-0 h-[27px] border-r border-slate-200 relative focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
             <div class="relative w-full h-full flex items-center">
-              <Search class="w-3.5 h-3.5 text-blue-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search class="w-3 h-3 text-blue-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 bind:this={fastSearchInputEl}
                 type="text"
@@ -323,7 +323,7 @@
                 }}
                 onkeydown={onFastSearchKeydown}
                 placeholder="Ketik nama obat / jasa klinik / scan barcode..."
-                class="w-full h-full pl-7 pr-6 text-xs font-semibold bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-blue-950 placeholder:text-slate-400"
+                class="w-full h-full pl-6 pr-6 py-0 text-[11px] font-semibold bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-blue-950 placeholder:text-slate-400 leading-none"
               />
               {#if fastSearchQuery}
                 <button
@@ -336,7 +336,7 @@
                   }}
                   class="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                 >
-                  <X class="w-3.5 h-3.5" />
+                  <X class="w-3 h-3" />
                 </button>
               {/if}
             </div>
@@ -404,40 +404,40 @@
           </td>
 
           <!-- 3. Satuan Placeholder Cell -->
-          <td class="p-0 h-9 border-r border-slate-200 px-2 align-middle text-slate-400 font-mono text-[11px]">-</td>
+          <td class="p-0 h-[27px] border-r border-slate-200 px-1.5 align-middle text-slate-400 font-mono text-[10px]">-</td>
 
           <!-- 4. Aturan Pakai Placeholder Cell -->
-          <td class="p-0 h-9 border-r border-slate-200 px-2 align-middle text-slate-300 text-[11px] italic">Signa di baris</td>
+          <td class="p-0 h-[27px] border-r border-slate-200 px-2 align-middle text-slate-300 text-[10px] italic">Signa di baris</td>
 
           <!-- 5. No. Batch Placeholder Cell -->
-          <td class="p-0 h-9 border-r border-slate-200 px-2 align-middle text-slate-400 font-mono text-[11px]">-</td>
+          <!-- <td class="p-0 h-[27px] border-r border-slate-200 px-2 align-middle text-slate-400 font-mono text-[10px]">-</td> -->
 
           <!-- 6. Exp. Date Placeholder Cell -->
-          <td class="p-0 h-9 border-r border-slate-200 px-2 align-middle text-slate-400 font-mono text-[11px]">-</td>
+          <!-- <td class="p-0 h-[27px] border-r border-slate-200 px-2 align-middle text-slate-400 font-mono text-[10px]">-</td> -->
 
           <!-- 7. Qty Placeholder Cell -->
-          <td class="p-0 h-9 border-r border-slate-200 text-center align-middle text-slate-400 font-mono text-xs">1</td>
+          <td class="p-0 h-[27px] border-r border-slate-200 text-center align-middle text-slate-400 font-mono text-[11px]">1</td>
 
           <!-- 8. Harga Satuan Placeholder Cell -->
-          <td class="p-0 h-9 border-r border-slate-200 px-2 text-right align-middle text-slate-400 font-mono text-xs">0</td>
+          <td class="p-0 h-[27px] border-r border-slate-200 px-2 text-right align-middle text-slate-400 font-mono text-[11px]">0</td>
 
           <!-- 9. Disc % Placeholder Cell -->
-          <td class="p-0 h-9 border-r border-slate-200 text-center align-middle text-slate-400 font-mono text-xs">0%</td>
+          <td class="p-0 h-[27px] border-r border-slate-200 text-center align-middle text-slate-400 font-mono text-[11px]">0%</td>
 
           <!-- 10. Discount Placeholder Cell -->
-          <td class="p-0 h-9 border-r border-slate-200 px-2 text-right align-middle text-slate-400 font-mono text-xs">0</td>
+          <td class="p-0 h-[27px] border-r border-slate-200 px-2 text-right align-middle text-slate-400 font-mono text-[11px]">0</td>
 
           <!-- 11. Tuslah Placeholder Cell -->
-          <td class="p-0 h-9 border-r border-slate-200 px-2 text-right align-middle text-slate-400 font-mono text-xs">0</td>
+          <td class="p-0 h-[27px] border-r border-slate-200 px-2 text-right align-middle text-slate-400 font-mono text-[11px]">0</td>
 
           <!-- 12. Embalase Placeholder Cell -->
-          <td class="p-0 h-9 border-r border-slate-200 px-2 text-right align-middle text-slate-400 font-mono text-xs">0</td>
+          <td class="p-0 h-[27px] border-r border-slate-200 px-2 text-right align-middle text-slate-400 font-mono text-[11px]">0</td>
 
           <!-- 13. Jumlah Total Placeholder Cell -->
-          <td class="p-0 h-9 border-r border-slate-200 px-2 text-right align-middle text-slate-400 font-mono text-xs font-bold">0</td>
+          <td class="p-0 h-[27px] border-r border-slate-200 px-2 text-right align-middle text-slate-400 font-mono text-[11px] font-bold">0</td>
 
           <!-- 14. Action Placeholder Cell -->
-          <td class="p-0 h-9 text-center align-middle text-slate-300">-</td>
+          <td class="p-0 h-[27px] text-center align-middle text-slate-300">-</td>
         </tr>
 
         <!-- 3. HELPER JIKA KERANJANG MASIH KOSONG -->

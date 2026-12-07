@@ -66,9 +66,9 @@
             <tr>
               <th class="py-2 px-2.5 text-center w-8">No</th>
               <th class="py-2 px-2.5 text-left">Nama Obat / Zat Aktif / Bentuk Sediaan</th>
-              <th class="py-2 px-2.5 text-center w-20">Satuan</th>
               <th class="py-2 px-2.5 text-center w-16">Jumlah</th>
-              <th class="py-2 px-2.5 text-right w-24">Estimasi HNA</th>
+              <th class="py-2 px-2.5 text-center w-20">Satuan</th>
+              <!-- <th class="py-2 px-2.5 text-right w-24">Estimasi HNA</th> -->
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
@@ -77,27 +77,19 @@
                 <tr>
                   <td class="py-2 px-2.5 text-center text-slate-500 font-mono">{idx + 1}</td>
                   <td class="py-2 px-2.5 font-medium text-slate-900">{item.productName}</td>
-                  <td class="py-2 px-2.5 text-center text-slate-600">{item.unit}</td>
                   <td class="py-2 px-2.5 text-center font-mono font-bold text-slate-900">{item.qty}</td>
-                  <td class="py-2 px-2.5 text-right font-mono text-slate-700">{formatRupiah(item.estimatedHna * item.qty)}</td>
+                  <td class="py-2 px-2.5 text-center text-slate-600">{item.unit}</td>
+                  <!-- <td class="py-2 px-2.5 text-right font-mono text-slate-700">{formatRupiah(item.estimatedHna * item.qty)}</td> -->
                 </tr>
               {/each}
-            {:else}
-              <tr>
-                <td class="py-2 px-2.5 text-center font-mono text-slate-500">1</td>
-                <td class="py-2 px-2.5 font-medium text-slate-900">Amoxicillin 500mg Kaplet</td>
-                <td class="py-2 px-2.5 text-center text-slate-600">BOX</td>
-                <td class="py-2 px-2.5 text-center font-mono font-bold text-slate-900">5</td>
-                <td class="py-2 px-2.5 text-right font-mono text-slate-700">{formatRupiah(sp.estimatedAmount)}</td>
-              </tr>
             {/if}
           </tbody>
-          <tfoot class="bg-slate-50 font-bold border-t border-slate-200">
+          <!-- <tfoot class="bg-slate-50 font-bold border-t border-slate-200">
             <tr>
               <td colspan="4" class="py-2 px-2.5 text-right text-slate-700">Total Perkiraan Pesanan:</td>
               <td class="py-2 px-2.5 text-right font-mono text-brand-blue">{formatRupiah(sp.estimatedAmount)}</td>
             </tr>
-          </tfoot>
+          </tfoot> -->
         </table>
       </div>
 

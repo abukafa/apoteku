@@ -87,7 +87,7 @@ export class PosState {
   serviceFee = $state(0);
   serviceFeeNote = $state("");
   shippingCost = $state(0);
-  isTaxApplied = $state(false);
+  isTaxApplied = $state(true);
   invoiceDiscountPercent = $state(0);
 
   // Payments
@@ -98,7 +98,6 @@ export class PosState {
   qrisRef = $state("");
   qrisCountdown = $state(180);
   qrisStatus = $state("WAITING");
-  isDisplayKembali = $state(false);
 
   // Held & Autosave
   heldCarts = $state<HeldCart[]>([]);
@@ -206,6 +205,11 @@ export class PosState {
 
   changeAmount = $derived(
     this.selectedPaymentMethod === "CASH" ? Math.max(0, this.cashPaid - this.totals.grandTotal) : 0
+  );
+  isDisplayKembali = $derived(
+    this.selectedPaymentMethod === "CASH" &&
+      this.totals.grandTotal > 0 &&
+      this.cashPaid >= this.totals.grandTotal
   );
   shiftExpectedCash = $derived(
     Math.max(0, this.shiftInitialCash + this.shiftCashSales + this.shiftPettyCashIn - this.shiftPettyCashOut - this.shiftCashRefunds)
@@ -484,6 +488,7 @@ export class PosState {
     this.tempoDueDate = "";
     this.selectedPaymentMethod = "CASH";
     this.shippingCost = 0;
+    this.isTaxApplied = true;
     this.serviceFee = 0;
     this.serviceFeeNote = "";
     if (typeof window !== "undefined") {

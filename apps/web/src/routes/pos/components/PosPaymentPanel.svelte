@@ -33,7 +33,7 @@
     customerTypeDropdown = "general",
     shippingCost = 0,
     courierName = "",
-    isTaxApplied = $bindable(false),
+    isTaxApplied = $bindable(true),
     onCheckoutSubmit,
     onInitQris,
     onSimulateQrisSuccess,
@@ -306,9 +306,9 @@
       <span>Pembulatan Kasir:</span>
       <span class="font-mono text-slate-600">Rp {totals.roundingDifference.toLocaleString("id-ID")}</span>
     </div>
-    <div class="flex justify-between text-slate-800 font-black border-t border-slate-100 pt-1 text-sm">
+    <div class="flex justify-between text-slate-600 font-black">
       <span>TOTAL TAGIHAN:</span>
-      <span class="font-mono text-[#0c2e7a]">Rp {totals.grandTotal.toLocaleString("id-ID")}</span>
+      <span class="font-black text-[#0c2e7a]">Rp {totals.grandTotal.toLocaleString("id-ID")}</span>
     </div>
   </div>
 </div>

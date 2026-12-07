@@ -1,4 +1,5 @@
 import { browser } from "$app/environment";
+import { generateUuid } from "$lib/utils/uuid";
 import { goto } from "$app/navigation";
 import { api } from "../services/api";
 import { alertStore } from "./alertStore.svelte";
@@ -85,9 +86,7 @@ export class AuthState {
   preferredBranchName = $state<string>("");
   preferredAnalyticsBranchId = $state<string>("");
 
-  private tabId: string = typeof crypto !== "undefined" && crypto.randomUUID
-    ? crypto.randomUUID()
-    : Math.random().toString(36).substring(2, 10);
+  private tabId: string = generateUuid();
   private syncChannel: BroadcastChannel | null = null;
   private isProcessingSync: boolean = false;
 

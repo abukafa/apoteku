@@ -10,6 +10,7 @@
   import { handlePosKeydown, handlePosKeyup, type PosKeyNavContext } from "./keyboardNav";
   import { PosState } from "./posController.svelte";
   import { generateInvoiceNo } from "./utils";
+  import { generateUuid } from "$lib/utils/uuid";
 
   import PosMobileBlocker from "./components/PosMobileBlocker.svelte";
   import PosHeader from "./components/PosHeader.svelte";
@@ -111,7 +112,7 @@
       saveStoredHeldCarts(pos.heldCarts);
       pos.clearCart();
       pos.currentInvoiceNo = generateInvoiceNo(pos.customerTypeDropdown);
-      pos.currentTransactionId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "01931818-" + Date.now().toString(16).padStart(12, "0");
+      pos.currentTransactionId = generateUuid();
       alertStore.toast("Draft disimpan ke antrean kasir (F7).", "success", "Draft Tersimpan");
       if (pos.customerTypeDropdown === "general" && !pos.isTerminalLocked) {
         pos.focusSearchInput();

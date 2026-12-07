@@ -2,6 +2,7 @@ import { browser } from "$app/environment";
 import { localDb, type LocalPendingSale } from "@apoteku/db/client-indexeddb";
 import { api } from "../services/api.js";
 import { alertStore } from "./alertStore.svelte.js";
+import { generateUuid, isValidUuid } from "$lib/utils/uuid";
 
 function normalizeCustomerType(raw: any): "UMUM" | "RESEP" | "GROSIR" | "MEMBER" | "DELIVERY" {
   if (!raw || typeof raw !== "string") return "UMUM";
@@ -94,8 +95,9 @@ export class NetworkState {
       cleanPayload = { ...sale.payload };
     }
 
+    const safeSaleId = isValidUuid(sale.id) ? sale.id : generateUuid();
     const pendingItem: LocalPendingSale = {
-      id: sale.id,
+      id: safeSaleId,
       invoiceNo: sale.invoiceNo,
       payload: cleanPayload,
       createdAt: sale.createdAt || new Date().toISOString(),
@@ -217,7 +219,6 @@ export class NetworkState {
 
         // Pecah (split) item per nomor batch hasil alokasi FEFO
         const trxItems: any[] = [];
-        let seq = 1;
 
         for (const it of (p.items || [])) {
           const itemLocationId =
@@ -241,10 +242,7 @@ export class NetworkState {
           // 1. KASUS KHUSUS: Baris obat dinolkan / di-void di keranjang kasir (Log Audit Fraud Prevention)
           if (isItemVoided) {
             trxItems.push({
-              id:
-                typeof crypto !== "undefined" && crypto.randomUUID
-                  ? crypto.randomUUID()
-                  : `01931818-a000-7000-8000-${String(seq++).padStart(12, "0")}`,
+              id: generateUuid(),
               productId: it.productId,
               sku: it.sku,
               productName: it.name,
@@ -270,10 +268,7 @@ export class NetworkState {
           // 1b. KASUS KHUSUS: Virtual Service Item (Biaya Jasa & Tindakan Klinik — tanpa potongan stok)
           if (isServiceItem) {
             trxItems.push({
-              id:
-                typeof crypto !== "undefined" && crypto.randomUUID
-                  ? crypto.randomUUID()
-                  : `01931818-a000-7000-8000-${String(seq++).padStart(12, "0")}`,
+              id: generateUuid(),
               productId: it.productId,
               sku: it.sku || "SYS-JASA",
               productName: it.name || "Biaya Jasa & Tindakan",
@@ -306,10 +301,7 @@ export class NetworkState {
           ) {
             // Kasus single batch lokal/fallback: gunakan kuantitas utuh yang dibeli kasir
             trxItems.push({
-              id:
-                typeof crypto !== "undefined" && crypto.randomUUID
-                  ? crypto.randomUUID()
-                  : `01931818-a000-7000-8000-${String(seq++).padStart(12, "0")}`,
+              id: generateUuid(),
               productId: it.productId,
               batchId: null,
               locationId: itemLocationId,
@@ -335,10 +327,7 @@ export class NetworkState {
                 const itemQty = batchQtyBase / mult;
                 const batchSubtotal = Math.round(itemQty * uPrice);
                 trxItems.push({
-                  id:
-                    typeof crypto !== "undefined" && crypto.randomUUID
-                      ? crypto.randomUUID()
-                      : `01931818-a000-7000-8000-${String(seq++).padStart(12, "0")}`,
+                  id: generateUuid(),
                   productId: it.productId,
                   batchId: b.batchId && b.batchId !== "batch-local-01" ? b.batchId : null,
                   locationId: itemLocationId,
@@ -366,10 +355,7 @@ export class NetworkState {
               const deficitSubtotal = Math.round(deficitQty * uPrice);
 
               trxItems.push({
-                id:
-                  typeof crypto !== "undefined" && crypto.randomUUID
-                    ? crypto.randomUUID()
-                    : `01931818-a000-7000-8000-${String(seq++).padStart(12, "0")}`,
+                id: generateUuid(),
                 productId: it.productId,
                 batchId: null,
                 locationId: itemLocationId,
@@ -390,10 +376,7 @@ export class NetworkState {
           } else {
             const singleQtyBase = (it.quantity || 1) * mult;
             trxItems.push({
-              id:
-                typeof crypto !== "undefined" && crypto.randomUUID
-                  ? crypto.randomUUID()
-                  : `01931818-a000-7000-8000-${String(seq++).padStart(12, "0")}`,
+              id: generateUuid(),
               productId: it.productId,
               batchId: null,
               locationId: itemLocationId,
@@ -457,25 +440,60 @@ export class NetworkState {
         };
       });
 
-      await api.pos.syncSales({
+      const syncRes = await api.pos.syncSales({
         branchId,
         cashierShiftId,
         transactions
       });
 
-      // Mark synced items in Dexie
+      const resultList: Array<any> = Array.isArray(syncRes?.results) ? syncRes.results : [];
+      const resultByClientId = new Map(resultList.map((r) => [r.clientTransactionId, r]));
+
+      let syncedOkCount = 0;
+      let failedSyncCount = 0;
+      let firstErrorMessage = "";
+
+      // Hanya tandai synced = 1 jika server benar-benar mengonfirmasi tersimpan
       for (const item of unsynced) {
-        await localDb.pendingSales.update(item.id, { synced: 1 });
+        const resItem = resultByClientId.get(item.id);
+        const isConfirmed = resItem
+          ? resItem.status === "SYNCED" || resItem.status === "ALREADY_EXISTS" || resItem.status === "CANCELLED"
+          : syncRes?.success !== false;
+
+        if (isConfirmed) {
+          await localDb.pendingSales.update(item.id, { synced: 1, lastError: null });
+          syncedOkCount++;
+        } else {
+          failedSyncCount++;
+          const errMsg = resItem?.errorMessage || syncRes?.error || "Gagal menyimpan transaksi di server";
+          if (!firstErrorMessage) firstErrorMessage = errMsg;
+          await localDb.pendingSales.update(item.id, {
+            synced: 0,
+            retryCount: (item.retryCount || 0) + 1,
+            lastError: errMsg
+          });
+        }
       }
+
       await this.refreshPendingCount();
-      this.lastSyncTime = new Date().toLocaleTimeString("id-ID");
-      this.syncMessage = `${unsynced.length} transaksi offline berhasil disinkronkan!`;
-      alertStore.toast({
-        title: "Sinkronisasi Berhasil",
-        message: `${unsynced.length} transaksi offline disinkronkan ke server.`,
-        type: "success",
-        duration: 3500
-      });
+      if (failedSyncCount > 0) {
+        this.syncMessage = `${failedSyncCount} transaksi gagal disinkronkan (${firstErrorMessage})`;
+        alertStore.toast({
+          title: "Sinkronisasi Gagal",
+          message: `${failedSyncCount} nota belum masuk ke server: ${firstErrorMessage}`,
+          type: "warning",
+          duration: 6000
+        });
+      } else {
+        this.lastSyncTime = new Date().toLocaleTimeString("id-ID");
+        this.syncMessage = `${syncedOkCount} transaksi offline berhasil disinkronkan!`;
+        alertStore.toast({
+          title: "Sinkronisasi Berhasil",
+          message: `${syncedOkCount} transaksi offline disinkronkan ke server.`,
+          type: "success",
+          duration: 3500
+        });
+      }
     } catch (err: any) {
       console.warn("[NetworkStore] Sync error:", err);
       if (typeof navigator !== "undefined" && !navigator.onLine) {

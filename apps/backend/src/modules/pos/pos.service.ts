@@ -569,6 +569,7 @@ export class PosService {
     } catch (_) {}
 
     for (const trx of payload.transactions) {
+      const serverTrxId = isValidUuid(trx.id) ? trx.id : crypto.randomUUID();
       try {
         // 1. Idempotency & Lifecycle check: cek apakah ID transaksi atau nomor invoice sudah ada di DB
         let existingTrx: any[] = [];
@@ -581,7 +582,7 @@ export class PosService {
             .from(schema.salesTransactions)
             .where(
               or(
-                eq(schema.salesTransactions.id, trx.id),
+                eq(schema.salesTransactions.id, serverTrxId),
                 trx.invoiceNo
                   ? eq(schema.salesTransactions.invoiceNo, trx.invoiceNo)
                   : sql`false`
@@ -674,19 +675,20 @@ export class PosService {
 
         // Jika status transaksi adalah CANCELLED (draft dibatalkan/dibersihkan di kasir)
         if (newStatus === "CANCELLED") {
+          const targetCancelId = existingTrx[0]?.id || serverTrxId;
           if (existingTrx.length > 0) {
             // Hapus baris item dan header draft dari database agar tidak mengotori buku penjualan dengan faktur VOID palsu
             await db
               .delete(schema.salesTransactionItems)
-              .where(eq(schema.salesTransactionItems.transactionId, trx.id));
+              .where(eq(schema.salesTransactionItems.transactionId, targetCancelId));
             await db
               .delete(schema.salesTransactions)
-              .where(eq(schema.salesTransactions.id, trx.id));
+              .where(eq(schema.salesTransactions.id, targetCancelId));
           }
           processedCount++;
           results.push({
             clientTransactionId: trx.id,
-            serverTransactionId: trx.id,
+            serverTransactionId: targetCancelId,
             invoiceNo: trx.invoiceNo,
             status: "CANCELLED",
             errorMessage: "Draft transaksi kasir dibatalkan dan dibersihkan dari server."
@@ -723,6 +725,7 @@ export class PosService {
           rawPayment === "TEMPO" ? "TEMPO" :
           "CASH";
 
+        const effectiveTrxId = existingTrx[0]?.id || serverTrxId;
         try {
           if (existingTrx.length > 0) {
             // Update transaksi draft/parkir yang sudah ada sebelumnya
@@ -757,16 +760,16 @@ export class PosService {
                 voidedBy: voidedByVal,
                 syncedAt: new Date()
               })
-              .where(eq(schema.salesTransactions.id, trx.id));
+              .where(eq(schema.salesTransactions.id, effectiveTrxId));
 
             // Hapus baris item lama agar tersinkronisasi bersih dengan baris item terbaru
             await db
               .delete(schema.salesTransactionItems)
-              .where(eq(schema.salesTransactionItems.transactionId, trx.id));
+              .where(eq(schema.salesTransactionItems.transactionId, effectiveTrxId));
           } else {
             // Insert baru
             await db.insert(schema.salesTransactions).values({
-              id: trx.id,
+              id: effectiveTrxId,
               tenantId,
               branchId: payload.branchId,
               cashierShiftId: validShiftId,
@@ -918,7 +921,7 @@ export class PosService {
 
             await db.insert(schema.salesTransactionItems).values({
               id: validItemId,
-              transactionId: trx.id,
+              transactionId: effectiveTrxId,
               productId: validProductId,
               lineNo: lineNo++,
               batchId: validBatchId,
@@ -1023,7 +1026,7 @@ export class PosService {
                     mutationType: "POS_SALE",
                     quantityBase: String(-compRequiredQtyBase),
                     costPerUnit: "0",
-                    referenceId: trx.id,
+                    referenceId: effectiveTrxId,
                     notes: `Penjualan paket ${trx.invoiceNo} (${prodRec?.name || "Paket"} -> komponen)`,
                     createdBy: cashierAuditUserId
                   });
@@ -1087,7 +1090,7 @@ export class PosService {
                     mutationType: "DEFICIT_OVERSELL",
                     quantityBase: String(-deficitQty),
                     costPerUnit: "0",
-                    referenceId: trx.id,
+                    referenceId: effectiveTrxId,
                     notes: `Oversell offline: deficit ${deficitQty} base units pada transaksi ${trx.invoiceNo}`,
                     createdBy: cashierAuditUserId
                   });
@@ -1139,7 +1142,7 @@ export class PosService {
                     mutationType: "POS_SALE",
                     quantityBase: String(-item.qtyBase),
                     costPerUnit: "0",
-                    referenceId: trx.id,
+                    referenceId: effectiveTrxId,
                     notes: `Penjualan POS nota ${trx.invoiceNo}`,
                     createdBy: cashierAuditUserId
                   });
@@ -1203,7 +1206,7 @@ export class PosService {
                 mutationType: mutation,
                 quantityBase: String(-item.qtyBase),
                 costPerUnit: "0",
-                referenceId: trx.id,
+                referenceId: effectiveTrxId,
                 notes: noteText,
                 createdBy: cashierAuditUserId
               });
@@ -1228,13 +1231,13 @@ export class PosService {
               const existingProfile = await db
                 .select({ id: schema.prescriptionProfiles.id })
                 .from(schema.prescriptionProfiles)
-                .where(eq(schema.prescriptionProfiles.transactionId, trx.id))
+                .where(eq(schema.prescriptionProfiles.transactionId, effectiveTrxId))
                 .limit(1);
 
               if (existingProfile.length === 0) {
                 await db.insert(schema.prescriptionProfiles).values({
                   tenantId,
-                  transactionId: trx.id,
+                  transactionId: effectiveTrxId,
                   prescriptionType: "NON_RACIKAN",
                   etiketType: "PUTIH",
                   signa: trx.items?.find((i) => i.dosageRules)?.dosageRules || "3 x Sehari 1",
@@ -1253,18 +1256,19 @@ export class PosService {
                     status: finalStatus === "COMPLETED" ? "DISPENSED" : "DRAFT",
                     updatedAt: new Date()
                   })
-                  .where(eq(schema.prescriptionProfiles.transactionId, trx.id));
+                  .where(eq(schema.prescriptionProfiles.transactionId, effectiveTrxId));
               }
             } catch (_) {}
           }
         } catch (dbErr) {
           console.error("[PosService] DB write error during transaction sync:", dbErr);
+          throw dbErr;
         }
 
         processedCount++;
         results.push({
           clientTransactionId: trx.id,
-          serverTransactionId: trx.id,
+          serverTransactionId: effectiveTrxId,
           invoiceNo: trx.invoiceNo,
           status: "SYNCED"
         });
@@ -1272,7 +1276,7 @@ export class PosService {
         failedCount++;
         results.push({
           clientTransactionId: trx.id,
-          serverTransactionId: trx.id,
+          serverTransactionId: serverTrxId,
           invoiceNo: trx.invoiceNo,
           status: "FAILED",
           errorMessage: err?.message || "Unknown synchronization failure"
@@ -1281,7 +1285,7 @@ export class PosService {
     }
 
     return {
-      success: true,
+      success: failedCount === 0,
       processedCount,
       duplicateCount,
       failedCount,

@@ -11,6 +11,10 @@ export interface ListNotificationsParams {
   category?: string;
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const toValidUuid = (val?: string | null): string | undefined =>
+  val && UUID_REGEX.test(val.trim()) ? val.trim() : undefined;
+
 export const notificationService = {
   /**
    * Mengambil daftar notifikasi untuk pengguna tertentu (personal + broadcast role/cabang)
@@ -37,9 +41,9 @@ export const notificationService = {
       return { notifications: [], unreadCount: 0 };
     }
 
-    // Resolve branch
-    let targetBranchId = rawBranchId;
-    if (!targetBranchId && userId) {
+    // Resolve branch (abaikan "ALL" atau nilai non-UUID)
+    let targetBranchId = toValidUuid(rawBranchId);
+    if (!targetBranchId && rawBranchId !== "ALL" && userId) {
       const [userRow] = await db
         .select({ branchId: schema.users.branchId })
         .from(schema.users)
@@ -191,7 +195,8 @@ export const notificationService = {
     userId?: string;
     role?: string;
   }) {
-    const { tenantId, branchId, userId, role = "ALL" } = params;
+    const { tenantId, branchId: rawBranchId, userId, role = "ALL" } = params;
+    const branchId = toValidUuid(rawBranchId);
     if (!userId) {
       return { success: false, error: "User ID diperlukan" };
     }
@@ -376,8 +381,8 @@ export const notificationService = {
     }
     if (!tenantId) return { synced: 0 };
 
-    let branchId = rawBranchId;
-    if (!branchId) {
+    let branchId = toValidUuid(rawBranchId);
+    if (!branchId && rawBranchId !== "ALL") {
       const [firstBranch] = await db.select({ id: schema.branches.id }).from(schema.branches).limit(1);
       branchId = firstBranch?.id;
     }
@@ -450,6 +455,7 @@ export const notificationService = {
       const lowStockProducts = await db
         .select({
           id: schema.products.id,
+          branchId: schema.branchStocks.branchId,
           name: schema.products.name,
           baseUnit: schema.products.baseUnit,
           minStock: schema.products.minStock,
@@ -487,7 +493,7 @@ export const notificationService = {
           const isZero = qtyNum <= 0;
           await db.insert(schema.notifications).values({
             tenantId,
-            branchId: branchId || null,
+            branchId: p.branchId || branchId || null,
             targetRole: "ALL",
             title: isZero ? `Stok Habis: ${p.name}` : `Stok Menipis: ${p.name}`,
             message: isZero
@@ -513,6 +519,7 @@ export const notificationService = {
       const expiringBatches = await db
         .select({
           productId: schema.products.id,
+          branchId: schema.branchBatchStocks.branchId,
           productName: schema.products.name,
           baseUnit: schema.products.baseUnit,
           batchNo: schema.productBatches.batchNo,
@@ -560,7 +567,7 @@ export const notificationService = {
 
           await db.insert(schema.notifications).values({
             tenantId,
-            branchId: branchId || null,
+            branchId: b.branchId || branchId || null,
             targetRole: "ALL",
             title: `Mendekati ED: ${b.productName}`,
             message: `Batch ${batchIdentifier} jatuh tempo ED pada ${expDateFormatted} (Sisa ${qtyVal} ${b.baseUnit}). Prioritaskan penjualan FEFO!`,
@@ -584,6 +591,7 @@ export const notificationService = {
       const dueInvoices = await db
         .select({
           id: schema.purchaseInvoices.id,
+          branchId: schema.purchaseInvoices.branchId,
           invoiceNumber: schema.purchaseInvoices.invoiceNumber,
           dueDate: schema.purchaseInvoices.dueDate,
           grandTotal: schema.purchaseInvoices.grandTotal,
@@ -626,7 +634,7 @@ export const notificationService = {
 
           await db.insert(schema.notifications).values({
             tenantId,
-            branchId: branchId || null,
+            branchId: inv.branchId || branchId || null,
             targetRole: "ALL",
             title: isOverdue ? `Faktur Lewat Jatuh Tempo: ${inv.invoiceNumber}` : `Faktur PBF Jatuh Tempo: ${inv.invoiceNumber}`,
             message: `Tagihan ${inv.supplierName || "PBF"} sebesar Rp ${totalRp} jatuh tempo pada ${dueDateFormatted}.`,
@@ -647,52 +655,51 @@ export const notificationService = {
     // 4. SCAN: MUTASI ANTAR-CABANG MASUK (TRANSFER IN PENDING)
     // ----------------------------------------------------
     try {
-      if (branchId) {
-        const pendingTransfers = await db
-          .select({
-            id: schema.stockTransfers.id,
-            transferNumber: schema.stockTransfers.transferNumber,
-            sourceBranchName: schema.branches.name
-          })
-          .from(schema.stockTransfers)
-          .leftJoin(schema.branches, eq(schema.stockTransfers.sourceBranchId, schema.branches.id))
+      const pendingTransfers = await db
+        .select({
+          id: schema.stockTransfers.id,
+          destBranchId: schema.stockTransfers.destBranchId,
+          transferNumber: schema.stockTransfers.transferNumber,
+          sourceBranchName: schema.branches.name
+        })
+        .from(schema.stockTransfers)
+        .leftJoin(schema.branches, eq(schema.stockTransfers.sourceBranchId, schema.branches.id))
+        .where(
+          and(
+            branchId ? eq(schema.stockTransfers.destBranchId, branchId) : sql`TRUE`,
+            inArray(schema.stockTransfers.status, ["PENDING", "IN_TRANSIT"])
+          )
+        )
+        .limit(2);
+
+      for (const tr of pendingTransfers) {
+        const [existing] = await db
+          .select({ id: schema.notifications.id })
+          .from(schema.notifications)
           .where(
             and(
-              eq(schema.stockTransfers.destBranchId, branchId),
-              inArray(schema.stockTransfers.status, ["PENDING", "IN_TRANSIT"])
+              eq(schema.notifications.tenantId, tenantId),
+              eq(schema.notifications.type, "TRANSFER_IN"),
+              sql`(${schema.notifications.metadata}->>'transferId') = ${tr.id}`,
+              sql`${schema.notifications.createdAt} >= (NOW() - INTERVAL '24 hours')`
             )
           )
-          .limit(2);
+          .limit(1);
 
-        for (const tr of pendingTransfers) {
-          const [existing] = await db
-            .select({ id: schema.notifications.id })
-            .from(schema.notifications)
-            .where(
-              and(
-                eq(schema.notifications.tenantId, tenantId),
-                eq(schema.notifications.type, "TRANSFER_IN"),
-                sql`(${schema.notifications.metadata}->>'transferId') = ${tr.id}`,
-                sql`${schema.notifications.createdAt} >= (NOW() - INTERVAL '24 hours')`
-              )
-            )
-            .limit(1);
-
-          if (!existing) {
-            await db.insert(schema.notifications).values({
-              tenantId,
-              branchId,
-              targetRole: "ALL",
-              title: `Mutasi Masuk: ${tr.transferNumber}`,
-              message: `Pengiriman stok dari ${tr.sourceBranchName || "Cabang Asal"} sedang menunggu verifikasi penerimaan barang.`,
-              category: "INVENTORY",
-              type: "TRANSFER_IN",
-              severity: "INFO",
-              actionUrl: "/pengiriman",
-              metadata: { transferId: tr.id, transferNumber: tr.transferNumber }
-            });
-            createdCount++;
-          }
+        if (!existing) {
+          await db.insert(schema.notifications).values({
+            tenantId,
+            branchId: tr.destBranchId || branchId || null,
+            targetRole: "ALL",
+            title: `Mutasi Masuk: ${tr.transferNumber}`,
+            message: `Pengiriman stok dari ${tr.sourceBranchName || "Cabang Asal"} sedang menunggu verifikasi penerimaan barang.`,
+            category: "INVENTORY",
+            type: "TRANSFER_IN",
+            severity: "INFO",
+            actionUrl: "/pengiriman",
+            metadata: { transferId: tr.id, transferNumber: tr.transferNumber }
+          });
+          createdCount++;
         }
       }
     } catch (e) {

@@ -4,6 +4,7 @@ import { alertStore } from "$lib/stores/alertStore.svelte";
 import { tenantStore } from "$lib/stores/tenantStore.svelte";
 import { networkStore } from "$lib/stores/networkStore.svelte";
 import { api } from "$lib/services/api";
+import { generateUuid } from "$lib/utils/uuid";
 import { mapCheckoutToThermalReceipt, triggerThermalPrint, type ThermalReceiptData } from "$lib/components/ui/ThermalReceiptSheet.svelte";
 import type {
   Product,
@@ -56,11 +57,7 @@ export class PosState {
 
   // Transaksi
   currentInvoiceNo = $state(generateInvoiceNo());
-  currentTransactionId = $state(
-    typeof crypto !== "undefined" && crypto.randomUUID
-      ? crypto.randomUUID()
-      : "01931818-" + Date.now().toString(16).padStart(12, "0")
-  );
+  currentTransactionId = $state(generateUuid());
   liveClock = $state(new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
   liveDate = $state(new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" }));
   customerTypeDropdown = $state<PriceTier>("general");
@@ -749,7 +746,7 @@ export class PosState {
       this.showReceiptModal = true;
       this.clearCart();
       this.currentInvoiceNo = generateInvoiceNo(this.customerTypeDropdown);
-      this.currentTransactionId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "01931818-" + Date.now().toString(16).padStart(12, "0");
+      this.currentTransactionId = generateUuid();
     } finally {
       this.isCompletingCheckout = false;
     }

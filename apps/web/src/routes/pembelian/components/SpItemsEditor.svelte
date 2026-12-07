@@ -3,6 +3,7 @@
   import Select from "$lib/components/ui/Select.svelte";
   import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
   import { alertStore } from "$lib/stores/alertStore.svelte";
+  import { generateUuid } from "$lib/utils/uuid";
   import { formatRupiah } from "@apoteku/core";
   import { resolvePurchaseUnitMeta, getSpCandidateUnits, type LastOrderResult } from "../utils";
   import type { SpItemRow } from "../types";
@@ -115,7 +116,7 @@
       items = [
         ...items,
         {
-          productId: prod?.id || crypto.randomUUID(),
+          productId: prod?.id || generateUuid(),
           productName: draftSpProductName,
           qty: Number(draftSpQty),
           unit: draftSpUnit,

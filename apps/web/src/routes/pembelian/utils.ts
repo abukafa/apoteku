@@ -1,4 +1,5 @@
 import { api } from "$lib/services/api";
+import { generateUuid } from "$lib/utils/uuid";
 import type { PurchaseInvoiceRecord, PurchaseOrderRecord } from "./types";
 
 export function getSpCandidateUnits(prod: any, includeAll = false): any[] {
@@ -139,7 +140,7 @@ export async function detectLastOrderForSp(
         const prod = products.find((p) => p.id === it.productId || p.name === it.productName);
         const meta = resolvePurchaseUnitMeta(prod, it.unit);
         return {
-          productId: it.productId || prod?.id || crypto.randomUUID(),
+          productId: it.productId || prod?.id || generateUuid(),
           productName: it.productName,
           unit: it.unit || meta.unit,
           qty: Math.max(1, Number(it.qty || it.qtyOrdered || 1)),
@@ -172,7 +173,7 @@ export async function detectLastOrderForSp(
         const prod = products.find((p) => p.id === it.productId || p.name === it.productName);
         const meta = resolvePurchaseUnitMeta(prod, it.unit);
         return {
-          productId: it.productId || prod?.id || crypto.randomUUID(),
+          productId: it.productId || prod?.id || generateUuid(),
           productName: it.productName,
           unit: it.unit || meta.unit,
           qty: Math.max(1, Number(it.qty || 1)),

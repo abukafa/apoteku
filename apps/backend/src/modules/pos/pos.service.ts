@@ -1260,7 +1260,28 @@ export class PosService {
               }
             } catch (_) {}
           }
-        } catch (dbErr) {
+        } catch (dbErr: any) {
+          const pgCode = dbErr?.code || dbErr?.cause?.code;
+          const pgConstraint = dbErr?.constraint_name || dbErr?.cause?.constraint_name || "";
+          const errMsg = String(dbErr?.message || dbErr?.cause?.message || "");
+          const isDuplicateSalesKey =
+            pgCode === "23505" &&
+            (pgConstraint === "sales_transactions_pkey" ||
+              pgConstraint === "uq_sales_invoice" ||
+              errMsg.includes("sales_transactions_pkey") ||
+              errMsg.includes("uq_sales_invoice"));
+
+          if (isDuplicateSalesKey) {
+            duplicateCount++;
+            results.push({
+              clientTransactionId: trx.id,
+              serverTransactionId: effectiveTrxId,
+              invoiceNo: trx.invoiceNo,
+              status: "ALREADY_EXISTS"
+            });
+            continue;
+          }
+
           console.error("[PosService] DB write error during transaction sync:", dbErr);
           throw dbErr;
         }

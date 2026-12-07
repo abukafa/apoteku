@@ -726,16 +726,12 @@ export class PosState {
         }
       };
 
-      // Simpan transaksi ke Dexie pendingSales (offline-first) dan sinkronkan ke server jika online
+      // Simpan transaksi ke Dexie pendingSales (offline-first); queueSale otomatis memicu sync jika online
       await networkStore.queueSale({
         id: this.currentTransactionId,
         invoiceNo: result.invoiceNumber,
         payload: result.payload
       });
-
-      if (networkStore.effectiveOnline) {
-        networkStore.syncPendingSales().catch((e) => console.warn("[POS] Sync sales error:", e));
-      }
 
       this.lastCheckoutResult = result;
       this.activeThermalReceipt = mapCheckoutToThermalReceipt(result, this.selectedBranch);

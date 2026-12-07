@@ -177,6 +177,9 @@ export class NetworkState {
   async syncPendingSales(isManual = false) {
     if (!browser || this.isSyncing || !this.effectiveOnline) return;
 
+    // Kunci sinkronisasi secara sinkron SEBELUM await pertama agar tidak terjadi double POST paralel
+    this.isSyncing = true;
+
     try {
       const unsynced = await localDb.pendingSales
         .where("synced")
@@ -197,7 +200,6 @@ export class NetworkState {
         return;
       }
 
-      this.isSyncing = true;
       this.syncMessage = "Menyinkronkan transaksi offline...";
       alertStore.toast({
         title: "Sinkronisasi POS",

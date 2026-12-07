@@ -101,9 +101,9 @@ export const API_ACCESS_RULES: ApiRule[] = [
   { pathPrefix: "/users", requiredPermission: "settings:users:manage", description: "Daftar pegawai dan hak akses" },
   { pathPrefix: "/tenant", method: "PUT", requiredPermission: "settings:tenant:edit", description: "Perbarui profil dan legal apotek" },
   { pathPrefix: "/branches", method: "POST", requiredPermission: "settings:tenant:edit", description: "Tambah cabang baru" },
-  { pathPrefix: "/branches", method: "PUT", requiredPermission: "settings:tenant:edit", description: "Edit data cabang" },
-  { pathPrefix: "/inventory-locations", method: "POST", requiredPermission: "settings:tenant:edit", description: "Tambah lokasi inventori cabang" },
-  { pathPrefix: "/inventory-locations", method: "PUT", requiredPermission: "settings:tenant:edit", description: "Update lokasi inventori cabang" }
+  { pathPrefix: "/branches", method: "PUT", requiredPermission: ["settings:tenant:edit", "dashboard:view"] as const, description: "Edit data cabang (sesuai cabang penugasan / semua cabang)" },
+  { pathPrefix: "/inventory-locations", method: "POST", requiredPermission: ["settings:tenant:edit", "dashboard:view"] as const, description: "Tambah lokasi inventori cabang" },
+  { pathPrefix: "/inventory-locations", method: "PUT", requiredPermission: ["settings:tenant:edit", "dashboard:view"] as const, description: "Update lokasi inventori cabang" }
 ];
 
 /**

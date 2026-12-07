@@ -165,9 +165,9 @@
           icon: BarChart3
         },
         {
-          name: "Pengaturan Sistem",
+          name: "Pengaturan",
           href: "/pengaturan",
-          permission: "settings:tenant:edit",
+          permission: "settings:view",
           icon: Settings
         }
       ]

@@ -117,26 +117,23 @@
                   {@const isGrantedByRole = !requiresExplicitGrant && (defaultRolePerms.includes("*") || defaultRolePerms.includes(perm.key))}
                   {@const isCustomChecked = ctrl.selectedPermissions.includes(perm.key)}
                   {@const isEffectiveActive = isGrantedByRole || isCustomChecked}
-                  {@const isNonDelegable = Boolean(perm.nonDelegable)}
+                  {@const isOwnerPrerogative = Boolean(perm.nonDelegable)}
+                  {@const isLockedForEditor = isOwnerPrerogative && !ctrl.isSuperOrOwner}
 
                   <label
-                    class="flex items-start gap-2.5 p-2.5 rounded-xl border transition-all select-none {isNonDelegable ? 'opacity-55 cursor-not-allowed bg-slate-100/80 border-slate-200' : isEffectiveActive ? 'border-purple-200 bg-purple-50/30 cursor-pointer' : 'border-slate-100 bg-slate-50/50 hover:bg-slate-50 cursor-pointer'}"
+                    class="flex items-start gap-2.5 p-2.5 rounded-xl border transition-all select-none {isLockedForEditor ? 'opacity-55 cursor-not-allowed bg-slate-100/80 border-slate-200' : isEffectiveActive ? 'border-purple-200 bg-purple-50/30 cursor-pointer' : 'border-slate-100 bg-slate-50/50 hover:bg-slate-50 cursor-pointer'}"
                   >
                     <input
                       type="checkbox"
                       checked={isEffectiveActive}
-                      disabled={isGrantedByRole || isNonDelegable}
-                      onchange={() => !isNonDelegable && ctrl.togglePermission(perm.key)}
+                      disabled={isGrantedByRole || isLockedForEditor}
+                      onchange={() => !isLockedForEditor && ctrl.togglePermission(perm.key)}
                       class="mt-0.5 rounded text-purple-600 focus:ring-purple-500 disabled:opacity-60 cursor-pointer"
                     />
                     <div class="flex-1 min-w-0">
                       <div class="flex items-center gap-1.5 flex-wrap">
                         <span class="text-xs font-bold text-slate-900">{perm.label}</span>
-                        {#if isNonDelegable}
-                          <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-200 text-slate-700">
-                            Prerogatif Owner
-                          </span>
-                        {:else if isGrantedByRole}
+                        {#if isGrantedByRole}
                           <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-100 text-blue-700">
                             Bawaan Role
                           </span>
@@ -147,6 +144,11 @@
                         {:else if requiresExplicitGrant}
                           <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-100 text-rose-700">
                             Wajib Custom Akses
+                          </span>
+                        {/if}
+                        {#if isOwnerPrerogative}
+                          <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-200 text-slate-700">
+                            Prerogatif Owner
                           </span>
                         {/if}
                         {#if perm.isHighRisk}

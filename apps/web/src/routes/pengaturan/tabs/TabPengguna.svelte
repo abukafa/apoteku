@@ -80,7 +80,7 @@
             <div class="text-[10px]">{u.email}</div>
           </td>
           <td class="py-3.5 px-4 max-w-[180px]">
-            {#if authStore.user?.role === "SUPERADMIN" || authStore.user?.role === "OWNER"}
+            {#if ctrl.canManageUsers && u.role !== "SUPERADMIN"}
               <Select
                 size="sm"
                 minMenuWidth={230}
@@ -90,13 +90,13 @@
                 class="w-36 [&>button]:!py-1 [&>button]:!px-2.5 [&>button]:!text-[11px] [&>button]:!font-bold [&>button]:!rounded-lg [&_span.truncate]:!text-current [&_svg]:!text-current {getUserRoleSelectStyle(u.role)}"
               />
             {:else}
-              <span class="px-2 py-0.5 rounded text-[10px] font-bold {u.role === 'INVENTORY' ? 'bg-blue-100 text-blue-800' : u.role === 'FINANCE' ? 'bg-pink-100 text-pink-800' : u.role === 'GUEST' ? 'bg-amber-100 text-amber-900 border border-amber-300' : u.role === 'PHARMACIST' ? 'bg-purple-100 text-purple-800' : u.role === 'CASHIER' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}">
+              <span class="w-36 px-2.5 py-1 rounded text-[11px] font-bold {u.role === 'INVENTORY' ? 'text-blue-800' : u.role === 'FINANCE' ? 'text-pink-800' : u.role === 'GUEST' ? 'text-amber-900 border border-amber-300' : u.role === 'PHARMACIST' ? 'text-purple-800' : u.role === 'CASHIER' ? 'text-emerald-800' : 'text-slate-700'}">
                 {u.role}
               </span>
             {/if}
           </td>
           <td class="py-3.5 px-4 text-slate-600 font-semibold max-w-[180px]">
-            {#if ctrl.canManageUsers && ctrl.branches.length > 0}
+            {#if ctrl.canManageUsers && ctrl.branches.length > 0 && u.role !== "SUPERADMIN"}
               <Select
                 size="sm"
                 minMenuWidth={230}
@@ -109,7 +109,7 @@
                 ]}
               />
             {:else}
-              <span class="text-xs">{!u.branchId || u.branchId === "ALL" ? "🌐 Semua Cabang" : (ctrl.branches.find((b) => b.id === u.branchId)?.name || u.branchName || "Cabang Pusat")}</span>
+              <span class="px-2.5 py-1 text-xs">{!u.branchId || u.branchId === "ALL" ? "🌐 Semua Cabang" : (ctrl.branches.find((b) => b.id === u.branchId)?.name || u.branchName || "Cabang Pusat")}</span>
             {/if}
           </td>
           <td class="py-3.5 px-4 text-center">

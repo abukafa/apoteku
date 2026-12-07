@@ -26,8 +26,6 @@
   import TabLayananKurir from "./tabs/TabLayananKurir.svelte";
   import TabDiagnostik from "./tabs/TabDiagnostik.svelte";
 
-  import ModalBranch from "./modals/ModalBranch.svelte";
-  import ModalInventoryLocation from "./modals/ModalInventoryLocation.svelte";
   import ModalBankAccount from "./modals/ModalBankAccount.svelte";
   import ModalConfirmSipnap from "./modals/ModalConfirmSipnap.svelte";
   import ModalUserManagement from "./modals/ModalUserManagement.svelte";
@@ -106,7 +104,9 @@
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
         {/if}
       </button>
+    {/if}
 
+    {#if ctrl.canAccessBranchTab}
       <button
         type="button"
         onclick={() => (ctrl.activeTab = "cabang")}
@@ -114,9 +114,25 @@
       >
         <div class="flex items-center gap-2">
           <Store class="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Daftar Cabang</span>
+          <span>{ctrl.canViewBranchList ? "Daftar Cabang" : "Data Cabang"}</span>
         </div>
         {#if ctrl.activeTab === "cabang"}
+          <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
+        {/if}
+      </button>
+    {/if}
+
+    {#if ctrl.canEditTenant || ctrl.canAccessBranchTab}
+      <button
+        type="button"
+        onclick={() => (ctrl.activeTab = "layanan_kurir")}
+        class="pb-3 px-2.5 sm:px-3 transition-colors relative shrink-0 whitespace-nowrap cursor-pointer {ctrl.activeTab === 'layanan_kurir' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
+      >
+        <div class="flex items-center gap-2">
+          <Truck class="w-4 h-4 text-orange-600 shrink-0" />
+          <span>Jasa & Kurir</span>
+        </div>
+        {#if ctrl.activeTab === "layanan_kurir"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
         {/if}
       </button>
@@ -154,22 +170,6 @@
       </button>
     {/if}
 
-    {#if ctrl.canEditTenant || ctrl.isSuperOrOwner}
-      <button
-        type="button"
-        onclick={() => (ctrl.activeTab = "layanan_kurir")}
-        class="pb-3 px-2.5 sm:px-3 transition-colors relative shrink-0 whitespace-nowrap cursor-pointer {ctrl.activeTab === 'layanan_kurir' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
-      >
-        <div class="flex items-center gap-2">
-          <Truck class="w-4 h-4 text-orange-600 shrink-0" />
-          <span>Jasa & Kurir</span>
-        </div>
-        {#if ctrl.activeTab === "layanan_kurir"}
-          <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
-        {/if}
-      </button>
-    {/if}
-
     {#if authStore.user?.role !== "GUEST"}
       <button
         type="button"
@@ -192,13 +192,13 @@
     <TabAkunSaya {ctrl} />
   {:else if ctrl.activeTab === "apotek" && ctrl.canEditTenant}
     <TabProfilApotek {ctrl} />
-  {:else if ctrl.activeTab === "cabang" && ctrl.canEditTenant}
+  {:else if ctrl.activeTab === "cabang" && ctrl.canAccessBranchTab}
     <TabDaftarCabang {ctrl} />
   {:else if ctrl.activeTab === "pengguna" && ctrl.canManageUsers}
     <TabPengguna {ctrl} />
   {:else if ctrl.activeTab === "printer" && ctrl.canManageDevices}
     <TabPrinter {ctrl} />
-  {:else if ctrl.activeTab === "layanan_kurir" && (ctrl.canEditTenant || ctrl.isSuperOrOwner)}
+  {:else if ctrl.activeTab === "layanan_kurir" && (ctrl.canEditTenant || ctrl.canAccessBranchTab)}
     <TabLayananKurir {ctrl} />
   {:else if ctrl.activeTab === "diagnostik"}
     <TabDiagnostik {ctrl} />
@@ -208,8 +208,6 @@
 <!-- MODALS -->
 <ModalConfirmSipnap {ctrl} />
 <ModalBankAccount {ctrl} />
-<ModalBranch {ctrl} />
-<ModalInventoryLocation {ctrl} />
 <ModalUserManagement {ctrl} />
 <ModalUserPermissions {ctrl} />
 <ModalServiceCourier {ctrl} />

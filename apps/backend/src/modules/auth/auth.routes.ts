@@ -3,6 +3,7 @@ import { db, schema } from "@apoteku/db";
 import { eq, or, and, sql } from "drizzle-orm";
 import {
   ROLE_PERMISSIONS,
+  PERMISSION_DEFINITIONS,
   resolveEffectivePermissions,
   isValidRole,
   type UserRole,
@@ -11,6 +12,63 @@ import {
   synthesizeUserEmail
 } from "@apoteku/core";
 import { invalidateUserPermsCache } from "../../middleware/rbac.guard.js";
+
+// Helper verifikasi wewenang kelola cabang & lokasi inventori (berdasarkan role & cabang penugasan)
+async function verifyBranchScopeAccess(
+  headers: Record<string, string | undefined>,
+  targetBranchId?: string | null,
+  requireAllBranches = false
+): Promise<{ allowed: boolean; status?: number; error?: string; isAllBranches?: boolean }> {
+  const callerId = (headers["x-user-id"] || "").trim();
+  let role = (headers["x-user-role"] || "").trim().toUpperCase();
+  let assignedBranchId: string | null = (headers["x-branch-id"] || "").trim() || null;
+  let customPerms: string[] = [];
+
+  if (callerId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(callerId)) {
+    const [u] = await db
+      .select({
+        role: schema.users.role,
+        branchId: schema.users.branchId,
+        customPermissions: schema.users.customPermissions
+      })
+      .from(schema.users)
+      .where(eq(schema.users.id, callerId))
+      .limit(1);
+    if (u) {
+      role = String(u.role || "").toUpperCase();
+      assignedBranchId = u.branchId || null;
+      customPerms = Array.isArray(u.customPermissions) ? (u.customPermissions as string[]) : [];
+    }
+  }
+
+  const hasExplicitTenantEdit = customPerms.includes("settings:tenant:edit") || role === "SUPERADMIN" || role === "OWNER";
+  if ((role === "CASHIER" || role === "GUEST") && !hasExplicitTenantEdit) {
+    return {
+      allowed: false,
+      status: 403,
+      error: "Akses ditolak: Peran Anda tidak memiliki wewenang mengelola data cabang dan lokasi penyimpanan."
+    };
+  }
+
+  const isAllBranches = !assignedBranchId || assignedBranchId.toUpperCase() === "ALL";
+  if (requireAllBranches && !isAllBranches) {
+    return {
+      allowed: false,
+      status: 403,
+      error: "Akses ditolak: Hanya pengguna dengan penugasan Semua Cabang yang dapat menambah cabang baru."
+    };
+  }
+
+  if (targetBranchId && !isAllBranches && assignedBranchId !== targetBranchId) {
+    return {
+      allowed: false,
+      status: 403,
+      error: "Akses ditolak: Anda hanya dapat mengubah data cabang dan lokasi pada cabang penugasan Anda."
+    };
+  }
+
+  return { allowed: true, isAllBranches };
+}
 
 export const authRoutes = new Elysia({ prefix: "/api" })
   // 1. AUTH LOGIN (Username / Self-Domain Email + Password / PIN)
@@ -765,17 +823,56 @@ export const authRoutes = new Elysia({ prefix: "/api" })
     }
   )
 
-  // 3b. UPDATE USER (UBAH ROLE / CABANG / STATUS OLEH SUPERADMIN / OWNER)
+  // 3b. UPDATE USER (UBAH ROLE / CABANG / STATUS / HAK AKSES)
   .put(
     "/users/:id",
     async ({ params, body, headers, set }) => {
       try {
         const callerRole = (headers["x-user-role"] || "").toUpperCase();
-        if (callerRole !== "SUPERADMIN" && callerRole !== "OWNER") {
+        const callerId = (headers["x-user-id"] || "").trim();
+        const isCallerOwnerOrSuper = callerRole === "SUPERADMIN" || callerRole === "OWNER";
+
+        // Izinkan Owner/Superadmin, atau user khusus yang diberi delegasi settings:users:manage
+        let callerHasManageUsers = isCallerOwnerOrSuper;
+        if (!callerHasManageUsers && callerId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(callerId)) {
+          const [callerUser] = await db
+            .select({ customPermissions: schema.users.customPermissions })
+            .from(schema.users)
+            .where(eq(schema.users.id, callerId))
+            .limit(1);
+          const callerPerms = Array.isArray(callerUser?.customPermissions) ? (callerUser.customPermissions as string[]) : [];
+          callerHasManageUsers = callerPerms.includes("settings:users:manage");
+        }
+
+        if (!callerHasManageUsers) {
           set.status = 403;
           return {
             success: false,
-            error: "Akses ditolak: Hanya Pemilik Apotek (Owner) atau Super Admin yang berhak mengubah wewenang dan akun staf."
+            error: "Akses ditolak: Anda tidak memiliki wewenang mengubah data dan hak akses staf (settings:users:manage)."
+          };
+        }
+
+        const [existingTarget] = await db
+          .select({
+            id: schema.users.id,
+            role: schema.users.role,
+            customPermissions: schema.users.customPermissions
+          })
+          .from(schema.users)
+          .where(eq(schema.users.id, params.id))
+          .limit(1);
+
+        if (!existingTarget) {
+          set.status = 404;
+          return { success: false, error: "Pengguna tidak ditemukan" };
+        }
+
+        // Pengaman anti privilege-escalation: user delegasi non-Owner tidak boleh memodifikasi akun Owner/Superadmin
+        if (!isCallerOwnerOrSuper && (existingTarget.role === "SUPERADMIN" || existingTarget.role === "OWNER")) {
+          set.status = 403;
+          return {
+            success: false,
+            error: "Akses ditolak: Hanya Owner atau Super Admin yang dapat mengubah akun Owner/Super Admin."
           };
         }
 
@@ -785,6 +882,13 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           if (!isValidRole(normalizedRole)) {
             set.status = 400;
             return { success: false, error: `Peran pengguna tidak valid: ${body.role}` };
+          }
+          if (!isCallerOwnerOrSuper && (normalizedRole === "SUPERADMIN" || normalizedRole === "OWNER")) {
+            set.status = 403;
+            return {
+              success: false,
+              error: "Akses ditolak: Hanya Owner atau Super Admin yang dapat menetapkan peran Owner/Super Admin."
+            };
           }
           updateData.role = normalizedRole;
         }
@@ -816,7 +920,22 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           updateData.passwordHash = await Bun.password.hash(body.password.trim(), { algorithm: "argon2id" });
         }
         if (body.isActive !== undefined) updateData.isActive = body.isActive;
-        if (body.customPermissions !== undefined) updateData.customPermissions = body.customPermissions;
+        if (body.customPermissions !== undefined) {
+          if (isCallerOwnerOrSuper) {
+            updateData.customPermissions = body.customPermissions;
+          } else {
+            // User delegasi non-Owner tidak dapat menambah/mencabut izin prerogatif Owner (settings:tenant:edit, settings:users:manage)
+            const ownerPrerogativeKeys = new Set(
+              PERMISSION_DEFINITIONS.filter((p) => p.nonDelegable).map((p) => p.key as string)
+            );
+            const prevPerms = Array.isArray(existingTarget.customPermissions)
+              ? (existingTarget.customPermissions as string[])
+              : [];
+            const preservedOwnerPerms = prevPerms.filter((p) => ownerPrerogativeKeys.has(p));
+            const filteredIncoming = body.customPermissions.filter((p) => !ownerPrerogativeKeys.has(p));
+            updateData.customPermissions = Array.from(new Set([...filteredIncoming, ...preservedOwnerPerms]));
+          }
+        }
 
         if (Object.keys(updateData).length === 0) {
           set.status = 400;
@@ -895,12 +1014,41 @@ export const authRoutes = new Elysia({ prefix: "/api" })
     async ({ params, headers, set }) => {
       try {
         const callerRole = (headers["x-user-role"] || "").toUpperCase();
-        if (callerRole !== "SUPERADMIN" && callerRole !== "OWNER") {
+        const callerId = (headers["x-user-id"] || "").trim();
+        const isCallerOwnerOrSuper = callerRole === "SUPERADMIN" || callerRole === "OWNER";
+
+        let callerHasManageUsers = isCallerOwnerOrSuper;
+        if (!callerHasManageUsers && callerId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(callerId)) {
+          const [callerUser] = await db
+            .select({ customPermissions: schema.users.customPermissions })
+            .from(schema.users)
+            .where(eq(schema.users.id, callerId))
+            .limit(1);
+          const callerPerms = Array.isArray(callerUser?.customPermissions) ? (callerUser.customPermissions as string[]) : [];
+          callerHasManageUsers = callerPerms.includes("settings:users:manage");
+        }
+
+        if (!callerHasManageUsers) {
           set.status = 403;
           return {
             success: false,
-            error: "Akses ditolak: Hanya Pemilik Apotek (Owner) atau Super Admin yang berhak menghapus akun staf."
+            error: "Akses ditolak: Anda tidak memiliki wewenang menghapus akun staf (settings:users:manage)."
           };
+        }
+
+        if (!isCallerOwnerOrSuper) {
+          const [target] = await db
+            .select({ role: schema.users.role })
+            .from(schema.users)
+            .where(eq(schema.users.id, params.id))
+            .limit(1);
+          if (target && (target.role === "SUPERADMIN" || target.role === "OWNER")) {
+            set.status = 403;
+            return {
+              success: false,
+              error: "Akses ditolak: Hanya Owner atau Super Admin yang dapat menghapus akun Owner/Super Admin."
+            };
+          }
         }
 
         const [deleted] = await db
@@ -1285,8 +1433,13 @@ export const authRoutes = new Elysia({ prefix: "/api" })
   // 5b. CREATE NEW BRANCH (+ OPSIONAL LOKASI INVENTORI DEFAULT)
   .post(
     "/branches",
-    async ({ body, set }) => {
+    async ({ body, headers, set }) => {
       try {
+        const scope = await verifyBranchScopeAccess(headers, null, true);
+        if (!scope.allowed) {
+          set.status = scope.status || 403;
+          return { success: false, error: scope.error };
+        }
         const [tenant] = await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1);
         if (!tenant) {
           set.status = 400;
@@ -1384,8 +1537,13 @@ export const authRoutes = new Elysia({ prefix: "/api" })
   // 5c. UPDATE BRANCH
   .put(
     "/branches/:id",
-    async ({ params, body, set }) => {
+    async ({ params, body, headers, set }) => {
       try {
+        const scope = await verifyBranchScopeAccess(headers, params.id, false);
+        if (!scope.allowed) {
+          set.status = scope.status || 403;
+          return { success: false, error: scope.error };
+        }
         const updatePayload: Record<string, any> = {};
         if (body.code !== undefined) updatePayload.code = body.code.trim().toUpperCase();
         if (body.name !== undefined) updatePayload.name = body.name.trim();
@@ -1501,8 +1659,13 @@ export const authRoutes = new Elysia({ prefix: "/api" })
 
   .post(
     "/inventory-locations",
-    async ({ body, set }) => {
+    async ({ body, headers, set }) => {
       try {
+        const scope = await verifyBranchScopeAccess(headers, body.branchId, false);
+        if (!scope.allowed) {
+          set.status = scope.status || 403;
+          return { success: false, error: scope.error };
+        }
         const [tenant] = await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1);
         if (!tenant) {
           set.status = 400;
@@ -1562,7 +1725,7 @@ export const authRoutes = new Elysia({ prefix: "/api" })
 
   .put(
     "/inventory-locations/:id",
-    async ({ params, body, set }) => {
+    async ({ params, body, headers, set }) => {
       try {
         const [existing] = await db
           .select()
@@ -1575,7 +1738,20 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           return { success: false, error: "Lokasi inventori tidak ditemukan" };
         }
 
+        const scopeExisting = await verifyBranchScopeAccess(headers, existing.branchId, false);
+        if (!scopeExisting.allowed) {
+          set.status = scopeExisting.status || 403;
+          return { success: false, error: scopeExisting.error };
+        }
+
         const targetBranchId = body.branchId || existing.branchId;
+        if (targetBranchId !== existing.branchId) {
+          const scopeTarget = await verifyBranchScopeAccess(headers, targetBranchId, false);
+          if (!scopeTarget.allowed) {
+            set.status = scopeTarget.status || 403;
+            return { success: false, error: scopeTarget.error };
+          }
+        }
         if (body.isDefault) {
           await db
             .update(schema.inventoryLocations)

@@ -373,7 +373,7 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   {
     key: "settings:tenant:edit",
     label: "Edit Profil & Legal Apotek",
-    description: "Ubah logo, SIA, SIPA, alamat, dan nomor rekening (Hak Prerogatif Owner)",
+    description: "Ubah logo, SIA, SIPA, cabang, nomor rekening, dan jasa/kurir (Bawaan Owner; dapat diberikan khusus oleh Owner)",
     category: "SETTINGS",
     categoryLabel: "Pengaturan Sistem",
     isHighRisk: true,
@@ -382,7 +382,7 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   {
     key: "settings:users:manage",
     label: "Kelola Pegawai & Hak Akses",
-    description: "Wewenang mutlak Owner & Superadmin (Tidak dapat didelegasikan ke staf)",
+    description: "Tambah/ubah pegawai & atur hak akses staf (Bawaan Owner; dapat diberikan khusus oleh Owner)",
     category: "SETTINGS",
     categoryLabel: "Pengaturan Sistem",
     isHighRisk: true,

@@ -23,14 +23,25 @@ export type PengaturanTab =
   | "layanan_kurir"
   | "diagnostik";
 
+export interface EditableBranchLocation {
+  id?: string;
+  code: string;
+  name: string;
+  isDefault: boolean;
+  isActive: boolean;
+  _origCode?: string;
+  _origName?: string;
+  _origIsDefault?: boolean;
+  _origIsActive?: boolean;
+}
+
 export const USER_ROLE_SELECT_OPTIONS = [
   { value: "GUEST", label: "GUEST", sublabel: "Belum Diberi Akses" },
   { value: "CASHIER", label: "CASHIER", sublabel: "Kasir Penjualan POS" },
   { value: "PHARMACIST", label: "PHARMACIST", sublabel: "Apoteker APA" },
   { value: "INVENTORY", label: "INVENTORY", sublabel: "Gudang & Logistik" },
   { value: "FINANCE", label: "FINANCE", sublabel: "Keuangan & Kas" },
-  { value: "OWNER", label: "OWNER", sublabel: "Pemilik Apotek" },
-  { value: "SUPERADMIN", label: "SUPERADMIN", sublabel: "Programmer" }
+  { value: "OWNER", label: "OWNER", sublabel: "Pemilik Apotek" }
 ];
 
 export function getUserRoleSelectStyle(role: string): string {
@@ -65,6 +76,18 @@ export class PengaturanState {
   canEditTenant = $derived(authStore.can("settings:tenant:edit"));
   canManageUsers = $derived(authStore.can("settings:users:manage"));
   canManageDevices = $derived(authStore.can("settings:devices:manage"));
+
+  // Akses & Penugasan Cabang
+  isAllBranchesAssigned = $derived(authStore.isAllBranches);
+  assignedBranchId = $derived((authStore.user?.assignedBranchId ?? authStore.user?.branchId) || "");
+  canAccessBranchTab = $derived(
+    Boolean(
+      authStore.user &&
+        (this.canEditTenant || (authStore.user.role !== "CASHIER" && authStore.user.role !== "GUEST"))
+    )
+  );
+  canViewBranchList = $derived(this.canAccessBranchTab && this.isAllBranchesAssigned);
+  canCreateBranch = $derived(this.canEditTenant && this.isAllBranchesAssigned);
 
   // Master Tenant State (`tenants`)
   tenantForm = $state({
@@ -124,7 +147,7 @@ export class PengaturanState {
   isUploadingStamp = $state(false);
   stampUploadError = $state("");
 
-  // Modal Tambah/Edit Cabang (`branches`)
+  // Card Tambah/Edit Cabang (`branches`) + Lokasi Penyimpanan Inline (`inventory_locations`)
   isBranchModalOpen = $state(false);
   editingBranchId = $state<string | null>(null);
   isSavingBranch = $state(false);
@@ -143,7 +166,8 @@ export class PengaturanState {
     stampUrl: "",
     createDefaultLocation: true,
     defaultLocationCode: "",
-    defaultLocationName: ""
+    defaultLocationName: "",
+    locations: [] as EditableBranchLocation[]
   });
 
   // Modal Tambah/Edit Lokasi Inventori (`inventory_locations`)
@@ -424,12 +448,24 @@ export class PengaturanState {
 
   syncGuardsAndUser() {
     if (authStore.user) {
-      if ((this.activeTab === "apotek" || this.activeTab === "cabang") && !this.canEditTenant) {
+      if (this.activeTab === "apotek" && !this.canEditTenant) {
+        this.activeTab = "profil";
+      } else if (this.activeTab === "cabang" && !this.canAccessBranchTab) {
+        this.activeTab = "profil";
+      } else if (this.activeTab === "layanan_kurir" && !this.canEditTenant && !this.canAccessBranchTab) {
         this.activeTab = "profil";
       } else if (this.activeTab === "pengguna" && !this.canManageUsers) {
         this.activeTab = "profil";
       } else if (this.activeTab === "printer" && !this.canManageDevices) {
         this.activeTab = "profil";
+      }
+
+      // Jika user ditugaskan pada 1 cabang spesifik (bukan ALL), langsung tampilkan Card Edit cabang penugasannya
+      if (this.activeTab === "cabang" && this.canAccessBranchTab && !this.canViewBranchList && this.branches.length > 0) {
+        const assigned = this.branches.find((b) => b.id === this.assignedBranchId);
+        if (assigned && (!this.isBranchModalOpen || this.editingBranchId !== assigned.id)) {
+          this.openEditBranchModal(assigned);
+        }
       }
 
       if (!this.myProfileForm.fullName) {
@@ -447,11 +483,15 @@ export class PengaturanState {
       const tabParam = urlParams.get("tab") as PengaturanTab | null;
       if (authStore.user?.role === "GUEST") {
         this.activeTab = "profil";
-      } else if (
-        (tabParam === "apotek" || tabParam === "cabang" || tabParam === "pengguna") &&
-        authStore.user?.role !== "SUPERADMIN" &&
-        authStore.user?.role !== "OWNER"
-      ) {
+      } else if (tabParam === "apotek" && !this.canEditTenant && !this.isSuperOrOwner) {
+        this.activeTab = "profil";
+      } else if (tabParam === "layanan_kurir" && !this.canEditTenant && !this.canAccessBranchTab) {
+        this.activeTab = "profil";
+      } else if (tabParam === "cabang" && !this.canAccessBranchTab) {
+        this.activeTab = "profil";
+      } else if (tabParam === "pengguna" && !this.canManageUsers) {
+        this.activeTab = "profil";
+      } else if (tabParam === "printer" && !this.canManageDevices) {
         this.activeTab = "profil";
       } else if (
         tabParam &&
@@ -463,7 +503,9 @@ export class PengaturanState {
 
     await this.loadMasterFoundationData();
     await this.refreshOfflineDiagnostics();
-    await Promise.all([this.loadServices(), this.loadCouriers()]);
+    if (this.canEditTenant || this.canAccessBranchTab) {
+      await Promise.all([this.loadServices(), this.loadCouriers()]);
+    }
   }
 
   async loadMasterFoundationData() {
@@ -513,6 +555,14 @@ export class PengaturanState {
         const prevId = this.selectedBranch?.id;
         this.selectedBranch =
           (prevId ? branchRes.data.find((b: any) => b.id === prevId) : null) || branchRes.data[0];
+
+        // Auto-buka form edit cabang penugasan bagi user yang tidak ditugaskan ALL
+        if (this.canAccessBranchTab && !this.canViewBranchList) {
+          const assigned = branchRes.data.find((b: any) => b.id === this.assignedBranchId);
+          if (assigned && (!this.isBranchModalOpen || this.editingBranchId !== assigned.id)) {
+            this.openEditBranchModal(assigned);
+          }
+        }
       }
       if (userRes?.success && Array.isArray(userRes.data) && userRes.data.length > 0) {
         this.users = userRes.data;
@@ -823,14 +873,63 @@ export class PengaturanState {
     this.branchForm.pharmacists = this.branchForm.pharmacists.filter((_, i) => i !== index);
   }
 
+  addBranchLocationRow() {
+    const cleanBranchCode = (this.branchForm.code || "LOC").trim().toUpperCase().replace(/[^A-Z0-9-]/g, "") || "LOC";
+    const nextIdx = this.branchForm.locations.length + 1;
+    const hasDefault = this.branchForm.locations.some((l) => l.isDefault);
+    this.branchForm.locations = [
+      ...this.branchForm.locations,
+      {
+        code: `${cleanBranchCode}-L0${nextIdx}`,
+        name: "",
+        isDefault: !hasDefault,
+        isActive: true
+      }
+    ];
+  }
+
+  removeBranchLocationRow(index: number) {
+    const target = this.branchForm.locations[index];
+    // Lokasi yang sudah tersimpan di database tidak dihapus paksa (gunakan nonaktif agar relasi kartu stok aman)
+    if (!target || target.id) return;
+    const next = this.branchForm.locations.filter((_, i) => i !== index);
+    if (target.isDefault && next.length > 0) {
+      const firstActiveIdx = next.findIndex((l) => l.isActive);
+      const promoteIdx = firstActiveIdx !== -1 ? firstActiveIdx : 0;
+      next[promoteIdx] = { ...next[promoteIdx], isDefault: true, isActive: true };
+    }
+    this.branchForm.locations = next;
+  }
+
+  setBranchLocationDefault(index: number) {
+    this.branchForm.locations = this.branchForm.locations.map((loc, i) => ({
+      ...loc,
+      isDefault: i === index,
+      isActive: i === index ? true : loc.isActive
+    }));
+  }
+
+  closeBranchEditor() {
+    if (!this.canViewBranchList) return;
+    this.branchModalError = "";
+    this.signatureUploadError = "";
+    this.stampUploadError = "";
+    this.isBranchModalOpen = false;
+  }
+
   openAddBranchModal() {
+    if (!this.canCreateBranch) {
+      alertStore.danger("Akses Ditolak", "Hanya pengguna dengan wewenang semua cabang yang dapat menambah cabang baru.");
+      return;
+    }
     this.editingBranchId = null;
     this.branchModalError = "";
     this.signatureUploadError = "";
     this.stampUploadError = "";
     const nextNum = this.branches.length + 1;
+    const defaultCode = `CB-0${nextNum}`;
     this.branchForm = {
-      code: `CB-0${nextNum}`,
+      code: defaultCode,
       name: "",
       phone: "",
       address: "",
@@ -843,12 +942,25 @@ export class PengaturanState {
       stampUrl: "",
       createDefaultLocation: true,
       defaultLocationCode: `LOC-CB0${nextNum}`,
-      defaultLocationName: "Etalase & Gudang Utama"
+      defaultLocationName: "Etalase & Gudang Utama",
+      locations: [
+        {
+          code: `LOC-CB0${nextNum}`,
+          name: "Etalase & Gudang Utama",
+          isDefault: true,
+          isActive: true
+        }
+      ]
     };
     this.isBranchModalOpen = true;
   }
 
-  openEditBranchModal(b: any) {
+  openEditBranchModal(b: any, options?: { appendNewLocation?: boolean }) {
+    if (!this.canAccessBranchTab) return;
+    if (!this.isAllBranchesAssigned && b.id !== this.assignedBranchId) {
+      alertStore.danger("Akses Ditolak", "Anda hanya berhak mengubah data pada cabang penugasan Anda.");
+      return;
+    }
     this.editingBranchId = b.id;
     this.branchModalError = "";
     this.signatureUploadError = "";
@@ -869,6 +981,26 @@ export class PengaturanState {
       sipa: sipas[i] || ""
     }));
 
+    const mappedLocations: EditableBranchLocation[] = Array.isArray(b.locations)
+      ? b.locations.map((loc: any) => {
+          const code = String(loc.code || "").trim().toUpperCase();
+          const name = String(loc.name || "").trim();
+          const isDefault = Boolean(loc.isDefault);
+          const isActive = loc.isActive !== false;
+          return {
+            id: loc.id,
+            code,
+            name,
+            isDefault,
+            isActive,
+            _origCode: code,
+            _origName: name,
+            _origIsDefault: isDefault,
+            _origIsActive: isActive
+          };
+        })
+      : [];
+
     this.branchForm = {
       code: b.code || "",
       name: b.name || "",
@@ -883,21 +1015,70 @@ export class PengaturanState {
       stampUrl: b.stampUrl || "",
       createDefaultLocation: false,
       defaultLocationCode: "",
-      defaultLocationName: ""
+      defaultLocationName: "",
+      locations: mappedLocations
     };
+    if (options?.appendNewLocation) {
+      this.addBranchLocationRow();
+    }
     this.isBranchModalOpen = true;
   }
 
   async handleSaveBranch() {
     this.branchModalError = "";
-    if (!this.canEditTenant) {
-      this.branchModalError = "Akses Ditolak: Anda tidak memiliki wewenang mengelola cabang apotek (settings:tenant:edit).";
+    if (!this.canAccessBranchTab) {
+      this.branchModalError = "Akses Ditolak: Anda tidak memiliki wewenang mengelola cabang apotek.";
+      return;
+    }
+    if (!this.editingBranchId && !this.canCreateBranch) {
+      this.branchModalError = "Akses Ditolak: Anda tidak memiliki wewenang menambah cabang baru.";
+      return;
+    }
+    if (this.editingBranchId && !this.isAllBranchesAssigned && this.editingBranchId !== this.assignedBranchId) {
+      this.branchModalError = "Akses Ditolak: Anda hanya dapat menyimpan perubahan pada cabang penugasan Anda.";
       return;
     }
     if (!this.branchForm.code.trim() || !this.branchForm.name.trim()) {
       this.branchModalError = "Kode cabang dan nama cabang wajib diisi.";
       return;
     }
+
+    // Validasi daftar lokasi penyimpanan inline sebelum mengirim ke server
+    const normalizedLocations: EditableBranchLocation[] = [];
+    const seenLocCodes = new Set<string>();
+    for (let i = 0; i < this.branchForm.locations.length; i++) {
+      const raw = this.branchForm.locations[i];
+      const code = (raw.code || "").trim().toUpperCase();
+      const name = (raw.name || "").trim();
+
+      // Abaikan baris baru yang benar-benar kosong
+      if (!raw.id && !code && !name) continue;
+
+      if (!code || !name) {
+        this.branchModalError = `Kode lokasi dan nama lokasi wajib diisi pada baris Lokasi Penyimpanan #${i + 1}.`;
+        return;
+      }
+      if (seenLocCodes.has(code)) {
+        this.branchModalError = `Kode lokasi "${code}" duplikat. Gunakan kode lokasi yang berbeda dalam satu cabang.`;
+        return;
+      }
+      seenLocCodes.add(code);
+      normalizedLocations.push({
+        ...raw,
+        code,
+        name,
+        isDefault: Boolean(raw.isDefault),
+        isActive: raw.isDefault ? true : Boolean(raw.isActive)
+      });
+    }
+
+    // Pastikan jika ada lokasi aktif, minimal 1 ditandai default
+    if (normalizedLocations.length > 0 && !normalizedLocations.some((l) => l.isDefault)) {
+      const firstActive = normalizedLocations.find((l) => l.isActive) || normalizedLocations[0];
+      firstActive.isDefault = true;
+      firstActive.isActive = true;
+    }
+
     const pharmacistName = this.branchForm.pharmacists
       .map((p) => p.name.trim())
       .filter(Boolean);
@@ -905,55 +1086,115 @@ export class PengaturanState {
       .map((p) => p.sipa.trim())
       .filter(Boolean);
 
+    const syncLocationsForBranch = async (branchId: string): Promise<string | null> => {
+      // Jalankan non-default dulu, lalu default paling akhir agar flag isDefault tetap akurat di PostgreSQL
+      const ordered = [
+        ...normalizedLocations.filter((l) => !l.isDefault),
+        ...normalizedLocations.filter((l) => l.isDefault)
+      ];
+
+      for (const loc of ordered) {
+        if (loc.id) {
+          const isChanged =
+            loc.code !== loc._origCode ||
+            loc.name !== loc._origName ||
+            loc.isDefault !== loc._origIsDefault ||
+            loc.isActive !== loc._origIsActive;
+          if (!isChanged) continue;
+
+          const locRes = await api.locations.update(loc.id, {
+            branchId,
+            code: loc.code,
+            name: loc.name,
+            isDefault: loc.isDefault,
+            isActive: loc.isActive
+          });
+          if (!locRes?.success) {
+            return locRes?.error || `Gagal memperbarui lokasi "${loc.name}".`;
+          }
+        } else {
+          const locRes = await api.locations.create({
+            branchId,
+            code: loc.code,
+            name: loc.name,
+            isDefault: loc.isDefault,
+            isActive: loc.isActive
+          });
+          if (!locRes?.success) {
+            return locRes?.error || `Gagal menambahkan lokasi "${loc.name}".`;
+          }
+        }
+      }
+      return null;
+    };
+
     this.isSavingBranch = true;
     try {
+      const branchBasePayload = {
+        code: this.branchForm.code.trim().toUpperCase(),
+        name: this.branchForm.name.trim(),
+        phone: this.branchForm.phone.trim(),
+        address: this.branchForm.address.trim(),
+        pharmacistName,
+        sipaNumber,
+        sipaExpiry: this.branchForm.sipaExpiry.trim(),
+        siaNumber: this.branchForm.siaNumber.trim(),
+        nib: this.branchForm.nib.trim(),
+        npwp: this.branchForm.npwp.trim(),
+        signatureUrl: this.branchForm.signatureUrl.trim(),
+        stampUrl: this.branchForm.stampUrl.trim()
+      };
+
       if (this.editingBranchId) {
-        const res = await api.branches.update(this.editingBranchId, {
-          code: this.branchForm.code.trim().toUpperCase(),
-          name: this.branchForm.name.trim(),
-          phone: this.branchForm.phone.trim(),
-          address: this.branchForm.address.trim(),
-          pharmacistName,
-          sipaNumber,
-          sipaExpiry: this.branchForm.sipaExpiry.trim(),
-          siaNumber: this.branchForm.siaNumber.trim(),
-          nib: this.branchForm.nib.trim(),
-          npwp: this.branchForm.npwp.trim(),
-          signatureUrl: this.branchForm.signatureUrl.trim(),
-          stampUrl: this.branchForm.stampUrl.trim()
-        });
-        if (res?.success) {
-          await this.loadMasterFoundationData();
-          this.isBranchModalOpen = false;
-          this.flashSuccess(`Data cabang "${this.branchForm.name}" berhasil diperbarui!`);
-        } else {
+        const targetId = this.editingBranchId;
+        const res = await api.branches.update(targetId, branchBasePayload);
+        if (!res?.success) {
           this.branchModalError = res?.error || "Gagal memperbarui cabang.";
+          return;
         }
+
+        const locErr = await syncLocationsForBranch(targetId);
+        await this.loadMasterFoundationData();
+
+        if (locErr) {
+          const refreshed = this.branches.find((b) => b.id === targetId);
+          if (refreshed) this.openEditBranchModal(refreshed);
+          this.branchModalError = `Data cabang tersimpan, namun ada kendala pada lokasi penyimpanan: ${locErr}`;
+          return;
+        }
+
+        if (this.canViewBranchList) {
+          this.isBranchModalOpen = false;
+        } else {
+          // User cabang tunggal: tetap tampilkan card edit dengan data & ID lokasi terbaru dari DB
+          const refreshed = this.branches.find((b) => b.id === targetId);
+          if (refreshed) this.openEditBranchModal(refreshed);
+        }
+        this.flashSuccess(`Data cabang "${branchBasePayload.name}" & lokasi penyimpanan berhasil diperbarui!`);
       } else {
         const res = await api.branches.create({
-          code: this.branchForm.code.trim().toUpperCase(),
-          name: this.branchForm.name.trim(),
-          phone: this.branchForm.phone.trim(),
-          address: this.branchForm.address.trim(),
-          pharmacistName,
-          sipaNumber,
-          sipaExpiry: this.branchForm.sipaExpiry.trim(),
-          siaNumber: this.branchForm.siaNumber.trim(),
-          nib: this.branchForm.nib.trim(),
-          npwp: this.branchForm.npwp.trim(),
-          signatureUrl: this.branchForm.signatureUrl.trim(),
-          stampUrl: this.branchForm.stampUrl.trim(),
-          createDefaultLocation: this.branchForm.createDefaultLocation,
-          defaultLocationCode: this.branchForm.defaultLocationCode.trim() || undefined,
-          defaultLocationName: this.branchForm.defaultLocationName.trim() || undefined
+          ...branchBasePayload,
+          createDefaultLocation: false
         });
-        if (res?.success) {
-          await this.loadMasterFoundationData();
-          this.isBranchModalOpen = false;
-          this.flashSuccess(`Cabang baru "${this.branchForm.name}" berhasil ditambahkan!`);
-        } else {
+        if (!res?.success || !res.data?.id) {
           this.branchModalError = res?.error || "Gagal menambahkan cabang baru.";
+          return;
         }
+
+        const newBranchId = res.data.id;
+        const locErr = await syncLocationsForBranch(newBranchId);
+        await this.loadMasterFoundationData();
+
+        if (locErr) {
+          // Beralih ke mode edit cabang baru agar tidak terjadi double-create bila user simpan ulang
+          const refreshed = this.branches.find((b) => b.id === newBranchId);
+          if (refreshed) this.openEditBranchModal(refreshed);
+          this.branchModalError = `Cabang baru berhasil dibuat, namun gagal menyimpan lokasi: ${locErr}`;
+          return;
+        }
+
+        this.isBranchModalOpen = false;
+        this.flashSuccess(`Cabang baru "${branchBasePayload.name}" & lokasi penyimpanan berhasil ditambahkan!`);
       }
     } catch (e: any) {
       this.branchModalError = e.message || "Terjadi kesalahan saat menyimpan cabang.";
@@ -1396,6 +1637,10 @@ export class PengaturanState {
         return;
       }
       await this.handleSaveTenant();
+      return;
+    }
+    if (this.activeTab === "cabang" && this.isBranchModalOpen) {
+      await this.handleSaveBranch();
       return;
     }
     if (this.activeTab === "printer" && !this.canManageDevices) {

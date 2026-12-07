@@ -93,9 +93,17 @@ describe("RBAC Engine - Core Permission Checks", () => {
 
   it("GUEST has only profile settings view permission", () => {
     expect(hasPermission("GUEST", "settings:view")).toBe(true);
+    expect(hasPermission("GUEST", "settings:devices:manage")).toBe(false);
     expect(hasPermission("GUEST", "pos:access")).toBe(false);
     expect(hasPermission("GUEST", "dashboard:view")).toBe(false);
     expect(hasPermission("GUEST", "sales:read")).toBe(false);
+  });
+
+  it("grants settings:devices:manage by default to all roles except GUEST", () => {
+    for (const role of ["SUPERADMIN", "OWNER", "PHARMACIST", "CASHIER", "INVENTORY", "FINANCE"] as UserRole[]) {
+      expect(hasPermission(role, "settings:devices:manage")).toBe(true);
+    }
+    expect(hasPermission("GUEST", "settings:devices:manage")).toBe(false);
   });
 
   it("respects custom user permissions override", () => {
@@ -342,6 +350,18 @@ describe("RBAC Engine - API Access Control", () => {
 
     const ownerBranchPost = canAccessApi("OWNER", "/branches", "POST");
     expect(ownerBranchPost.allowed).toBe(true);
+
+    // Edit cabang & kelola lokasi inventori: diizinkan untuk selain CASHIER & GUEST (scoping cabang diverifikasi backend)
+    for (const role of ["SUPERADMIN", "OWNER", "PHARMACIST", "INVENTORY", "FINANCE"] as UserRole[]) {
+      expect(canAccessApi(role, "/branches/branch-1", "PUT").allowed).toBe(true);
+      expect(canAccessApi(role, "/inventory-locations", "POST").allowed).toBe(true);
+      expect(canAccessApi(role, "/inventory-locations/loc-1", "PUT").allowed).toBe(true);
+    }
+    for (const role of ["CASHIER", "GUEST"] as UserRole[]) {
+      expect(canAccessApi(role, "/branches/branch-1", "PUT").allowed).toBe(false);
+      expect(canAccessApi(role, "/inventory-locations", "POST").allowed).toBe(false);
+      expect(canAccessApi(role, "/inventory-locations/loc-1", "PUT").allowed).toBe(false);
+    }
   });
 });
 

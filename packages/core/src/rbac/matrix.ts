@@ -80,7 +80,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "reports:sales:view",
     "reports:inventory:view",
     "reports:sipnap:export",
-    "settings:view"
+    "settings:view",
+    "settings:devices:manage"
   ],
 
   // CASHIER: Kasir Operasional Cabang
@@ -117,7 +118,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "returns:supplier:process",
     "reports:view",
     "reports:inventory:view",
-    "settings:view"
+    "settings:view",
+    "settings:devices:manage"
   ],
 
   // FINANCE: Staf Keuangan & Akuntansi
@@ -137,7 +139,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "reports:view",
     "reports:sales:view",
     "reports:financial:view",
-    "settings:view"
+    "settings:view",
+    "settings:devices:manage"
   ],
 
   // GUEST: Pengguna Baru / Tamu

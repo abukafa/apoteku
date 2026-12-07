@@ -408,49 +408,6 @@
             <Percent class="w-3.5 h-3.5 text-slate-400 absolute right-3 top-2.5" />
           </div>
         </div>
-
-        <!-- TARIF TUSLAH & EMBALASE RESEP DEFAULT -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <div class="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200 flex flex-col justify-between gap-2">
-            <div>
-              <label for="tn-tuslah" class="font-bold text-slate-800 text-xs block">Tarif Bawaan Tuslah Resep (Rp)</label>
-              <p class="text-[11px] text-slate-500">
-                Jasa peracikan/dispensing otomatis per nomor R/ resep dokter di POS.
-              </p>
-            </div>
-            <div class="relative w-full">
-              <span class="absolute left-3 top-2 text-xs font-mono text-slate-400">Rp</span>
-              <input
-                id="tn-tuslah"
-                type="number"
-                step="500"
-                min="0"
-                bind:value={ctrl.tenantForm.defaultTuslah}
-                class="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-3 py-1.5 font-mono font-bold text-slate-900 text-sm focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
-              />
-            </div>
-          </div>
-
-          <div class="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200 flex flex-col justify-between gap-2">
-            <div>
-              <label for="tn-embalase" class="font-bold text-slate-800 text-xs block">Tarif Bawaan Embalase Resep (Rp)</label>
-              <p class="text-[11px] text-slate-500">
-                Biaya wadah, klip plastik, botol, atau pot salep per nomor R/ di POS.
-              </p>
-            </div>
-            <div class="relative w-full">
-              <span class="absolute left-3 top-2 text-xs font-mono text-slate-400">Rp</span>
-              <input
-                id="tn-embalase"
-                type="number"
-                step="500"
-                min="0"
-                bind:value={ctrl.tenantForm.defaultEmbalase}
-                class="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-3 py-1.5 font-mono font-bold text-slate-900 text-sm focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
-              />
-            </div>
-          </div>
-        </div>
       </div>
     </div>
 

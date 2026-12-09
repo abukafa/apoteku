@@ -260,7 +260,11 @@ export const API_ACCESS_RULES: ApiRule[] = [
   { pathPrefix: "/branches", method: "POST", requiredPermission: "settings:tenant:edit", description: "Tambah cabang baru" },
   { pathPrefix: "/branches", method: "PUT", requiredPermission: ["settings:tenant:edit", "dashboard:view"] as const, description: "Edit data cabang (sesuai cabang penugasan / semua cabang)" },
   { pathPrefix: "/inventory-locations", method: "POST", requiredPermission: ["settings:tenant:edit", "dashboard:view"] as const, description: "Tambah lokasi inventori cabang" },
-  { pathPrefix: "/inventory-locations", method: "PUT", requiredPermission: ["settings:tenant:edit", "dashboard:view"] as const, description: "Update lokasi inventori cabang" }
+  { pathPrefix: "/inventory-locations", method: "PUT", requiredPermission: ["settings:tenant:edit", "dashboard:view"] as const, description: "Update lokasi inventori cabang" },
+  { pathPrefix: "/branch-shifts", method: "POST", requiredPermission: "settings:tenant:edit", description: "Tambah atau import jadwal shift cabang" },
+  { pathPrefix: "/branch-shifts", method: "PUT", requiredPermission: "settings:tenant:edit", description: "Ubah jadwal shift cabang" },
+  { pathPrefix: "/branch-shifts", method: "DELETE", requiredPermission: "settings:tenant:edit", description: "Hapus jadwal shift cabang" },
+  { pathPrefix: "/branch-shifts", requiredPermission: ["pos:access", "pos:shift:open", "settings:view", "settings:tenant:edit"] as const, description: "Baca daftar jadwal shift per cabang" }
 ];
 
 /**

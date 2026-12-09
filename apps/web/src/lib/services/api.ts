@@ -170,7 +170,14 @@ export const api = {
         branchId
       });
     },
-    async openShift(payload: { branchId: string; initialCash: number; shiftNumber?: number; notes?: string }) {
+    async openShift(payload: {
+      branchId: string;
+      initialCash: number;
+      shiftNumber?: number;
+      branchShiftId?: string;
+      shiftName?: string;
+      notes?: string;
+    }) {
       return await apiFetch<any>("/api/pos/shifts/open", {
         method: "POST",
         branchId: payload.branchId,
@@ -671,7 +678,14 @@ export const api = {
       const qs = sp.toString() ? `?${sp.toString()}` : "";
       return await apiFetch<any>(`/api/shifts${qs}`);
     },
-    async open(payload: { branchId?: string; initialCash: number; shiftNumber?: number; notes?: string }) {
+    async open(payload: {
+      branchId?: string;
+      initialCash: number;
+      shiftNumber?: number;
+      branchShiftId?: string;
+      shiftName?: string;
+      notes?: string;
+    }) {
       return await apiFetch<any>("/api/shifts/open", {
         method: "POST",
         body: JSON.stringify(payload)
@@ -681,6 +695,71 @@ export const api = {
       return await apiFetch<any>("/api/shifts/close", {
         method: "POST",
         body: JSON.stringify(payload)
+      });
+    }
+  },
+  branchShifts: {
+    async list(branchId: string, activeOnly = false) {
+      const sp = new URLSearchParams({ branch_id: branchId });
+      if (activeOnly) sp.set("active_only", "1");
+      return await apiFetch<{ success: boolean; data: any[]; error?: string }>(
+        `/api/branch-shifts?${sp.toString()}`,
+        { branchId }
+      );
+    },
+    async create(payload: {
+      branchId: string;
+      name: string;
+      startTime: string;
+      endTime: string;
+      sortOrder?: number;
+      isActive?: boolean;
+    }) {
+      return await apiFetch<{ success: boolean; data?: any; error?: string }>(
+        "/api/branch-shifts",
+        {
+          method: "POST",
+          branchId: payload.branchId,
+          body: JSON.stringify(payload)
+        }
+      );
+    },
+    async update(
+      id: string,
+      payload: {
+        name?: string;
+        startTime?: string;
+        endTime?: string;
+        sortOrder?: number;
+        isActive?: boolean;
+      }
+    ) {
+      return await apiFetch<{ success: boolean; data?: any; error?: string }>(
+        `/api/branch-shifts/${encodeURIComponent(id)}`,
+        {
+          method: "PUT",
+          body: JSON.stringify(payload)
+        }
+      );
+    },
+    async delete(id: string) {
+      return await apiFetch<{ success: boolean; message?: string; error?: string }>(
+        `/api/branch-shifts/${encodeURIComponent(id)}`,
+        {
+          method: "DELETE"
+        }
+      );
+    },
+    async importFromBranch(sourceBranchId: string, targetBranchId: string) {
+      return await apiFetch<{
+        success: boolean;
+        data?: { imported: number; skipped: number; shifts: any[] };
+        message?: string;
+        error?: string;
+      }>("/api/branch-shifts/import", {
+        method: "POST",
+        branchId: targetBranchId,
+        body: JSON.stringify({ sourceBranchId, targetBranchId })
       });
     }
   },

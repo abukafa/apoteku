@@ -8,6 +8,7 @@ import { posRoutes } from "./modules/pos/pos.routes.js";
 import { mediaRoutes, UPLOADS_ROOT } from "./modules/media/media.routes.js";
 import { erpRoutes } from "./modules/erp/erp.routes.js";
 import { shiftRoutes } from "./modules/shift/shift.routes.js";
+import { branchShiftRoutes } from "./modules/shift/branch-shift.routes.js";
 import { prescriptionRoutes } from "./modules/prescription/prescription.routes.js";
 import { transferRoutes } from "./modules/inventory/transfer.routes.js";
 import { opnameRoutes } from "./modules/inventory/opname.routes.js";
@@ -124,6 +125,7 @@ export const app = new Elysia()
   .use(mediaRoutes)
   .use(erpRoutes)
   .use(shiftRoutes)
+  .use(branchShiftRoutes)
   .use(prescriptionRoutes)
   .use(transferRoutes)
   .use(opnameRoutes)

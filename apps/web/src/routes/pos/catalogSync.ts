@@ -1,9 +1,29 @@
 import { localDb } from "@apoteku/db/client-indexeddb";
 import { api } from "$lib/services/api";
 import { networkStore } from "$lib/stores/networkStore.svelte";
-import type { Product, Branch, Customer, CashierShift } from "./types";
+import type { Product, Branch, Customer, CashierShift, BranchShiftOption } from "./types";
 
 export const POS_CACHED_BRANCH_KEY = "apoteku_pos_cached_branch_id";
+export const POS_BRANCH_SHIFTS_CACHE_PREFIX = "apoteku_pos_branch_shifts_";
+
+export function readCachedBranchShifts(branchId: string): BranchShiftOption[] {
+  if (typeof window === "undefined" || !branchId) return [];
+  try {
+    const raw = localStorage.getItem(`${POS_BRANCH_SHIFTS_CACHE_PREFIX}${branchId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeCachedBranchShifts(branchId: string, shifts: BranchShiftOption[]): void {
+  if (typeof window === "undefined" || !branchId) return;
+  try {
+    localStorage.setItem(`${POS_BRANCH_SHIFTS_CACHE_PREFIX}${branchId}`, JSON.stringify(shifts));
+  } catch {}
+}
 
 export interface LoadLocalProductsResult {
   allCatalogProducts: Product[];
@@ -144,6 +164,7 @@ export interface BootstrapResponseData {
   branch?: Branch;
   customers?: Customer[];
   cashierShifts?: CashierShift | null;
+  branchShifts?: BranchShiftOption[];
   locations?: { id: string; name: string; isDefault?: boolean }[];
   products?: any[];
   branchBatches?: any[];
@@ -222,6 +243,9 @@ export async function syncBootstrapData(
 
       const resolvedBranchId = d.branch?.id || targetBranchId;
       localStorage.setItem(POS_CACHED_BRANCH_KEY, resolvedBranchId);
+      if (Array.isArray(d.branchShifts)) {
+        writeCachedBranchShifts(resolvedBranchId, d.branchShifts);
+      }
     }
 
     return d;

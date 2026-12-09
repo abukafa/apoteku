@@ -137,6 +137,43 @@ const MIGRATIONS: SchemaMigration[] = [
           DROP COLUMN IF EXISTS receipt_footer;
       `);
     }
+  },
+  {
+    id: "20261209_01_branch_shifts_master",
+    description:
+      "Create per-branch shift schedules table (branch_shifts) and link optional branch_shift_id + shift_name snapshot on cashier_shifts",
+    up: async () => {
+      await queryClient.unsafe(`
+        CREATE TABLE IF NOT EXISTS branch_shifts (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+          branch_id uuid NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+          name varchar(100) NOT NULL,
+          start_time varchar(10) NOT NULL,
+          end_time varchar(10) NOT NULL,
+          sort_order integer NOT NULL DEFAULT 1,
+          is_active boolean NOT NULL DEFAULT true,
+          created_at timestamptz NOT NULL DEFAULT now(),
+          updated_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+
+      await queryClient.unsafe(`
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_branch_shift_name
+          ON branch_shifts (branch_id, name);
+      `);
+
+      await queryClient.unsafe(`
+        CREATE INDEX IF NOT EXISTS idx_branch_shift_branch_sort
+          ON branch_shifts (branch_id, sort_order);
+      `);
+
+      await queryClient.unsafe(`
+        ALTER TABLE cashier_shifts
+          ADD COLUMN IF NOT EXISTS branch_shift_id uuid REFERENCES branch_shifts(id) ON DELETE SET NULL,
+          ADD COLUMN IF NOT EXISTS shift_name varchar(150);
+      `);
+    }
   }
 ];
 

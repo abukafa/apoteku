@@ -106,7 +106,9 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
         tenant.userId,
         body.initialCash,
         body.shiftNumber || 1,
-        body.notes
+        body.notes,
+        body.branchShiftId,
+        body.shiftName
       );
     },
     {

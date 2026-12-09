@@ -36,7 +36,13 @@ import {
   generatePurchaseReturnNumber,
   generateStockSwapNumber
 } from "../generators/doc-numbers.js";
-import { calculateCashierShiftReconciliation, resolveShiftName } from "../calculations/shift.js";
+import {
+  calculateCashierShiftReconciliation,
+  resolveShiftName,
+  formatBranchShiftLabel,
+  validateShiftTimeFormat,
+  normalizeBranchShiftName
+} from "../calculations/shift.js";
 import {
   classifySipnapCategory,
   isControlledSubstance,
@@ -339,17 +345,6 @@ describe("cashier shift reconciliation calculations", () => {
     expect(res.isDiscrepancy).toBe(false);
   });
 
-  it("resolves shift display name by shift number and bracket notes", () => {
-    expect(resolveShiftName(1)).toBe("Pagi");
-    expect(resolveShiftName(2)).toBe("Siang");
-    expect(resolveShiftName(3)).toBe("Malam");
-    expect(resolveShiftName(4)).toBe("Lembur");
-    expect(resolveShiftName(5)).toBe("Shift 5");
-    expect(resolveShiftName(1, "[Shift Khusus Ramadhan]")).toBe("Shift Khusus Ramadhan");
-    expect(resolveShiftName(1, "[Shift 1 - Pagi (07:00 - 15:00 WIB)]")).toBe("Shift 1 - Pagi");
-    expect(resolveShiftName(2, "[Shift 2 - Siang (14:00 - 22:00 WIB)]")).toBe("Shift 2 - Siang");
-  });
-
   it("identifies cash surplus in drawer", () => {
     const res = calculateCashierShiftReconciliation({
       initialCash: 100000,
@@ -390,7 +385,7 @@ describe("cashier shift reconciliation calculations", () => {
     expect(res.isDiscrepancy).toBe(false);
   });
 
-  it("resolves shift display name by shift number and bracket notes", () => {
+  it("resolves shift display name by explicit snapshot, bracket notes, or shift number", () => {
     expect(resolveShiftName(1)).toBe("Pagi");
     expect(resolveShiftName(2)).toBe("Siang");
     expect(resolveShiftName(3)).toBe("Malam");
@@ -399,6 +394,26 @@ describe("cashier shift reconciliation calculations", () => {
     expect(resolveShiftName(1, "[Shift Khusus Ramadhan]")).toBe("Shift Khusus Ramadhan");
     expect(resolveShiftName(1, "[Shift 1 - Pagi (07:00 - 15:00 WIB)]")).toBe("Shift 1 - Pagi");
     expect(resolveShiftName(2, "[Shift 2 - Siang (14:00 - 22:00 WIB)]")).toBe("Shift 2 - Siang");
+    expect(resolveShiftName(1, "[Old Note]", "Shift Subuh (05:00 - 12:00)")).toBe("Shift Subuh (05:00 - 12:00)");
+  });
+
+  it("normalizes, validates, and formats per-branch shift schedules accurately", () => {
+    expect(normalizeBranchShiftName("  Shift   Pagi  ")).toBe("Shift Pagi");
+    expect(normalizeBranchShiftName("")).toBe("");
+
+    expect(validateShiftTimeFormat("07:00")).toBe(true);
+    expect(validateShiftTimeFormat("23:59")).toBe(true);
+    expect(validateShiftTimeFormat("00:00")).toBe(true);
+    expect(validateShiftTimeFormat("24:00")).toBe(false);
+    expect(validateShiftTimeFormat("7:00")).toBe(false);
+    expect(validateShiftTimeFormat("12:60")).toBe(false);
+    expect(validateShiftTimeFormat("")).toBe(false);
+
+    expect(
+      formatBranchShiftLabel({ name: "  Shift Pagi ", startTime: "07:00", endTime: "15:00" })
+    ).toBe("Shift Pagi (07:00 - 15:00)");
+    expect(formatBranchShiftLabel({ name: "Shift Khusus" })).toBe("Shift Khusus");
+    expect(formatBranchShiftLabel({ name: "   ", startTime: "07:00", endTime: "15:00" })).toBe("");
   });
 });
 

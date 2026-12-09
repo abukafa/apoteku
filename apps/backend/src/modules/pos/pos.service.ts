@@ -2,7 +2,12 @@ import { db, schema } from "@apoteku/db";
 import { eq, and, gt, sql, or, gte, desc, inArray } from "drizzle-orm";
 import type { Static } from "elysia";
 import type { SyncSalesBodySchema } from "./pos.schema.js";
-import { calculateCashierShiftReconciliation, resolveShiftName } from "@apoteku/core";
+import {
+  calculateCashierShiftReconciliation,
+  formatBranchShiftLabel,
+  resolveShiftName
+} from "@apoteku/core";
+import { branchShiftService } from "../shift/branch-shift.service.js";
 
 export class PosService {
   private formatProductUnits(
@@ -181,9 +186,14 @@ export class PosService {
             ? {
                 id: activeShift[0].id,
                 branchId: activeShift[0].branchId,
+                branchShiftId: activeShift[0].branchShiftId || undefined,
                 userId: activeShift[0].userId,
                 shiftNumber: activeShift[0].shiftNumber,
-                shiftName: resolveShiftName(activeShift[0].shiftNumber, activeShift[0].notes),
+                shiftName: resolveShiftName(
+                  activeShift[0].shiftNumber,
+                  activeShift[0].notes,
+                  activeShift[0].shiftName
+                ),
                 startTime: activeShift[0].startTime.toISOString(),
                 initialCash: Number(activeShift[0].initialCash),
                 startingCash: Number(activeShift[0].initialCash),
@@ -191,6 +201,9 @@ export class PosService {
                 status: "OPEN" as const
               }
             : null;
+
+        // Master jadwal shift aktif milik cabang ini (bisa kosong jika belum diatur)
+        const branchShiftsList = await branchShiftService.listByBranch(branchId, true);
 
         // Fetch Products with Units (hanya produk aktif; kecualikan anchor sistem non-aktif seperti SYS-JASA)
         const productsList = await db
@@ -425,6 +438,7 @@ export class PosService {
               isDefault: l.isDefault
             })),
             cashierShifts,
+            branchShifts: branchShiftsList,
             products: formattedProducts,
             branchStocks: branchStocksData.map((s) => ({
               productId: s.productId,
@@ -1599,13 +1613,14 @@ export class PosService {
       const expectedCash = reconciliation.expectedCash;
       const totalSales = cashSales + nonCashSales;
 
-      const shiftName = resolveShiftName(shift.shiftNumber, shift.notes);
+      const shiftName = resolveShiftName(shift.shiftNumber, shift.notes, shift.shiftName);
 
       return {
         success: true,
         shift: {
           id: shift.id,
           branchId: shift.branchId,
+          branchShiftId: shift.branchShiftId || undefined,
           userId: shift.userId,
           shiftNumber: shift.shiftNumber,
           shiftName,
@@ -1643,7 +1658,9 @@ export class PosService {
     userId: string,
     initialCash: number,
     shiftNumber = 1,
-    notes?: string
+    notes?: string,
+    branchShiftId?: string,
+    shiftNameInput?: string
   ) {
     try {
       // Cek apakah sudah ada shift yang sedang terbuka di cabang ini
@@ -1661,13 +1678,14 @@ export class PosService {
 
       if (existing.length > 0) {
         const shift = existing[0];
-        const shiftName = resolveShiftName(shift.shiftNumber, shift.notes);
+        const shiftName = resolveShiftName(shift.shiftNumber, shift.notes, shift.shiftName);
         return {
           success: true,
           message: "Shift aktif sudah dibuka sebelumnya",
           shift: {
             id: shift.id,
             branchId: shift.branchId,
+            branchShiftId: shift.branchShiftId || undefined,
             userId: shift.userId,
             shiftNumber: shift.shiftNumber,
             shiftName,
@@ -1679,13 +1697,44 @@ export class PosService {
         };
       }
 
+      // Wajib memilih jadwal shift aktif yang terdaftar pada cabang ini
+      const activeBranchShifts = await branchShiftService.listByBranch(branchId, true);
+      if (activeBranchShifts.length === 0) {
+        return {
+          success: false,
+          error:
+            "Cabang ini belum memiliki jadwal shift aktif. Silakan atur jadwal shift di Pengaturan → Daftar Cabang terlebih dahulu."
+        };
+      }
+
+      const trimmedBranchShiftId = (branchShiftId || "").trim();
+      if (!trimmedBranchShiftId) {
+        return {
+          success: false,
+          error: "Silakan pilih jadwal shift cabang terlebih dahulu."
+        };
+      }
+
+      const matchedShift = activeBranchShifts.find((s) => s.id === trimmedBranchShiftId);
+      if (!matchedShift) {
+        return {
+          success: false,
+          error: "Jadwal shift yang dipilih tidak valid atau sudah tidak aktif di cabang ini."
+        };
+      }
+
+      const resolvedLabel = (shiftNameInput || "").trim() || formatBranchShiftLabel(matchedShift);
+      const resolvedShiftNumber = matchedShift.sortOrder || shiftNumber || 1;
+
       const [newShift] = await db
         .insert(schema.cashierShifts)
         .values({
           tenantId,
           branchId,
+          branchShiftId: matchedShift.id,
+          shiftName: resolvedLabel,
           userId,
-          shiftNumber,
+          shiftNumber: resolvedShiftNumber,
           initialCash: String(initialCash),
           expectedCash: String(initialCash),
           actualCash: "0",
@@ -1697,13 +1746,14 @@ export class PosService {
         })
         .returning();
 
-      const shiftName = resolveShiftName(newShift.shiftNumber, newShift.notes);
+      const shiftName = resolveShiftName(newShift.shiftNumber, newShift.notes, newShift.shiftName);
 
       return {
         success: true,
         shift: {
           id: newShift.id,
           branchId: newShift.branchId,
+          branchShiftId: newShift.branchShiftId || undefined,
           userId: newShift.userId,
           shiftNumber: newShift.shiftNumber,
           shiftName,

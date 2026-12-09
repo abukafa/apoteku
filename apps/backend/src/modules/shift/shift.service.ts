@@ -1,6 +1,11 @@
 import { db, schema } from "@apoteku/db";
 import { eq, and, desc, sql, gte } from "drizzle-orm";
-import { calculateCashierShiftReconciliation, resolveShiftName } from "@apoteku/core";
+import {
+  calculateCashierShiftReconciliation,
+  formatBranchShiftLabel,
+  resolveShiftName
+} from "@apoteku/core";
+import { branchShiftService } from "./branch-shift.service.js";
 
 export interface OpenShiftParams {
   tenantId?: string;
@@ -8,6 +13,8 @@ export interface OpenShiftParams {
   userId?: string;
   initialCash: number;
   shiftNumber?: number;
+  branchShiftId?: string;
+  shiftName?: string;
   notes?: string;
 }
 
@@ -45,6 +52,8 @@ class ShiftService {
         userName: schema.users.fullName,
         userUsername: schema.users.username,
         userRole: schema.users.role,
+        branchShiftId: schema.cashierShifts.branchShiftId,
+        shiftName: schema.cashierShifts.shiftName,
         shiftNumber: schema.cashierShifts.shiftNumber,
         startTime: schema.cashierShifts.startTime,
         endTime: schema.cashierShifts.endTime,
@@ -139,6 +148,7 @@ class ShiftService {
 
     return {
       ...shift,
+      shiftName: resolveShiftName(shift.shiftNumber, shift.notes, shift.shiftName),
       initialCash: initial,
       currentCashSales: cashSales,
       currentNonCashSales: nonCashSales,
@@ -177,6 +187,32 @@ class ShiftService {
       };
     }
 
+    // Validasi terhadap master jadwal shift cabang
+    const activeBranchShifts = await branchShiftService.listByBranch(params.branchId, true);
+    if (activeBranchShifts.length === 0) {
+      return {
+        success: false,
+        error:
+          "Cabang ini belum memiliki jadwal shift aktif. Silakan atur jadwal shift di Pengaturan → Daftar Cabang terlebih dahulu."
+      };
+    }
+
+    const trimmedBranchShiftId = (params.branchShiftId || "").trim();
+    if (!trimmedBranchShiftId) {
+      return {
+        success: false,
+        error: "Silakan pilih jadwal shift cabang terlebih dahulu."
+      };
+    }
+
+    const matchedShift = activeBranchShifts.find((s) => s.id === trimmedBranchShiftId);
+    if (!matchedShift) {
+      return {
+        success: false,
+        error: "Jadwal shift yang dipilih tidak valid atau sudah tidak aktif di cabang ini."
+      };
+    }
+
     // Determine shift number for today
     const [todayCount] = await db
       .select({ count: sql<number>`COUNT(*)::int` })
@@ -188,7 +224,8 @@ class ShiftService {
         )
       );
 
-    const shiftNumber = params.shiftNumber || (Number(todayCount?.count || 0) + 1);
+    const shiftNumber = matchedShift.sortOrder || params.shiftNumber || (Number(todayCount?.count || 0) + 1);
+    const resolvedShiftName = (params.shiftName || "").trim() || formatBranchShiftLabel(matchedShift);
     const shiftId = crypto.randomUUID();
     const userId = params.userId || crypto.randomUUID();
 
@@ -198,6 +235,8 @@ class ShiftService {
         id: shiftId,
         tenantId,
         branchId: params.branchId,
+        branchShiftId: matchedShift.id,
+        shiftName: resolvedShiftName,
         userId,
         shiftNumber,
         startTime: new Date(),
@@ -214,9 +253,10 @@ class ShiftService {
 
     return {
       success: true,
-      message: `Shift #${shiftNumber} berhasil dibuka dengan modal Rp ${Number(params.initialCash).toLocaleString("id-ID")}`,
+      message: `${resolvedShiftName} berhasil dibuka dengan modal Rp ${Number(params.initialCash).toLocaleString("id-ID")}`,
       data: {
         ...created,
+        shiftName: resolvedShiftName,
         branchName: branch.name,
         initialCash: Number(created.initialCash),
         expectedCash: Number(created.expectedCash)
@@ -366,6 +406,8 @@ class ShiftService {
         userName: schema.users.fullName,
         userUsername: schema.users.username,
         userRole: schema.users.role,
+        branchShiftId: schema.cashierShifts.branchShiftId,
+        shiftName: schema.cashierShifts.shiftName,
         shiftNumber: schema.cashierShifts.shiftNumber,
         startTime: schema.cashierShifts.startTime,
         endTime: schema.cashierShifts.endTime,
@@ -387,8 +429,12 @@ class ShiftService {
 
     return await Promise.all(
       shifts.map(async (s) => {
-        const baseShift = resolveShiftName(s.shiftNumber, s.notes);
-        const shiftLabel = s.notes && s.notes.startsWith("[") ? baseShift : `Shift ${s.shiftNumber} - ${baseShift}`;
+        const baseShift = resolveShiftName(s.shiftNumber, s.notes, s.shiftName);
+        const hasExplicitLabel =
+          Boolean((s.shiftName || "").trim()) ||
+          Boolean(s.notes && s.notes.startsWith("[")) ||
+          /^shift\b/i.test(baseShift);
+        const shiftLabel = hasExplicitLabel ? baseShift : `Shift ${s.shiftNumber} - ${baseShift}`;
 
         let expectedCash = Number(s.expectedCash);
         let totalNonCash = Number(s.totalNonCash);
@@ -421,6 +467,8 @@ class ShiftService {
           cashierName: s.userName || s.userUsername || "Kasir Utama",
           cashierUsername: s.userUsername || "",
           cashierRole: s.userRole || "",
+          branchShiftId: s.branchShiftId || null,
+          shiftName: baseShift,
           shiftLabel,
           startTime: s.startTime.toISOString(),
           endTime: s.endTime ? s.endTime.toISOString() : "",

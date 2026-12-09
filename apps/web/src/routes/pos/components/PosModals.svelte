@@ -42,8 +42,12 @@
   });
 
   $effect(() => {
-    if (pos.isShiftModalOpen && pos.activeShift) {
-      pos.refreshShiftSummary();
+    if (pos.isShiftModalOpen) {
+      if (pos.activeShift) {
+        pos.refreshShiftSummary();
+      } else {
+        pos.loadBranchShifts(pos.selectedBranchId);
+      }
     }
   });
 </script>
@@ -199,6 +203,11 @@
 <ModalShiftKasir
   bind:open={pos.isShiftModalOpen}
   activeShift={pos.activeShift}
+  branchShifts={pos.branchShifts}
+  isLoadingBranchShifts={pos.isLoadingBranchShifts}
+  selectedBranchId={pos.selectedBranchId}
+  selectedBranchName={pos.selectedBranch?.name || ""}
+  canConfigureShifts={authStore.can("settings:tenant:edit")}
   shiftClosureSuccess={pos.shiftClosureSuccess}
   bind:selectedShiftValue={pos.selectedShiftValue}
   bind:shiftInitialCash={pos.shiftInitialCash}

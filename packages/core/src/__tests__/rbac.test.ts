@@ -362,6 +362,24 @@ describe("RBAC Engine - API Access Control", () => {
       expect(canAccessApi(role, "/inventory-locations", "POST").allowed).toBe(false);
       expect(canAccessApi(role, "/inventory-locations/loc-1", "PUT").allowed).toBe(false);
     }
+
+    // Jadwal shift cabang (/branch-shifts): baca boleh untuk POS/Settings, tulis/import khusus settings:tenant:edit
+    expect(canAccessApi("CASHIER", "/branch-shifts", "GET").allowed).toBe(true);
+    expect(canAccessApi("PHARMACIST", "/branch-shifts", "GET").allowed).toBe(true);
+    expect(canAccessApi("OWNER", "/branch-shifts", "GET").allowed).toBe(true);
+    expect(canAccessApi("SUPERADMIN", "/branch-shifts", "GET").allowed).toBe(true);
+
+    expect(canAccessApi("CASHIER", "/branch-shifts", "POST").allowed).toBe(false);
+    expect(canAccessApi("CASHIER", "/branch-shifts/s-1", "PUT").allowed).toBe(false);
+    expect(canAccessApi("CASHIER", "/branch-shifts/s-1", "DELETE").allowed).toBe(false);
+    expect(canAccessApi("PHARMACIST", "/branch-shifts/import", "POST").allowed).toBe(false);
+    expect(canAccessApi("INVENTORY", "/branch-shifts", "POST").allowed).toBe(false);
+
+    expect(canAccessApi("OWNER", "/branch-shifts", "POST").allowed).toBe(true);
+    expect(canAccessApi("OWNER", "/branch-shifts/s-1", "PUT").allowed).toBe(true);
+    expect(canAccessApi("OWNER", "/branch-shifts/s-1", "DELETE").allowed).toBe(true);
+    expect(canAccessApi("OWNER", "/branch-shifts/import", "POST").allowed).toBe(true);
+    expect(canAccessApi("SUPERADMIN", "/branch-shifts/import", "POST").allowed).toBe(true);
   });
 });
 

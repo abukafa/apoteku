@@ -1,4 +1,8 @@
-import { calculateCartTotals, classifySipnapCategory } from "@apoteku/core";
+import {
+  calculateCartTotals,
+  classifySipnapCategory,
+  formatBranchShiftLabel
+} from "@apoteku/core";
 import { authStore } from "$lib/stores/authStore.svelte";
 import { alertStore } from "$lib/stores/alertStore.svelte";
 import { tenantStore } from "$lib/stores/tenantStore.svelte";
@@ -12,6 +16,7 @@ import type {
   Customer,
   Doctor,
   CashierShift,
+  BranchShiftOption,
   CartItem,
   PriceTier,
   CheckoutResult,
@@ -31,7 +36,9 @@ import {
 } from "./utils";
 import {
   loadLocalProducts,
-  syncBootstrapData
+  syncBootstrapData,
+  readCachedBranchShifts,
+  writeCachedBranchShifts
 } from "./catalogSync";
 import {
   buildNewCartItem,
@@ -139,7 +146,9 @@ export class PosState {
   activeThermalReceipt = $state<ThermalReceiptData | null>(null);
 
   // Shift & Petty Cash
-  selectedShiftValue = $state("SHIFT_PAGI");
+  branchShifts = $state<BranchShiftOption[]>([]);
+  isLoadingBranchShifts = $state(false);
+  selectedShiftValue = $state("");
   shiftInitialCash = $state(0);
   shiftNotes = $state("");
   shiftCloseMode = $state<"DIRECT" | "DENOMINATION">("DENOMINATION");
@@ -759,7 +768,11 @@ export class PosState {
       const raw = localStorage.getItem(POS_ACTIVE_SHIFT_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw);
-      if (parsed && (parsed.status === "OPEN" || parsed.isOpen)) {
+      if (
+        parsed &&
+        (parsed.status === "OPEN" || parsed.isOpen) &&
+        (!this.selectedBranchId || !parsed.branchId || parsed.branchId === this.selectedBranchId)
+      ) {
         this.activeShift = parsed;
         const initCash = Number(parsed.startingCash ?? parsed.initialCash ?? 0);
         this.shiftInitialCash = initCash;
@@ -768,9 +781,59 @@ export class PosState {
     } catch (_) {}
   }
 
+  private applyBranchShifts(shifts: BranchShiftOption[], branchId?: string) {
+    const activeOnly = (Array.isArray(shifts) ? shifts : []).filter((s) => s && s.isActive !== false);
+    this.branchShifts = activeOnly;
+    if (branchId) {
+      writeCachedBranchShifts(branchId, activeOnly);
+    }
+    if (activeOnly.length === 0) {
+      this.selectedShiftValue = "";
+    } else if (!activeOnly.some((s) => s.id === this.selectedShiftValue)) {
+      this.selectedShiftValue = activeOnly[0].id;
+    }
+  }
+
+  async loadBranchShifts(branchId?: string) {
+    const targetBranchId = branchId || this.selectedBranchId;
+    if (!targetBranchId) {
+      this.applyBranchShifts([]);
+      return;
+    }
+
+    if (!networkStore.effectiveOnline) {
+      this.applyBranchShifts(readCachedBranchShifts(targetBranchId));
+      return;
+    }
+
+    this.isLoadingBranchShifts = true;
+    try {
+      const res = await api.branchShifts.list(targetBranchId, true);
+      if (res?.success && Array.isArray(res.data)) {
+        this.applyBranchShifts(res.data as BranchShiftOption[], targetBranchId);
+      } else {
+        this.applyBranchShifts(readCachedBranchShifts(targetBranchId));
+      }
+    } catch (err) {
+      console.warn("[POS] Gagal memuat jadwal shift cabang (pakai cache lokal):", err);
+      this.applyBranchShifts(readCachedBranchShifts(targetBranchId));
+    } finally {
+      this.isLoadingBranchShifts = false;
+    }
+  }
+
   async openCashierShift() {
-    const shiftNum = this.selectedShiftValue === "SHIFT_PAGI" ? 1 : this.selectedShiftValue === "SHIFT_SIANG" ? 2 : 3;
-    const shiftName = this.selectedShiftValue === "SHIFT_PAGI" ? "Shift Pagi" : this.selectedShiftValue === "SHIFT_SIANG" ? "Shift Siang" : "Shift Malam";
+    const chosenShift = this.branchShifts.find((s) => s.id === this.selectedShiftValue);
+    if (!chosenShift) {
+      alertStore.warning(
+        "Jadwal Shift Belum Tersedia",
+        "Cabang ini belum memiliki jadwal shift aktif atau Anda belum memilih jadwal shift. Silakan atur jadwal shift di Pengaturan → Daftar Cabang."
+      );
+      return;
+    }
+
+    const shiftNum = chosenShift.sortOrder || 1;
+    const shiftName = formatBranchShiftLabel(chosenShift);
 
     let createdShift: CashierShift = {
       id: "shift-" + Date.now(),
@@ -786,10 +849,21 @@ export class PosState {
     try {
       const res = await api.pos.openShift({
         branchId: this.selectedBranchId,
-        initialCash: Number(this.shiftInitialCash) || 0,
+        branchShiftId: chosenShift.id,
         shiftNumber: shiftNum,
+        shiftName,
+        initialCash: Number(this.shiftInitialCash) || 0,
         notes: this.shiftNotes || shiftName
       });
+
+      if (res && res.success === false) {
+        alertStore.danger(
+          "Gagal Membuka Shift",
+          res.error || "Permintaan buka shift ditolak oleh server."
+        );
+        return;
+      }
+
       if (res?.shift) {
         createdShift = {
           id: res.shift.id,
@@ -802,8 +876,15 @@ export class PosState {
           status: "OPEN"
         };
       }
-    } catch (err) {
-      console.warn("[POS] Gagal buka shift ke server (menggunakan fallback offline):", err);
+    } catch (err: any) {
+      if (networkStore.effectiveOnline) {
+        alertStore.danger(
+          "Gagal Membuka Shift",
+          err?.message || "Terjadi kesalahan saat membuka shift kasir."
+        );
+        return;
+      }
+      console.warn("[POS] Mode offline: membuka shift lokal dari cache jadwal cabang:", err);
     }
 
     this.activeShift = createdShift;
@@ -813,7 +894,7 @@ export class PosState {
       localStorage.setItem(POS_ACTIVE_SHIFT_KEY, JSON.stringify(createdShift));
     }
     this.isShiftModalOpen = false;
-    alertStore.toast("Shift kasir berhasil dibuka.", "success", "Shift Dibuka");
+    alertStore.toast(`Shift "${createdShift.shiftName}" berhasil dibuka.`, "success", "Shift Dibuka");
     this.focusSearchInput();
   }
 
@@ -868,6 +949,11 @@ export class PosState {
           }
         }
         if (d.customers && d.customers.length > 0) this.customers = d.customers;
+        if (Array.isArray(d.branchShifts)) {
+          this.applyBranchShifts(d.branchShifts, this.selectedBranchId);
+        } else {
+          await this.loadBranchShifts(this.selectedBranchId);
+        }
         if (d.cashierShifts) {
           const shiftData: CashierShift = {
             id: d.cashierShifts.id,
@@ -885,8 +971,13 @@ export class PosState {
           if (typeof window !== "undefined") {
             localStorage.setItem(POS_ACTIVE_SHIFT_KEY, JSON.stringify(shiftData));
           }
-        } else if (!this.activeShift) {
-          this.restoreShiftFromStorage();
+        } else {
+          if (this.activeShift && this.activeShift.branchId && this.activeShift.branchId !== this.selectedBranchId) {
+            this.activeShift = null;
+          }
+          if (!this.activeShift) {
+            this.restoreShiftFromStorage();
+          }
         }
         if (d.locations && d.locations.length > 0) {
           this.branchLocations = d.locations.map((l) => ({ id: l.id, name: l.name }));
@@ -897,6 +988,8 @@ export class PosState {
           this.allCatalogProducts = refreshed.allCatalogProducts;
           this.productMap = refreshed.productMap;
         }
+      } else {
+        this.applyBranchShifts(readCachedBranchShifts(this.selectedBranchId));
       }
     } finally {
       this.isSyncingCatalog = false;

@@ -13,6 +13,7 @@ import {
 } from "$lib/components/ui/ThermalReceiptSheet.svelte";
 import type { SortDirection, SortState } from "$lib/components/ui/DataTable.types";
 import { compareTableValues } from "$lib/components/ui/DataTable.types";
+import type { BranchShiftItem } from "./components/BranchShiftsSection.svelte";
 
 export type PengaturanTab =
   | "profil"
@@ -152,6 +153,7 @@ export class PengaturanState {
   editingBranchId = $state<string | null>(null);
   isSavingBranch = $state(false);
   branchModalError = $state("");
+  draftBranchShifts = $state<BranchShiftItem[]>([]);
   branchForm = $state({
     code: "",
     name: "",
@@ -465,9 +467,11 @@ export class PengaturanState {
   }
 
   async init() {
+    let requestedBranchId: string | null = null;
     if (typeof window !== "undefined") {
       const urlParams = new URLSearchParams(window.location.search);
       const tabParam = urlParams.get("tab") as PengaturanTab | null;
+      requestedBranchId = urlParams.get("branch_id");
       if (authStore.user?.role === "GUEST") {
         this.activeTab = "profil";
       } else if (tabParam === "apotek" && !this.canEditTenant && !this.isSuperOrOwner) {
@@ -489,6 +493,12 @@ export class PengaturanState {
     }
 
     await this.loadMasterFoundationData();
+    if (this.activeTab === "cabang" && requestedBranchId && this.canAccessBranchTab) {
+      const matchedBranch = this.branches.find((b) => b.id === requestedBranchId);
+      if (matchedBranch) {
+        this.openEditBranchModal(matchedBranch);
+      }
+    }
     await this.refreshOfflineDiagnostics();
     if (this.canEditTenant || this.canAccessBranchTab) {
       await Promise.all([this.loadServices(), this.loadCouriers()]);
@@ -910,6 +920,7 @@ export class PengaturanState {
       return;
     }
     this.editingBranchId = null;
+    this.draftBranchShifts = [];
     this.branchModalError = "";
     this.signatureUploadError = "";
     this.stampUploadError = "";
@@ -949,6 +960,7 @@ export class PengaturanState {
       return;
     }
     this.editingBranchId = b.id;
+    this.draftBranchShifts = [];
     this.branchModalError = "";
     this.signatureUploadError = "";
     this.stampUploadError = "";
@@ -1170,13 +1182,38 @@ export class PengaturanState {
 
         const newBranchId = res.data.id;
         const locErr = await syncLocationsForBranch(newBranchId);
+
+        // Simpan seluruh draft jadwal shift yang disiapkan saat pembuatan cabang baru
+        let shiftErr: string | null = null;
+        if (this.draftBranchShifts.length > 0) {
+          for (const sh of this.draftBranchShifts) {
+            const shRes = await api.branchShifts.create({
+              branchId: newBranchId,
+              name: sh.name,
+              startTime: sh.startTime,
+              endTime: sh.endTime,
+              sortOrder: sh.sortOrder,
+              isActive: sh.isActive
+            });
+            if (!shRes?.success) {
+              shiftErr = shRes?.error || `Gagal menyimpan shift "${sh.name}".`;
+              break;
+            }
+          }
+          if (!shiftErr) {
+            this.draftBranchShifts = [];
+          }
+        }
+
         await this.loadMasterFoundationData();
 
-        if (locErr) {
+        if (locErr || shiftErr) {
           // Beralih ke mode edit cabang baru agar tidak terjadi double-create bila user simpan ulang
           const refreshed = this.branches.find((b) => b.id === newBranchId);
           if (refreshed) this.openEditBranchModal(refreshed);
-          this.branchModalError = `Cabang baru berhasil dibuat, namun gagal menyimpan lokasi: ${locErr}`;
+          this.branchModalError = locErr
+            ? `Cabang baru berhasil dibuat, namun gagal menyimpan lokasi: ${locErr}`
+            : `Cabang baru berhasil dibuat, namun gagal menyimpan jadwal shift: ${shiftErr}`;
           return;
         }
 

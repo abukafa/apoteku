@@ -3,6 +3,7 @@
     AlertCircle,
     ArrowLeft,
     CheckCircle2,
+    Clock,
     Edit3,
     Layers,
     MapPin,
@@ -16,6 +17,7 @@
     UploadCloud
   } from "lucide-svelte";
   import type { PengaturanState } from "../pengaturanController.svelte";
+  import BranchShiftsSection from "../components/BranchShiftsSection.svelte";
 
   let { ctrl }: { ctrl: PengaturanState } = $props();
 
@@ -273,6 +275,15 @@
             </div>
           {/if}
         </div>
+
+        <!-- 2B. JADWAL SHIFT KASIR PER CABANG -->
+        <BranchShiftsSection
+          branchId={ctrl.editingBranchId}
+          branches={ctrl.branches}
+          canEdit={ctrl.canEditTenant}
+          bind:draftShifts={ctrl.draftBranchShifts}
+          onShiftsChanged={() => ctrl.loadMasterFoundationData()}
+        />
 
         <!-- 3. LEGALITAS FARMASI & SIPA CABANG -->
         <div class="pt-5 border-t border-slate-200 space-y-3">
@@ -610,8 +621,16 @@
                 </span>
                 <div class="min-w-0">
                   <div class="font-bold text-slate-900 text-xs leading-snug">{b.name}</div>
-                  <div class="text-[10px] text-slate-400 font-mono mt-0.5" title={b.id}>
-                    ID: {b.id.slice(0, 8)}...
+                  <div class="flex items-center gap-1.5 flex-wrap mt-0.5">
+                    <span class="text-[10px] text-slate-400 font-mono" title={b.id}>
+                      ID: {b.id.slice(0, 8)}...
+                    </span>
+                    <span
+                      class="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md text-[10px] font-bold {(b.shiftCount || 0) > 0 ? 'bg-indigo-50 text-indigo-700 border border-indigo-200/70' : 'bg-amber-50 text-amber-700 border border-amber-200/70'}"
+                    >
+                      <Clock class="w-2.5 h-2.5" />
+                      <span>{(b.shiftCount || 0) > 0 ? `${b.shiftCount} Shift` : "Belum ada shift"}</span>
+                    </span>
                   </div>
                 </div>
               </div>
@@ -724,8 +743,16 @@
                     </span>
                     <div>
                       <div class="font-bold text-slate-900 text-xs">{b.name}</div>
-                      <div class="text-[10px] text-slate-400 font-mono mt-0.5" title={b.id}>
-                        ID: {b.id.slice(0, 8)}...
+                      <div class="flex items-center gap-1.5 flex-wrap mt-0.5">
+                        <span class="text-[10px] text-slate-400 font-mono" title={b.id}>
+                          ID: {b.id.slice(0, 8)}...
+                        </span>
+                        <span
+                          class="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md text-[10px] font-bold {(b.shiftCount || 0) > 0 ? 'bg-indigo-50 text-indigo-700 border border-indigo-200/70' : 'bg-amber-50 text-amber-700 border border-amber-200/70'}"
+                        >
+                          <Clock class="w-2.5 h-2.5" />
+                          <span>{(b.shiftCount || 0) > 0 ? `${b.shiftCount} Shift` : "0 Shift"}</span>
+                        </span>
                       </div>
                     </div>
                   </div>

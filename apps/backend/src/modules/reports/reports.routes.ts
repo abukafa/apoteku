@@ -6,7 +6,8 @@ import {
   calculateSipnapInitialStock,
   CONTROLLED_SUBSTANCE_KEYWORDS,
   calculateParetoDistribution,
-  calculateGrossProfit
+  calculateGrossProfit,
+  resolveShiftName
 } from "@apoteku/core";
 
 export const reportsRoutes = new Elysia({ prefix: "/api/reports" })
@@ -93,6 +94,8 @@ export const reportsRoutes = new Elysia({ prefix: "/api/reports" })
           grandTotal: schema.salesTransactions.grandTotal,
           subtotal: schema.salesTransactions.subtotal,
           shiftNumber: schema.cashierShifts.shiftNumber,
+          shiftName: schema.cashierShifts.shiftName,
+          shiftNotes: schema.cashierShifts.notes,
           cashDifference: schema.cashierShifts.cashDifference
         })
         .from(schema.salesTransactions)
@@ -116,7 +119,9 @@ export const reportsRoutes = new Elysia({ prefix: "/api/reports" })
 
         const shiftKey = `${dateStr}_${s.shiftId || "noshift"}_${channel}`;
         const amount = Number(s.grandTotal || 0);
-        const shiftLabel = s.shiftNumber ? `Shift ${s.shiftNumber}` : "Shift Reguler";
+        const shiftLabel = s.shiftId
+          ? resolveShiftName(s.shiftNumber || 1, s.shiftNotes, s.shiftName)
+          : "Shift Reguler";
         const cashier = s.cashierName || "Kasir Utama";
         const branch = s.branchName || "Apotek Hafidz Farma Pusat";
 

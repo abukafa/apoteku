@@ -44,4 +44,14 @@ export interface Courier {
   defaultCost?: number;
 }
 
+export interface BranchShiftOption {
+  id: string;
+  branchId: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  sortOrder: number;
+  isActive: boolean;
+}
+
 export type PaymentMethod = "CASH" | "QRIS" | "DEBIT" | "EDC_DEBIT" | "EDC_CREDIT" | "TRANSFER" | "TEMPO";

@@ -2,7 +2,12 @@ import { Elysia, t } from "elysia";
 import { db, schema } from "@apoteku/db";
 import { desc, count, sql, eq, and, ne, inArray, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { generateOrderNumber, inferPurchaseOrderType, calculateDebtSettlement } from "@apoteku/core";
+import {
+  generateOrderNumber,
+  inferPurchaseOrderType,
+  calculateDebtSettlement,
+  resolveShiftName
+} from "@apoteku/core";
 import { consignmentService } from "./consignment.service.js";
 import { applyStockInflowWithReconciliation } from "../inventory/reconciliation.service.js";
 
@@ -1445,6 +1450,8 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           cashierUserId: schema.salesTransactions.cashierUserId,
           cashierName: schema.users.fullName,
           shiftNumber: schema.cashierShifts.shiftNumber,
+          shiftName: schema.cashierShifts.shiftName,
+          shiftNotes: schema.cashierShifts.notes,
           paymentMethod: schema.salesTransactions.paymentMethod,
           subtotal: schema.salesTransactions.subtotal,
           discountPercent: schema.salesTransactions.discountPercent,
@@ -1621,12 +1628,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             }),
             transactionTime: s.createdAt.toISOString(),
             cashierName: s.cashierName || "Kasir Utama",
-            cashierShift:
-              s.shiftNumber === 1
-                ? "Shift Pagi"
-                : s.shiftNumber === 2
-                ? "Shift Siang"
-                : "Shift Malam",
+            cashierShift: resolveShiftName(s.shiftNumber || 1, s.shiftNotes, s.shiftName),
             customerName:
               s.customerName ||
               (s.customerType === "MEMBER" ? "Member Pasien" : "Pelanggan Umum"),

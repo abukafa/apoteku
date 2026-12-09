@@ -1,15 +1,21 @@
 <script lang="ts">
-  import { Clock, X, CheckCircle2, AlertCircle, Banknote, DollarSign } from "lucide-svelte";
+  import { Clock, X, CheckCircle2, AlertCircle, Banknote, DollarSign, Settings } from "lucide-svelte";
+  import { formatBranchShiftLabel } from "@apoteku/core";
   import { portal } from "$lib/actions/portal";
   import Select from "$lib/components/ui/Select.svelte";
   import CashDenominationCounter from "$lib/components/pos/CashDenominationCounter.svelte";
-  import type { CashierShift, DenominationCounts } from "../types";
+  import type { BranchShiftOption, CashierShift, DenominationCounts } from "../types";
 
   let {
     open = $bindable(false),
     activeShift = null,
+    branchShifts = [],
+    isLoadingBranchShifts = false,
+    selectedBranchId = "",
+    selectedBranchName = "",
+    canConfigureShifts = false,
     shiftClosureSuccess = "",
-    selectedShiftValue = $bindable("SHIFT_PAGI"),
+    selectedShiftValue = $bindable(""),
     shiftInitialCash = $bindable(0),
     shiftNotes = $bindable(""),
     shiftCloseMode = $bindable("DENOMINATION"),
@@ -39,6 +45,11 @@
   }: {
     open?: boolean;
     activeShift?: CashierShift | null;
+    branchShifts?: BranchShiftOption[];
+    isLoadingBranchShifts?: boolean;
+    selectedBranchId?: string;
+    selectedBranchName?: string;
+    canConfigureShifts?: boolean;
     shiftClosureSuccess?: string;
     selectedShiftValue?: string;
     shiftInitialCash?: number;
@@ -57,11 +68,21 @@
     onCloseShift: () => void;
   } = $props();
 
-  const SHIFT_TEMPLATES = [
-    { value: "SHIFT_PAGI", label: "Shift Pagi (07:00 - 15:00)" },
-    { value: "SHIFT_SIANG", label: "Shift Siang (14:30 - 22:00)" },
-    { value: "SHIFT_MALAM", label: "Shift Malam (21:30 - 07:30)" }
-  ];
+  const shiftSelectOptions = $derived(
+    branchShifts.map((s) => ({
+      value: s.id,
+      label: formatBranchShiftLabel(s)
+    }))
+  );
+  const hasConfiguredShifts = $derived(shiftSelectOptions.length > 0);
+  const canSubmitOpenShift = $derived(
+    !isLoadingBranchShifts && hasConfiguredShifts && Boolean(selectedShiftValue)
+  );
+  const settingsShiftHref = $derived(
+    selectedBranchId
+      ? `/pengaturan?tab=cabang&branch_id=${encodeURIComponent(selectedBranchId)}`
+      : "/pengaturan?tab=cabang"
+  );
 
   let shiftInitialCashInputEl: HTMLInputElement | null = $state(null);
   let shiftActualCashInputEl: HTMLInputElement | null = $state(null);
@@ -128,22 +149,47 @@
       {:else if !activeShift}
         <!-- BUKA SHIFT -->
         <div class="space-y-3 text-xs overflow-y-auto pr-1">
-          <div class="bg-amber-50 p-3 rounded-xl border border-amber-200 text-amber-900 space-y-1">
-            <span class="font-bold flex items-center gap-1.5">
-              <AlertCircle class="w-4 h-4 text-amber-600" />
-              Shift Kasir Belum Dibuka
-            </span>
-            <p class="text-[11px] text-amber-700">
-              Pilih jadwal shift kerja Anda dan masukkan modal awal kas di laci untuk memulai transaksi.
-            </p>
-          </div>
+          {#if !isLoadingBranchShifts && !hasConfiguredShifts}
+            <div class="bg-rose-50 p-3 rounded-xl border border-rose-200 text-rose-900 space-y-2">
+              <span class="font-bold flex items-center gap-1.5">
+                <AlertCircle class="w-4 h-4 text-rose-600 shrink-0" />
+                Jadwal Shift Cabang Belum Diatur
+              </span>
+              <p class="text-[11px] text-rose-800 leading-relaxed">
+                Cabang <strong>{selectedBranchName || "ini"}</strong> belum memiliki jadwal shift aktif.
+                Tambahkan jadwal shift terlebih dahulu.
+              </p>
+              {#if canConfigureShifts}
+                <a
+                  href={settingsShiftHref}
+                  onclick={() => (open = false)}
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] transition-colors"
+                >
+                  <Settings class="w-3.5 h-3.5" />
+                  <span>Atur Jadwal Shift di Pengaturan Cabang</span>
+                </a>
+              {/if}
+            </div>
+          {:else}
+            <div class="bg-amber-50 p-3 rounded-xl border border-amber-200 text-amber-900 space-y-1">
+              <span class="font-bold flex items-center gap-1.5">
+                <AlertCircle class="w-4 h-4 text-amber-600" />
+                Shift Kasir Belum Dibuka
+              </span>
+              <p class="text-[11px] text-amber-700">
+                Pilih jadwal shift kerja cabang Anda dan masukkan modal awal kas di laci untuk memulai transaksi.
+              </p>
+            </div>
+          {/if}
 
           <div>
             <label for="pos-shift-select" class="font-bold text-slate-700 block mb-1">Pilihan Shift:</label>
             <Select
               id="pos-shift-select"
               bind:value={selectedShiftValue}
-              options={SHIFT_TEMPLATES}
+              options={shiftSelectOptions}
+              placeholder={isLoadingBranchShifts ? "Memuat jadwal shift cabang..." : "Belum ada jadwal shift di cabang ini"}
+              disabled={isLoadingBranchShifts || !hasConfiguredShifts}
             />
           </div>
 
@@ -158,7 +204,9 @@
                 if (e.key === "Enter") {
                   e.preventDefault();
                   e.stopPropagation();
-                  onOpenShift();
+                  if (canSubmitOpenShift) {
+                    onOpenShift();
+                  }
                 }
               }}
               class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-slate-900 text-sm"
@@ -187,8 +235,9 @@
           </button>
           <button
             type="button"
+            disabled={!canSubmitOpenShift}
             onclick={onOpenShift}
-            class="px-4 py-2 rounded-xl bg-[#0c2e7a] hover:bg-[#091b42] text-white font-bold text-xs transition-all cursor-pointer {shiftModalBtnIndex === 1 ? 'ring-2 ring-offset-2 ring-blue-500 scale-[1.01]' : ''}"
+            class="px-4 py-2 rounded-xl bg-[#0c2e7a] hover:bg-[#091b42] disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-bold text-xs transition-all cursor-pointer {shiftModalBtnIndex === 1 && canSubmitOpenShift ? 'ring-2 ring-offset-2 ring-blue-500 scale-[1.01]' : ''}"
           >
             Buka Shift Sekarang
           </button>

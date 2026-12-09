@@ -73,7 +73,9 @@ export const DeltaSyncQuerySchema = t.Object({
 export const OpenShiftBodySchema = t.Object({
   branchId: t.String({ description: "Branch UUID" }),
   initialCash: t.Number({ description: "Modal awal laci kasir" }),
-  shiftNumber: t.Optional(t.Number({ description: "Nomor shift (1=Pagi, 2=Siang, 3=Malam)" })),
+  shiftNumber: t.Optional(t.Number({ description: "Nomor urut shift cabang" })),
+  branchShiftId: t.Optional(t.String({ description: "UUID jadwal shift cabang (branch_shifts.id)" })),
+  shiftName: t.Optional(t.String({ description: "Snapshot label jadwal shift cabang" })),
   notes: t.Optional(t.String({ description: "Catatan serah terima kasir" }))
 });
 

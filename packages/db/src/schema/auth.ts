@@ -158,6 +158,30 @@ export const legacyIdMap = pgTable(
   ]
 );
 
+export const branchShifts = pgTable(
+  "branch_shifts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    branchId: uuid("branch_id")
+      .references(() => branches.id, { onDelete: "cascade" })
+      .notNull(),
+    name: varchar("name", { length: 100 }).notNull(),
+    startTime: varchar("start_time", { length: 10 }).notNull(),
+    endTime: varchar("end_time", { length: 10 }).notNull(),
+    sortOrder: integer("sort_order").default(1).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
+  },
+  (t) => [
+    uniqueIndex("uq_branch_shift_name").on(t.branchId, t.name),
+    index("idx_branch_shift_branch_sort").on(t.branchId, t.sortOrder)
+  ]
+);
+
 export const cashierShifts = pgTable(
   "cashier_shifts",
   {
@@ -168,6 +192,8 @@ export const cashierShifts = pgTable(
     branchId: uuid("branch_id")
       .references(() => branches.id, { onDelete: "cascade" })
       .notNull(),
+    branchShiftId: uuid("branch_shift_id").references(() => branchShifts.id, { onDelete: "set null" }),
+    shiftName: varchar("shift_name", { length: 150 }),
     userId: uuid("user_id").notNull(),
     shiftNumber: integer("shift_number").notNull(),
     startTime: timestamp("start_time", { withTimezone: true }).defaultNow().notNull(),

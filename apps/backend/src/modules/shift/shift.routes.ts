@@ -91,6 +91,8 @@ export const shiftRoutes = new Elysia({ prefix: "/api/shifts" })
           userId: body.userId || userId,
           initialCash: Number(body.initialCash || 0),
           shiftNumber: body.shiftNumber,
+          branchShiftId: body.branchShiftId,
+          shiftName: body.shiftName,
           notes: body.notes
         });
         return res;
@@ -104,6 +106,8 @@ export const shiftRoutes = new Elysia({ prefix: "/api/shifts" })
         userId: t.Optional(t.String()),
         initialCash: t.Number({ minimum: 0 }),
         shiftNumber: t.Optional(t.Number()),
+        branchShiftId: t.Optional(t.String()),
+        shiftName: t.Optional(t.String()),
         notes: t.Optional(t.String())
       }),
       detail: {

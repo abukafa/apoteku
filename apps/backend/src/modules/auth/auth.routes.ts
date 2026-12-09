@@ -1,6 +1,6 @@
 import { Elysia, t } from "elysia";
 import { db, schema } from "@apoteku/db";
-import { eq, or, and, sql } from "drizzle-orm";
+import { eq, or, and, sql, asc } from "drizzle-orm";
 import {
   ROLE_PERMISSIONS,
   PERMISSION_DEFINITIONS,
@@ -1349,7 +1349,7 @@ export const authRoutes = new Elysia({ prefix: "/api" })
     "/branches",
     async () => {
       try {
-        const [branchList, locationList] = await Promise.all([
+        const [branchList, locationList, branchShiftList] = await Promise.all([
           db
             .select({
               id: schema.branches.id,
@@ -1381,7 +1381,24 @@ export const authRoutes = new Elysia({ prefix: "/api" })
               isActive: schema.inventoryLocations.isActive
             })
             .from(schema.inventoryLocations)
-            .orderBy(schema.inventoryLocations.code)
+            .orderBy(schema.inventoryLocations.code),
+          db
+            .select({
+              id: schema.branchShifts.id,
+              tenantId: schema.branchShifts.tenantId,
+              branchId: schema.branchShifts.branchId,
+              name: schema.branchShifts.name,
+              startTime: schema.branchShifts.startTime,
+              endTime: schema.branchShifts.endTime,
+              sortOrder: schema.branchShifts.sortOrder,
+              isActive: schema.branchShifts.isActive
+            })
+            .from(schema.branchShifts)
+            .orderBy(
+              asc(schema.branchShifts.sortOrder),
+              asc(schema.branchShifts.startTime),
+              asc(schema.branchShifts.name)
+            )
         ]);
 
         const locationsByBranch = new Map<string, typeof locationList>();
@@ -1391,11 +1408,19 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           locationsByBranch.set(loc.branchId, list);
         }
 
+        const shiftsByBranch = new Map<string, typeof branchShiftList>();
+        for (const sh of branchShiftList) {
+          const list = shiftsByBranch.get(sh.branchId) || [];
+          list.push(sh);
+          shiftsByBranch.set(sh.branchId, list);
+        }
+
         return {
           success: true,
           data: branchList.map((b) => {
             const pharmacists = Array.isArray(b.pharmacistName) ? b.pharmacistName.filter(Boolean) : [];
             const sipas = Array.isArray(b.sipaNumber) ? b.sipaNumber.filter(Boolean) : [];
+            const shifts = shiftsByBranch.get(b.id) || [];
             return {
               id: b.id,
               tenantId: b.tenantId,
@@ -1414,7 +1439,9 @@ export const authRoutes = new Elysia({ prefix: "/api" })
               signatureUrl: b.signatureUrl || "",
               stampUrl: b.stampUrl || "",
               createdAt: b.createdAt,
-              locations: locationsByBranch.get(b.id) || []
+              locations: locationsByBranch.get(b.id) || [],
+              shifts,
+              shiftCount: shifts.filter((s) => s.isActive).length
             };
           })
         };

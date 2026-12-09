@@ -175,7 +175,8 @@ export class PosState {
   isSupervisorOrAbove = $derived(
     authStore.user?.role === "SUPERADMIN" ||
     authStore.user?.role === "OWNER" ||
-    authStore.user?.role === "PHARMACIST"
+    authStore.user?.role === "PHARMACIST" ||
+    authStore.can("sales:void")
   );
   totalTuslah = $derived(this.cart.filter((i) => !i.isVoided).reduce((s, i) => s + (i.tuslahAmount || 0), 0));
   totalEmbalase = $derived(this.cart.filter((i) => !i.isVoided).reduce((s, i) => s + (i.embalaseAmount || 0), 0));

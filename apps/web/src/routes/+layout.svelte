@@ -60,7 +60,7 @@
     $page.url.pathname.startsWith("/login") ||
     $page.url.pathname.startsWith("/register") ||
     $page.url.pathname.startsWith("/stok/opname") ||
-    ($page.url.pathname.startsWith("/pos") && authStore.user?.role !== "GUEST")
+    ($page.url.pathname.startsWith("/pos") && authStore.canAny(["pos:access", "pos:checkout", "pos:shift:open", "pos:shift:close"]))
   );
 
   // ACCESS CONTROL GUARD (Sentralisasi @apoteku/core):
@@ -87,7 +87,7 @@
         ? "INVENTORY"
         : authStore.user.role || "GUEST") as CoreUserRole;
 
-      const access = canAccessRoute(role, pathname, authStore.user.permissions);
+      const access = canAccessRoute(role, pathname, authStore.activeCustomPermissions);
       if (!access.allowed) {
         goto(access.redirectTo || authStore.getDefaultRoute(), { replaceState: true });
       }

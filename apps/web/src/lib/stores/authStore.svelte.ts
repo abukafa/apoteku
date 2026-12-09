@@ -823,15 +823,22 @@ export class AuthState {
   }
 
   /**
+   * Sumber tunggal izin kustom aktif (dipakai konsisten di Sidebar, Route Guard, dan authStore.can)
+   */
+  get activeCustomPermissions(): string[] | undefined {
+    if (!this.user) return undefined;
+    return Array.isArray(this.user.customPermissions)
+      ? this.user.customPermissions
+      : this.user.permissions;
+  }
+
+  /**
    * Cek apakah user saat ini memiliki izin (permission) tertentu
    */
   can(permission: PermissionKey): boolean {
     if (!this.user) return false;
     const role = (this.user.role === "INVENTORY_STAFF" ? "INVENTORY" : this.user.role) as CoreUserRole;
-    const perms = Array.isArray(this.user.customPermissions)
-      ? this.user.customPermissions
-      : this.user.permissions;
-    return hasPermission(role, permission, perms);
+    return hasPermission(role, permission, this.activeCustomPermissions);
   }
 
   /**
@@ -840,10 +847,7 @@ export class AuthState {
   canAny(permissions: PermissionKey[]): boolean {
     if (!this.user) return false;
     const role = (this.user.role === "INVENTORY_STAFF" ? "INVENTORY" : this.user.role) as CoreUserRole;
-    const perms = Array.isArray(this.user.customPermissions)
-      ? this.user.customPermissions
-      : this.user.permissions;
-    return hasAnyPermission(role, permissions, perms);
+    return hasAnyPermission(role, permissions, this.activeCustomPermissions);
   }
 
   /**

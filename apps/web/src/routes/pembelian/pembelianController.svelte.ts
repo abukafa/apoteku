@@ -155,13 +155,13 @@ export class PembelianState {
   async init() {
     try {
       const [purRes, poRes, suppRes, prodRes, branchRes, ksnRes, stlRes] = await Promise.all([
-        api.erp.getPurchases(100),
-        api.erp.getPurchaseOrders(100),
-        api.erp.getSuppliers(),
-        api.erp.getProducts(),
-        api.branches.list(),
-        api.erp.getConsignments(),
-        api.erp.getConsignmentSettlements()
+        api.erp.getPurchases(100).catch(() => null),
+        api.erp.getPurchaseOrders(100).catch(() => null),
+        api.erp.getSuppliers().catch(() => null),
+        api.erp.getProducts().catch(() => null),
+        api.branches.list().catch(() => null),
+        api.erp.getConsignments().catch(() => null),
+        api.erp.getConsignmentSettlements().catch(() => null)
       ]);
 
       if (branchRes?.success && Array.isArray(branchRes.data)) {

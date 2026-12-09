@@ -44,7 +44,7 @@
     name: string;
     href: string;
     icon: any;
-    permission?: PermissionKey;
+    permission?: PermissionKey | readonly PermissionKey[];
     badge?: string;
     badgeVariant?: "offline" | "cloud" | "kiosk";
   }
@@ -71,7 +71,7 @@
         {
           name: "Audit & Selisih",
           href: "/audit",
-          permission: "reports:view",
+          permission: ["reports:view", "reports:inventory:view", "reports:financial:view"] as const,
           icon: ShieldAlert,
           badgeVariant: "cloud"
         },
@@ -85,7 +85,7 @@
         {
           name: "Terminal Kasir",
           href: "/pos",
-          permission: "pos:access",
+          permission: ["pos:access", "pos:checkout", "pos:shift:open", "pos:shift:close"] as const,
           icon: Monitor,
           badge: "POS",
           badgeVariant: "kiosk"
@@ -93,19 +93,19 @@
         {
           name: "Riwayat Penjualan",
           href: "/penjualan",
-          permission: "sales:read",
+          permission: ["sales:read", "sales:refund", "sales:void"] as const,
           icon: Receipt
         },
         {
           name: "Pelayanan & Resep",
           href: "/pelayanan",
-          permission: "prescription:read",
+          permission: ["prescription:read", "prescription:create", "prescription:verify", "prescription:compound"] as const,
           icon: FileText
         },
         {
           name: "Stok Obat Depo",
           href: "/stok",
-          permission: "inventory:read",
+          permission: ["inventory:read", "inventory:opname", "inventory:adjust", "inventory:fefo"] as const,
           icon: Package
         }
       ]
@@ -118,19 +118,19 @@
         {
           name: "Pembelian & PBF",
           href: "/pembelian",
-          permission: "purchase:read",
+          permission: ["purchase:read", "purchase:order:create", "purchase:invoice:receive"] as const,
           icon: ShoppingBag
         },
         {
           name: "Mutasi Antar Cabang",
           href: "/pengiriman",
-          permission: "inventory:transfer",
+          permission: ["inventory:transfer", "inventory:fefo"] as const,
           icon: ArrowLeftRight
         },
         {
           name: "Retur Barang",
           href: "/retur",
-          permission: "returns:read",
+          permission: ["returns:read", "returns:customer:process", "returns:supplier:process"] as const,
           icon: RotateCcw
         },
         {
@@ -149,19 +149,19 @@
         {
           name: "Pelanggan & Piutang",
           href: "/pelanggan",
-          permission: "customer:read",
+          permission: ["customer:read", "customer:manage", "finance:receivable:collect"] as const,
           icon: Users
         },
         {
           name: "Keuangan & Kas",
           href: "/keuangan",
-          permission: "finance:read",
+          permission: ["finance:read", "finance:cashflow:manage", "finance:debt:pay"] as const,
           icon: CircleDollarSign
         },
         {
           name: "Laporan & SIPNAP",
           href: "/laporan",
-          permission: "reports:view",
+          permission: ["reports:view", "reports:sales:view", "reports:inventory:view", "reports:financial:view", "reports:sipnap:export"] as const,
           icon: BarChart3
         },
         {
@@ -181,7 +181,10 @@
   );
 
   let activeMenuGroups = $derived(
-    filterNavigationGroups(userRole, menuGroups, authStore.user?.permissions)
+    filterNavigationGroups(userRole, menuGroups, authStore.activeCustomPermissions)
+  );
+  let totalActiveMenuItems = $derived(
+    activeMenuGroups.reduce((acc, g) => acc + g.items.length, 0)
   );
 
   function isActive(href: string) {
@@ -230,7 +233,7 @@
 
   <!-- MIDDLE: VERTICAL MENU ITEMS GROUPED -->
   <nav class="flex-1 px-3 py-3 overflow-y-auto space-y-4 no-scrollbar">
-    {#if authStore.user?.role === "GUEST"}
+    {#if authStore.user?.role === "GUEST" && totalActiveMenuItems <= 1}
       <div class="px-2 py-3 space-y-3">
         <a
           href="/pengaturan?tab=profil"

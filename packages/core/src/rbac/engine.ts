@@ -90,8 +90,9 @@ export function canAccessRoute(
 ): RouteAccessResult {
   if (role === "SUPERADMIN") return { allowed: true };
 
-  // Khusus Guest: hanya diizinkan di /pengaturan
-  if (role === "GUEST") {
+  // Khusus Guest tanpa customPermissions: hanya diizinkan di /pengaturan
+  const hasCustomGrants = Boolean(customPermissions && Array.isArray(customPermissions) && customPermissions.length > 0);
+  if (role === "GUEST" && !hasCustomGrants) {
     if (pathname.startsWith("/pengaturan")) {
       return { allowed: true };
     }
@@ -111,16 +112,26 @@ export function canAccessRoute(
       : pathname === rule.pathPrefix || pathname.startsWith(rule.pathPrefix + "/") || pathname.startsWith(rule.pathPrefix + "?");
 
     if (isMatch) {
-      const allowed = hasPermission(role, rule.requiredPermission, customPermissions);
+      const allowed = Array.isArray(rule.requiredPermission)
+        ? hasAnyPermission(role, rule.requiredPermission as unknown as PermissionKey[], customPermissions)
+        : hasPermission(role, rule.requiredPermission as PermissionKey, customPermissions);
+
+      const primaryPerm = Array.isArray(rule.requiredPermission)
+        ? (rule.requiredPermission[0] as PermissionKey)
+        : (rule.requiredPermission as PermissionKey);
+
       if (!allowed) {
+        const permLabel = Array.isArray(rule.requiredPermission)
+          ? rule.requiredPermission.join('" atau "')
+          : rule.requiredPermission;
         return {
           allowed: false,
           redirectTo: ROLE_DEFAULT_ROUTES[role] || "/",
-          requiredPermission: rule.requiredPermission,
-          reason: `Dibutuhkan akses "${rule.requiredPermission}" untuk bisa melakukan aksi ini`
+          requiredPermission: primaryPerm,
+          reason: `Dibutuhkan akses "${permLabel}" untuk bisa melakukan aksi ini`
         };
       }
-      return { allowed: true, requiredPermission: rule.requiredPermission };
+      return { allowed: true, requiredPermission: primaryPerm };
     }
   }
 
@@ -206,7 +217,7 @@ export function canAccessApi(
  * Filter grup menu navigasi Sidebar secara dinamis berdasarkan wewenang pengguna.
  */
 export function filterNavigationGroups<
-  TItem extends { href?: string; permission?: PermissionKey },
+  TItem extends { href?: string; permission?: PermissionKey | readonly PermissionKey[] },
   TGroup extends { items: TItem[] }
 >(
   role: UserRole,
@@ -217,7 +228,9 @@ export function filterNavigationGroups<
     .map((group) => {
       const filteredItems = group.items.filter((item) => {
         if (item.permission) {
-          return hasPermission(role, item.permission, customPermissions);
+          return Array.isArray(item.permission)
+            ? hasAnyPermission(role, item.permission as unknown as PermissionKey[], customPermissions)
+            : hasPermission(role, item.permission as PermissionKey, customPermissions);
         }
         if (item.href) {
           return canAccessRoute(role, item.href, customPermissions).allowed;

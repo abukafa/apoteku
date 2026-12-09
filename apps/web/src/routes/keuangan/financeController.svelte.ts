@@ -268,8 +268,8 @@ export class FinanceState {
     try {
       const targetBranch = branchId ?? this.selectedBranchId ?? (authStore.isAllBranches ? "ALL" : authStore.user?.branchId);
       const [shiftRes, cfRes] = await Promise.all([
-        api.shift.list({ branchId: targetBranch }),
-        api.finance.getCashflow(targetBranch)
+        api.shift.list({ branchId: targetBranch }).catch(() => null),
+        api.finance.getCashflow(targetBranch).catch(() => null)
       ]);
 
       if (shiftRes?.success && Array.isArray(shiftRes.data)) {

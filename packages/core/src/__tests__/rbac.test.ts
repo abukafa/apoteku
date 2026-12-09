@@ -416,4 +416,66 @@ describe("RBAC Engine - Navigation Menu Filtering", () => {
     expect(adminGroups[0].items.length).toBe(4);
     expect(adminGroups[1].items.length).toBe(4);
   });
+
+  it("supports cross-role custom permission delegation (FINANCE <-> INVENTORY, CASHIER, GUEST)", () => {
+    // 1. FINANCE diberi tugas INVENTORY (tanpa harus centang inventory:read terpisah)
+    expect(canAccessRoute("FINANCE", "/stok", ["inventory:opname"]).allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/pos/bootstrap", "GET", ["inventory:opname"]).allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/inventory/ledger", "GET", ["inventory:opname"]).allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/inventory/opname/doc-1/approve", "POST", ["inventory:opname"]).allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/inventory/opname", "POST", ["inventory:opname"]).allowed).toBe(false);
+
+    expect(canAccessRoute("FINANCE", "/pengiriman", ["inventory:transfer"]).allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/inventory/transfers", "GET", ["inventory:transfer"]).allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/inventory/transfers/branch-products", "GET", ["inventory:transfer"]).allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/inventory/transfers", "POST", ["inventory:transfer"]).allowed).toBe(true);
+
+    // FINANCE default buka /pembelian termasuk konsinyasi tidak boleh 403
+    expect(canAccessApi("FINANCE", "/consignments", "GET").allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/purchases", "POST", ["purchase:invoice:receive"]).allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/purchase-orders", "POST", ["purchase:order:create"]).allowed).toBe(true);
+
+    // FINANCE diberi retur supplier
+    expect(canAccessRoute("FINANCE", "/retur", ["returns:supplier:process"]).allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/returns", "GET", ["returns:supplier:process"]).allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/returns/supplier", "POST", ["returns:supplier:process"]).allowed).toBe(true);
+
+    // 2. INVENTORY diberi tugas FINANCE (buku kas, shift rekonsiliasi, bayar hutang, tagih piutang, laporan keuangan)
+    expect(canAccessRoute("INVENTORY", "/keuangan", ["finance:read"]).allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/finance/cashflow", "GET", ["finance:read"]).allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/shifts", "GET", ["finance:read"]).allowed).toBe(true);
+
+    expect(canAccessRoute("INVENTORY", "/keuangan", ["finance:cashflow:manage"]).allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/finance/cash-mutations", "POST", ["finance:cashflow:manage"]).allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/finance/cash-mutations/123", "DELETE", ["finance:cashflow:manage"]).allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/finance/qris-payout", "POST", ["finance:cashflow:manage"]).allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/shifts/close", "POST", ["finance:cashflow:manage"]).allowed).toBe(true);
+
+    expect(canAccessApi("INVENTORY", "/finance/debt-payments", "POST", ["finance:debt:pay"]).allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/finance/debt-payments/123", "DELETE", ["finance:debt:pay"]).allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/finance/debt-payments", "GET", ["finance:debt:pay"]).allowed).toBe(true);
+
+    expect(canAccessRoute("INVENTORY", "/pelanggan", ["finance:receivable:collect"]).allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/customers", "GET", ["finance:receivable:collect"]).allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/customers/receivables", "GET", ["finance:receivable:collect"]).allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/customers/receivables/pay", "POST", ["finance:receivable:collect"]).allowed).toBe(true);
+
+    expect(canAccessRoute("INVENTORY", "/laporan", ["reports:financial:view"]).allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/reports/financial", "GET", ["reports:financial:view"]).allowed).toBe(true);
+
+    // 3. INVENTORY default buka /stok -> /pos/bootstrap tidak boleh 403
+    expect(canAccessApi("INVENTORY", "/pos/bootstrap", "GET").allowed).toBe(true);
+
+    // 4. CASHIER default akses /notifications & delegasi resep
+    expect(canAccessApi("CASHIER", "/notifications", "GET").allowed).toBe(true);
+    expect(canAccessRoute("CASHIER", "/pelayanan", ["prescription:verify"]).allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/prescriptions", "GET", ["prescription:verify"]).allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/prescriptions/rx-1/verify", "PATCH", ["prescription:verify"]).allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/prescriptions/rx-1/dispense", "POST", ["prescription:verify"]).allowed).toBe(true);
+
+    // 5. GUEST dengan customPermissions dapat membuka rute yang didelegasikan
+    expect(canAccessRoute("GUEST", "/stok").allowed).toBe(false);
+    expect(canAccessRoute("GUEST", "/stok", ["inventory:read"]).allowed).toBe(true);
+    expect(canAccessApi("GUEST", "/pos/bootstrap", "GET", ["inventory:read"]).allowed).toBe(true);
+  });
 });

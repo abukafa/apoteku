@@ -121,7 +121,14 @@
   }
 
   async function handleDeleteBundle(b: any) {
-    if (!confirm(`Hapus paket produk "${b.name}"?`)) return;
+    const confirmed = await alertStore.confirm({
+      type: "danger",
+      title: "Hapus Paket Produk",
+      message: `Apakah Anda yakin ingin menghapus paket produk "${b.name}"?`,
+      confirmText: "Ya, Hapus",
+      cancelText: "Batal"
+    });
+    if (!confirmed) return;
     try {
       const res = await api.erp.deleteBundle(b.id);
       if (res?.success) {

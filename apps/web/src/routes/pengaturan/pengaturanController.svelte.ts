@@ -1774,7 +1774,14 @@ export class PengaturanState {
   }
 
   async handleDeleteService(s: any) {
-    if (!confirm(`Hapus layanan "${s.name}"?`)) return;
+    const confirmed = await alertStore.confirm({
+      type: "danger",
+      title: "Hapus Layanan Klinik",
+      message: `Apakah Anda yakin ingin menghapus layanan "${s.name}"?`,
+      confirmText: "Ya, Hapus",
+      cancelText: "Batal"
+    });
+    if (!confirmed) return;
     try {
       const res = await api.erp.deleteService(s.id);
       if (res?.success) {
@@ -1830,7 +1837,14 @@ export class PengaturanState {
   }
 
   async handleDeleteCourier(c: any) {
-    if (!confirm(`Hapus kurir/ekspedisi "${c.name}"?`)) return;
+    const confirmed = await alertStore.confirm({
+      type: "danger",
+      title: "Hapus Kurir / Ekspedisi",
+      message: `Apakah Anda yakin ingin menghapus kurir/ekspedisi "${c.name}"?`,
+      confirmText: "Ya, Hapus",
+      cancelText: "Batal"
+    });
+    if (!confirmed) return;
     try {
       const res = await api.erp.deleteCourier(c.id);
       if (res?.success) {

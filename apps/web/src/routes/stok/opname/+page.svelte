@@ -721,8 +721,15 @@
     <OpnameTallyList
       {sessionTally}
       onRemoveItem={removeTallyItem}
-      onResetTally={() => {
-        if (confirm("Kosongkan lembar kerja sesi ini?")) {
+      onResetTally={async () => {
+        const confirmed = await alertStore.confirm({
+          type: "warning",
+          title: "Kosongkan Lembar Kerja?",
+          message: "Seluruh item hasil pencacahan sementara pada sesi ini akan dihapus.",
+          confirmText: "Ya, Kosongkan",
+          cancelText: "Batal"
+        });
+        if (confirmed) {
           sessionTally = [];
         }
       }}

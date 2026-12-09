@@ -170,19 +170,6 @@ export class PengaturanState {
     locations: [] as EditableBranchLocation[]
   });
 
-  // Modal Tambah/Edit Lokasi Inventori (`inventory_locations`)
-  isLocationModalOpen = $state(false);
-  editingLocationId = $state<string | null>(null);
-  isSavingLocation = $state(false);
-  locationModalError = $state("");
-  locationForm = $state({
-    branchId: "",
-    code: "",
-    name: "",
-    isDefault: false,
-    isActive: true
-  });
-
   // Profil & Keamanan Akun Saya
   myProfileForm = $state({
     fullName: "",
@@ -1200,86 +1187,6 @@ export class PengaturanState {
       this.branchModalError = e.message || "Terjadi kesalahan saat menyimpan cabang.";
     } finally {
       this.isSavingBranch = false;
-    }
-  }
-
-  // Inventory Location Handlers
-  openAddLocationModal(defaultBranchId?: string) {
-    this.editingLocationId = null;
-    this.locationModalError = "";
-    const targetBranchId = defaultBranchId || this.branches[0]?.id || "";
-    const br = this.branches.find((b) => b.id === targetBranchId);
-    const existingLocCount = (br?.locations?.length || 0) + 1;
-    this.locationForm = {
-      branchId: targetBranchId,
-      code: `${br?.code || "LOC"}-L0${existingLocCount}`,
-      name: "",
-      isDefault: existingLocCount === 1,
-      isActive: true
-    };
-    this.isLocationModalOpen = true;
-  }
-
-  openEditLocationModal(loc: any) {
-    this.editingLocationId = loc.id;
-    this.locationModalError = "";
-    this.locationForm = {
-      branchId: loc.branchId,
-      code: loc.code || "",
-      name: loc.name || "",
-      isDefault: Boolean(loc.isDefault),
-      isActive: loc.isActive !== false
-    };
-    this.isLocationModalOpen = true;
-  }
-
-  async handleSaveLocation() {
-    this.locationModalError = "";
-    if (!this.canEditTenant) {
-      this.locationModalError = "Akses Ditolak: Anda tidak memiliki wewenang mengelola lokasi inventori (settings:tenant:edit).";
-      return;
-    }
-    if (!this.locationForm.branchId || !this.locationForm.code.trim() || !this.locationForm.name.trim()) {
-      this.locationModalError = "Cabang, kode lokasi, dan nama lokasi wajib diisi.";
-      return;
-    }
-    this.isSavingLocation = true;
-    try {
-      if (this.editingLocationId) {
-        const res = await api.locations.update(this.editingLocationId, {
-          branchId: this.locationForm.branchId,
-          code: this.locationForm.code.trim().toUpperCase(),
-          name: this.locationForm.name.trim(),
-          isDefault: this.locationForm.isDefault,
-          isActive: this.locationForm.isActive
-        });
-        if (res?.success) {
-          await this.loadMasterFoundationData();
-          this.isLocationModalOpen = false;
-          this.flashSuccess(`Lokasi inventori "${this.locationForm.name}" berhasil diperbarui!`);
-        } else {
-          this.locationModalError = res?.error || "Gagal memperbarui lokasi inventori.";
-        }
-      } else {
-        const res = await api.locations.create({
-          branchId: this.locationForm.branchId,
-          code: this.locationForm.code.trim().toUpperCase(),
-          name: this.locationForm.name.trim(),
-          isDefault: this.locationForm.isDefault,
-          isActive: this.locationForm.isActive
-        });
-        if (res?.success) {
-          await this.loadMasterFoundationData();
-          this.isLocationModalOpen = false;
-          this.flashSuccess(`Lokasi inventori "${this.locationForm.name}" berhasil ditambahkan!`);
-        } else {
-          this.locationModalError = res?.error || "Gagal menambahkan lokasi inventori.";
-        }
-      }
-    } catch (e: any) {
-      this.locationModalError = e.message || "Terjadi kesalahan saat menyimpan lokasi inventori.";
-    } finally {
-      this.isSavingLocation = false;
     }
   }
 

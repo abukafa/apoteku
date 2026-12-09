@@ -138,8 +138,6 @@
     setShowServiceFeeModal: (v) => (pos.showServiceFeeModal = v),
     showShippingModal: pos.showShippingModal,
     setShowShippingModal: (v) => (pos.showShippingModal = v),
-    showBranchModal: pos.showBranchModal,
-    setShowBranchModal: (v) => (pos.showBranchModal = v),
     showCustomerModal: pos.showCustomerModal,
     setShowCustomerModal: (v) => (pos.showCustomerModal = v),
     showDoctorModal: pos.showDoctorModal,

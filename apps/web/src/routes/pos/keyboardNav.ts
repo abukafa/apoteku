@@ -11,8 +11,6 @@ export interface PosKeyNavContext {
   setShowServiceFeeModal: (val: boolean) => void;
   showShippingModal: boolean;
   setShowShippingModal: (val: boolean) => void;
-  showBranchModal: boolean;
-  setShowBranchModal: (val: boolean) => void;
   showCustomerModal: boolean;
   setShowCustomerModal: (val: boolean) => void;
   showDoctorModal: boolean;
@@ -68,7 +66,6 @@ export function isAnyModalOpen(ctx: PosKeyNavContext): boolean {
     ctx.showShortcutModal ||
     ctx.showServiceFeeModal ||
     ctx.showShippingModal ||
-    ctx.showBranchModal ||
     ctx.showCustomerModal ||
     ctx.showDoctorModal ||
     ctx.showHeldModal ||
@@ -117,13 +114,6 @@ export function handlePosKeydown(e: KeyboardEvent, ctx: PosKeyNavContext): void 
   if (ctx.showShippingModal && e.key === "Escape") {
     e.preventDefault(); e.stopPropagation();
     ctx.setShowShippingModal(false);
-    ctx.onFocusSearchInput();
-    return;
-  }
-
-  if (ctx.showBranchModal && e.key === "Escape") {
-    e.preventDefault(); e.stopPropagation();
-    ctx.setShowBranchModal(false);
     ctx.onFocusSearchInput();
     return;
   }

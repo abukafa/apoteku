@@ -116,7 +116,6 @@ export class PosState {
   isShiftModalOpen = $state(false);
   showPriceCheckModal = $state(false);
   showShortcutModal = $state(false);
-  showBranchModal = $state(false);
   showServiceFeeModal = $state(false);
   showShippingModal = $state(false);
   isTerminalLocked = $state(false);

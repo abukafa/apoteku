@@ -264,12 +264,12 @@
   <div class="col-span-12 {customerTypeDropdown === 'delivery' ? 'md:col-span-3' : 'md:col-span-6 pl-2'} flex flex-col justify-center">
     <div class="bg-[#071638] rounded-xl p-3 border border-slate-800 shadow-inner text-white flex flex-col justify-between h-full min-h-[95px]">
       <div class="flex items-center justify-between text-xs font-mono font-bold tracking-wider text-slate-300">
-        <span>{isDisplayKembali ? "KEMBALI" : "TOTAL TAGIHAN"}</span>
+        <span>{isDisplayKembali ? "KEMBALIAN" : "TOTAL TAGIHAN"}</span>
         <span class="text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 font-mono">
           {selectedPaymentMethod} &bull; {MODE_CONFIG[customerTypeDropdown].shortName}
         </span>
       </div>
-      <div class="text-right font-mono font-black tracking-tight text-3xl sm:text-4xl text-[#10b981] drop-shadow-[0_0_12px_rgba(16,185,129,0.4)]">
+      <div class={`text-right font-mono font-black tracking-tight text-3xl sm:text-4xl ${isDisplayKembali ? 'text-amber-600' : 'text-[#10b981]'} drop-shadow-[0_0_12px_rgba(16,185,129,0.4)]`}>
         {isDisplayKembali
           ? changeAmount.toLocaleString("id-ID")
           : grandTotal.toLocaleString("id-ID")}

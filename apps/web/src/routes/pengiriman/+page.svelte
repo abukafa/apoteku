@@ -1610,7 +1610,7 @@
                   step="any"
                   bind:value={draftQty}
                   disabled={maxDraftQty <= 0}
-                  class="w-full bg-white border {draftValidationError ? 'border-red-300 text-red-700' : 'border-slate-200 text-slate-900'} rounded-xl px-2.5 py-1.5 font-mono font-bold text-center focus:outline-none focus:border-brand-blue disabled:bg-slate-100"
+                  class="w-full h-9 bg-white border {draftValidationError ? 'border-red-300 text-red-700' : 'border-slate-200 text-slate-900'} rounded-xl px-2.5 py-1.5 font-mono font-bold text-center focus:outline-none focus:border-brand-blue disabled:bg-slate-100"
                 />
               </div>
 
@@ -1631,7 +1631,7 @@
                   type="button"
                   disabled={!selectedDraftProduct || Boolean(draftValidationError)}
                   onclick={addDraftItemToList}
-                  class="w-full py-1.5 px-3 rounded-xl bg-brand-blue-700 hover:bg-brand-blue-800 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-xs inline-flex items-center justify-center gap-1 transition-colors"
+                  class="w-full py-2.5 px-3 rounded-xl bg-brand-blue-700 hover:bg-brand-blue-800 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-xs inline-flex items-center justify-center gap-1 transition-colors"
                 >
                   <Plus class="w-3.5 h-3.5" />
                   <span>Tambah</span>

@@ -63,9 +63,9 @@
           <th class="px-1.5 py-1.5 text-center w-9 border-r border-slate-300">Rsp</th>
           <th class="px-2 py-1.5 min-w-[260px] border-r border-slate-300">Nama Produk / Barcode</th>
           <th class="px-1.5 py-1.5 w-24 border-r border-slate-300">Satuan</th>
-          <th class="px-2 py-1.5 min-w-[150px] border-r border-slate-300">Aturan Pakai (Signa)</th>
-          <!-- <th class="px-2 py-1.5 w-24 border-r border-slate-300">No. Batch</th>
-          <th class="px-2 py-1.5 w-24 border-r border-slate-300">Exp. Date</th> -->
+          <!-- <th class="px-2 py-1.5 min-w-[150px] border-r border-slate-300">Aturan Pakai (Signa)</th> -->
+          <!-- <th class="px-2 py-1.5 w-24 border-r border-slate-300">No. Batch</th> -->
+          <!-- <th class="px-2 py-1.5 w-24 border-r border-slate-300">Exp. Date</th> -->
           <th class="px-1.5 py-1.5 text-center w-14 border-r border-slate-300">Qty</th>
           <th class="px-2 py-1.5 text-right w-24 border-r border-slate-300">Harga Satuan</th>
           <th class="px-1.5 py-1.5 text-center w-14 border-r border-slate-300">Disc %</th>
@@ -161,14 +161,14 @@
             </td>
 
             <!-- 4. Aturan Pakai (Signa) Cell -->
-            <td class="p-0 h-[27px] border-r border-slate-200 focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
+            <!-- <td class="p-0 h-[27px] border-r border-slate-200 focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 focus-within:bg-white transition-all">
               <input
                 type="text"
                 bind:value={item.dosageInstruction}
                 placeholder={item.sku === "SYS-JASA" ? "Catatan tindakan..." : customerTypeDropdown === "prescription" ? "3 x 1 sehari..." : ""}
                 class="w-full h-full px-2 py-0 text-[11px] bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-800 placeholder:text-slate-300 leading-none"
               />
-            </td>
+            </td> -->
 
             <!-- 5. No. Batch Cell -->
             <!-- <td class="p-0 h-[27px] w-24 px-2 border-r border-slate-200 align-middle font-mono text-[10px] {item.isZeroStockPending ? 'text-amber-700 font-bold' : 'text-slate-700'} truncate">
@@ -407,7 +407,7 @@
           <td class="p-0 h-[27px] border-r border-slate-200 px-1.5 align-middle text-slate-400 font-mono text-[10px]">-</td>
 
           <!-- 4. Aturan Pakai Placeholder Cell -->
-          <td class="p-0 h-[27px] border-r border-slate-200 px-2 align-middle text-slate-300 text-[10px] italic">Signa di baris</td>
+          <!-- <td class="p-0 h-[27px] border-r border-slate-200 px-2 align-middle text-slate-300 text-[10px] italic">Signa di baris</td> -->
 
           <!-- 5. No. Batch Placeholder Cell -->
           <!-- <td class="p-0 h-[27px] border-r border-slate-200 px-2 align-middle text-slate-400 font-mono text-[10px]">-</td> -->

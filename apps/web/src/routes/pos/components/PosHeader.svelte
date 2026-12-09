@@ -97,11 +97,11 @@
     >
       <Clock class="w-3.5 h-3.5 {activeShift ? 'text-slate-500' : 'text-amber-600'}" />
       <span class="text-[11px]">
-        {authStore.user?.fullName || activeShift?.cashierName || "Kasir"}
+        {authStore.user?.fullName || activeShift?.cashierName || "Kasir"} &bull; 
         {#if activeShift}
-          <strong class="text-[#0c2e7a]">({activeShift.shiftName || "Shift Pagi"})</strong>
+          <strong class="text-[#0c2e7a]">{activeShift.shiftName || "Shift"}</strong>
         {:else}
-          <strong class="text-amber-700 font-bold">(Belum Buka Shift)</strong>
+          <strong class="text-amber-700 font-bold">Belum Buka Shift</strong>
         {/if}
       </span>
     </button>

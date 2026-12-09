@@ -27,6 +27,7 @@
     Clock,
     FileText
   } from "lucide-svelte";
+    import NumberInput from "../ui/NumberInput.svelte";
 
   interface ReplacementItem {
     id: string;
@@ -871,10 +872,9 @@
 
             <div>
               <label for="ret-price" class="block font-bold text-slate-700 mb-1">Harga Satuan (Rp):</label>
-              <input
+              <NumberInput
                 id="ret-price"
-                type="number"
-                min="0"
+                thousandSeparator="."
                 bind:value={returnUnitPrice}
                 class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800"
               />

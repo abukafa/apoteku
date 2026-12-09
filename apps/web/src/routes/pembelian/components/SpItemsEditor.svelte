@@ -7,6 +7,7 @@
   import { formatRupiah } from "@apoteku/core";
   import { resolvePurchaseUnitMeta, getSpCandidateUnits, type LastOrderResult } from "../utils";
   import type { SpItemRow } from "../types";
+  import NumberInput from "$lib/components/ui/NumberInput.svelte";
 
   let {
     items = $bindable([]),
@@ -212,12 +213,12 @@
         />
       </div>
       <div class="col-span-2">
-        <div class="flex items-center justify-between mb-0.5 gap-1">
-          <label for="sp-item-unit" class="text-[10px] font-semibold text-slate-500">Satuan Beli</label>
+        <div class="flex items-center mb-0.5 gap-1">
+          <label for="sp-item-unit" class="text-[10px] font-semibold text-slate-500">Satuan</label>
           <button
             type="button"
             onclick={() => (showAllSpUnits = !showAllSpUnits)}
-            class="text-[9px] font-bold {showAllSpUnits ? 'text-brand-blue underline' : 'text-slate-400 hover:text-slate-600'} cursor-pointer"
+            class="text-[10px] font-bold {showAllSpUnits ? 'text-brand-blue' : 'text-slate-400 hover:text-slate-600'} cursor-pointer"
             title="Tampilkan juga satuan eceran"
           >
             {showAllSpUnits ? "Semua" : "Beli"}
@@ -232,11 +233,11 @@
       </div>
       <div class="col-span-2">
         <label for="sp-item-hna" class="text-[10px] font-semibold text-slate-500 block mb-0.5">Estimasi HNA</label>
-        <input
+        <NumberInput
           id="sp-item-hna"
-          type="number"
-          min="0"
-          step="500"
+          min={0}
+          step={500}
+          thousandSeparator="."
           bind:value={draftSpHna}
           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 font-mono font-bold text-right text-xs focus:bg-white"
         />

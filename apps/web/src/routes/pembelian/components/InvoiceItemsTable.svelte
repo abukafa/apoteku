@@ -8,6 +8,7 @@
   } from "lucide-svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
+  import NumberInput from "$lib/components/ui/NumberInput.svelte";
   import { formatRupiah, calculateInvoiceLineNet } from "@apoteku/core";
   import { getSpCandidateUnits, resolvePurchaseUnitMeta } from "../utils";
   import type { InvoiceItemRow } from "../types";
@@ -78,7 +79,7 @@
           <th class="py-2.5 px-3">Nama Obat</th>
           <th class="py-2.5 px-3 w-40">No. Batch & ED</th>
           <th class="py-2.5 px-3 w-28 text-center">Qty Diterima</th>
-          <th class="py-2.5 px-3 w-28 text-right">HNA Beli</th>
+          <th class="py-2.5 px-3 w-28 text-center">HNA Beli</th>
           <th class="py-2.5 px-3 w-14 text-center">Disc%</th>
           <th class="py-2.5 px-2 w-28 text-center">Subtotal</th>
           <th class="py-2.5 px-2 w-28 text-center">Aksi</th>
@@ -171,19 +172,17 @@
               </div>
             </td>
             <td class="p-2 item-center">
-              <div class="flex items-center gap-1 {item.isRejected ? 'hidden' : ''}">
+              <div class="grid grid-cols-[auto_1fr] gap-2 items-start {item.isRejected ? 'hidden' : ''}">
                 <div>
                   <input
                     type="number"
                     min="0"
                     bind:value={item.qty}
-                    class="w-20 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 font-bold text-center text-xs disabled:opacity-40 disabled:bg-slate-100"
+                    class="w-20 py-2 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 font-bold text-center text-xs disabled:opacity-40 disabled:bg-slate-100"
                   />
-                  {#if !item.isRejected && activeFactor > 1}
-                    <div class="text-[9px] font-bold text-brand-blue-700 text-center rounded-md bg-blue-50 border border-blue-100 mt-0.5 font-mono">
-                      {((item.qty || 0) * activeFactor).toLocaleString("id-ID")} {item.baseUnit || rowMeta.baseUnit}
-                    </div>
-                  {/if}
+                  <div class="text-[9px] font-bold text-brand-blue-700 text-center rounded-md bg-blue-50 border border-blue-100 mt-1 py-0.5 font-mono">
+                    {((item.qty || 0) * activeFactor).toLocaleString("id-ID")} {item.baseUnit || rowMeta.baseUnit}
+                  </div>
                 </div>
                 <div>
                   <Select
@@ -202,32 +201,36 @@
                   {#if poNumber !== "NONE" && item.qtyOrdered !== undefined}
                     {@const expectedTarget = item.qtyRemaining !== undefined ? item.qtyRemaining : item.qtyOrdered}
                     {#if item.qty === expectedTarget}
-                      <div class="text-[9px] font-bold text-center rounded-md bg-emerald-50 border border-emerald-100 text-emerald-600 mt-0.5">
+                      <div class="text-[9px] font-bold text-center rounded-md bg-emerald-50 border border-emerald-100 text-emerald-600 mt-1 py-0.5">
                         ✓ Pas {expectedTarget} {item.unit}
                       </div>
                     {:else if item.qty < expectedTarget}
-                      <div class="text-[9px] font-bold text-amber-700 rounded-md bg-amber-50 border border-amber-100 text-center mt-0.5">
+                      <div class="text-[9px] font-bold text-amber-700 rounded-md bg-amber-50 border border-amber-100 text-center mt-1 py-0.5">
                         ⚠ Kurang {expectedTarget - item.qty}
                       </div>
                     {:else}
-                      <div class="text-[9px] font-bold text-blue-700 text-center rounded-md bg-blue-50 border border-blue-100 mt-0.5">
+                      <div class="text-[9px] font-bold text-blue-700 text-center rounded-md bg-blue-50 border border-blue-100 mt-1 py-0.5">
                         ⚠ Lebih {item.qty - expectedTarget}
                       </div>
                     {/if}
+                  {:else}
+                    <div class="text-[9px] font-bold text-brand-blue-700 text-center rounded-md bg-blue-50 border border-blue-100 mt-1 py-0.5 font-mono">
+                      Tambahan
+                    </div>
                   {/if}
                 </div>
               </div>
             </td>
             <td class="p-2 w-32">
-              <input
-                type="number"
-                min="0"
-                step="500"
+              <NumberInput
+                min={0}
+                step={500}
+                thousandSeparator="."
                 bind:value={item.hna}
-                class="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 font-mono text-center text-xs disabled:opacity-40 disabled:bg-slate-100 {item.isRejected ? 'hidden' : ''}"
+                class="w-full py-2 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 font-mono text-center text-xs disabled:opacity-40 disabled:bg-slate-100 {item.isRejected ? 'hidden' : ''}"
               />
               {#if item.estimatedHna && item.hna !== item.estimatedHna}
-                <div class="text-[9px] font-semibold text-center rounded-md mt-0.5 {item.hna > item.estimatedHna ? 'text-amber-700 border border-amber-100 bg-amber-50' : 'text-emerald-700 border border-emerald-100 bg-emerald-50'} {item.isRejected ? 'hidden' : ''}">
+                <div class="text-[9px] font-semibold text-center rounded-md mt-1 py-0.5 {item.hna > item.estimatedHna ? 'text-amber-700 border border-amber-100 bg-amber-50' : 'text-emerald-700 border border-emerald-100 bg-emerald-50'} {item.isRejected ? 'hidden' : ''}">
                   SP: {formatRupiah(item.estimatedHna, false)}
                 </div>
               {/if}
@@ -238,10 +241,10 @@
                 min="0"
                 step="500"
                 bind:value={item.disc1}
-                class="w-full bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-1.5 text-center text-xs disabled:opacity-40 disabled:bg-slate-100 {item.isRejected ? 'hidden' : ''}"
+                class="w-full py-2 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 font-mono text-center text-xs disabled:opacity-40 disabled:bg-slate-100 {item.isRejected ? 'hidden' : ''}"
               />
             </td>
-            <td class="text-sm text-center font-mono font-bold text-slate-900">
+            <td class="text-sm text-end font-mono font-bold text-slate-900">
               {formatRupiah(calcRowSubtotal(item), false)}
             </td>
             <td class="p-2 text-center">

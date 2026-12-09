@@ -7,6 +7,7 @@
     handleMarginInput,
     handlePriceInput
   } from "../utils";
+  import NumberInput from "$lib/components/ui/NumberInput.svelte";
 
   let {
     units = $bindable([]),
@@ -129,11 +130,11 @@
               {/if}
             </td>
             <td class="py-2 px-2 text-right bg-amber-50/30">
-              <input
-                type="text"
-                min="0"
+              <NumberInput
+                min={0}
+                thousandSeparator="."
+                oninput={(val) => handleBuyPriceInput(u, val)}
                 bind:value={u.buyPrice}
-                oninput={(e) => handleBuyPriceInput(u, e.currentTarget.value)}
                 class="w-20 bg-white border border-amber-200 rounded-lg px-2 py-1 text-right font-mono font-bold text-amber-800 text-xs focus:border-amber-500"
               />
             </td>
@@ -147,15 +148,15 @@
                     oninput={(e) => handleMarginInput(u, 'general', e.currentTarget.value)}
                     placeholder="0"
                     title="Margin Umum (%)"
-                    class="w-11 bg-transparent py-1 pl-1.5 pr-0 text-right font-mono text-[11px] font-bold text-slate-700 outline-none"
+                    class="w-6 bg-transparent py-1 pl-1.5 pr-0 text-right font-mono text-[11px] font-bold text-slate-700 outline-none"
                   />
                   <span class="text-[9px] text-slate-400 font-bold px-1 select-none pointer-events-none">%</span>
                 </div>
-                <input
-                  type="text"
-                  min="0"
+                <NumberInput
+                  min={0}
+                  thousandSeparator="."
+                  oninput={(val) => handlePriceInput(u, 'general', val)}
                   bind:value={u.salePriceGeneral}
-                  oninput={(e) => handlePriceInput(u, 'general', e.currentTarget.value)}
                   class="w-20 sm:w-22 bg-slate-50 border {isLowMargin ? 'border-rose-400 text-rose-700' : 'border-slate-200 text-slate-800'} rounded-lg px-2 py-1 text-right font-mono font-bold text-xs focus:bg-white focus:border-brand-blue"
                 />
               </div>
@@ -170,15 +171,15 @@
                     oninput={(e) => handleMarginInput(u, 'resep', e.currentTarget.value)}
                     placeholder="0"
                     title="Margin Resep (%)"
-                    class="w-11 bg-transparent py-1 pl-1.5 pr-0 text-right font-mono text-[11px] font-bold text-blue-700 outline-none"
+                    class="w-6 bg-transparent py-1 pl-1.5 pr-0 text-right font-mono text-[11px] font-bold text-blue-700 outline-none"
                   />
                   <span class="text-[9px] text-blue-400 font-bold px-1 select-none pointer-events-none">%</span>
                 </div>
-                <input
-                  type="text"
-                  min="0"
+                <NumberInput
+                  min={0}
+                  thousandSeparator="."
+                  oninput={(val) => handlePriceInput(u, 'resep', val)}
                   bind:value={u.salePriceResep}
-                  oninput={(e) => handlePriceInput(u, 'resep', e.currentTarget.value)}
                   class="w-20 sm:w-22 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-right font-mono font-bold text-blue-700 text-xs focus:bg-white focus:border-brand-blue"
                 />
               </div>
@@ -193,15 +194,15 @@
                     oninput={(e) => handleMarginInput(u, 'member', e.currentTarget.value)}
                     placeholder="0"
                     title="Margin Member (%)"
-                    class="w-11 bg-transparent py-1 pl-1.5 pr-0 text-right font-mono text-[11px] font-bold text-purple-700 outline-none"
+                    class="w-6 bg-transparent py-1 pl-1.5 pr-0 text-right font-mono text-[11px] font-bold text-purple-700 outline-none"
                   />
                   <span class="text-[9px] text-purple-400 font-bold px-1 select-none pointer-events-none">%</span>
                 </div>
-                <input
-                  type="text"
-                  min="0"
+                <NumberInput
+                  min={0}
+                  thousandSeparator="."
+                  oninput={(val) => handlePriceInput(u, 'member', val)}
                   bind:value={u.salePriceMember}
-                  oninput={(e) => handlePriceInput(u, 'member', e.currentTarget.value)}
                   class="w-20 sm:w-22 bg-slate-50 border border-purple-200/90 rounded-lg px-2 py-1 text-right font-mono font-bold text-purple-700 text-xs focus:bg-white focus:border-purple-600"
                 />
               </div>
@@ -216,15 +217,15 @@
                     oninput={(e) => handleMarginInput(u, 'grosir', e.currentTarget.value)}
                     placeholder="0"
                     title="Margin Grosir (%)"
-                    class="w-11 bg-transparent py-1 pl-1.5 pr-0 text-right font-mono text-[11px] font-bold text-slate-700 outline-none"
+                    class="w-6 bg-transparent py-1 pl-1.5 pr-0 text-right font-mono text-[11px] font-bold text-slate-700 outline-none"
                   />
                   <span class="text-[9px] text-slate-400 font-bold px-1 select-none pointer-events-none">%</span>
                 </div>
-                <input
-                  type="text"
-                  min="0"
+                <NumberInput
+                  min={0}
+                  thousandSeparator="."
+                  oninput={(val) => handlePriceInput(u, 'grosir', val)}
                   bind:value={u.salePriceGrosir}
-                  oninput={(e) => handlePriceInput(u, 'grosir', e.currentTarget.value)}
                   class="w-20 sm:w-22 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-right font-mono font-bold text-slate-600 text-xs focus:bg-white focus:border-brand-blue"
                 />
               </div>

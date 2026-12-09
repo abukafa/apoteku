@@ -1,4 +1,5 @@
 <script lang="ts">
+    import NumberInput from "$lib/components/ui/NumberInput.svelte";
   import type { PaymentMethod, Customer, CartItem, PriceTier } from "../types";
   import { formatTime } from "../utils";
 
@@ -83,7 +84,7 @@
   onfocusin={() => {
     if (!isFullscreen) showPaymentPanelInWindowed = true;
   }}
-  class="{isPaymentPanelVisible ? 'grid' : 'hidden'} bg-white rounded-xl p-3 border border-slate-200/90 shadow-2xs flex-shrink-0 grid-cols-12 gap-3 text-xs animate-fadeIn"
+  class="{isPaymentPanelVisible ? 'grid' : 'hidden'} bg-white rounded-xl p-3 border border-slate-200/90 shadow-2xs flex-shrink-0 grid-cols-12 gap-3 text-[11px] animate-fadeIn"
 >
   <!-- Col 1: In-Place Payment Controls -->
   <div class="col-span-12 md:col-span-6 space-y-2 border-r pr-5">
@@ -137,25 +138,13 @@
       <div class="grid grid-cols-12 gap-2 items-center">
         <label for="pos-cash-paid-input" class="col-span-3 text-sm font-bold text-slate-700">Bayar Uang:</label>
         <div class="col-span-9 flex items-center gap-1.5">
-          <input
+          <NumberInput
             id="pos-cash-paid-input"
-            bind:this={cashPaidInputEl}
-            type="number"
-            min="0"
-            placeholder="0"
-            value={cashPaid || ""}
-            oninput={(e) => {
-              const raw = e.currentTarget.value;
-              cashPaid = raw === "" ? 0 : Math.max(0, Number(raw) || 0);
-            }}
-            onfocus={(e) => {
-              const input = e.currentTarget;
-              if (!cashPaid) {
-                input.value = "";
-              } else {
-                input.select();
-              }
-            }}
+            thousandSeparator="."
+            bind:inputEl={cashPaidInputEl}
+            min={0}
+            bind:value={cashPaid}
+            selectOnFocus
             onkeydown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
@@ -176,7 +165,7 @@
 
       <div class="flex justify-between items-center text-xs pt-1 border-t border-slate-100">
         <span class="text-slate-600">Kembalian:</span>
-        <span class="font-mono font-black text-sm text-[#10b981]">
+        <span class="font-mono font-black text-sm text-amber-600">
           Rp {changeAmount.toLocaleString("id-ID")}
         </span>
       </div>
@@ -308,7 +297,7 @@
     </div>
     <div class="flex justify-between text-slate-600 font-black">
       <span>TOTAL TAGIHAN:</span>
-      <span class="font-black text-[#0c2e7a]">Rp {totals.grandTotal.toLocaleString("id-ID")}</span>
+      <span class="font-black text-[#10b981]">Rp {totals.grandTotal.toLocaleString("id-ID")}</span>
     </div>
   </div>
 </div>

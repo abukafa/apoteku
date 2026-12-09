@@ -5,6 +5,7 @@ export * from "./calculations/inventory.js";
 export * from "./calculations/debt.js";
 export * from "./fefo/selection.js";
 export * from "./formatters/currency.js";
+export * from "./formatters/number-input.js";
 export * from "./validators/expiry.js";
 export * from "./generators/doc-numbers.js";
 export * from "./calculations/shift.js";

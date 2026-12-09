@@ -29,6 +29,7 @@
   import { authStore } from "$lib/stores/authStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import { formatRupiah, calculateCartTotals } from "@apoteku/core";
+    import NumberInput from "$lib/components/ui/NumberInput.svelte";
 
   interface DoctorRecord {
     id: string;
@@ -2031,10 +2032,10 @@
 
         <div>
           <label for="rsp-tuslah" class="font-bold text-slate-700 block mb-1">Tuslah Jasa Apoteker (Rp)</label>
-          <input
+          <NumberInput
             id="rsp-tuslah"
-            type="number"
-            min="0"
+            min={0}
+            thousandSeparator="."
             bind:value={newResepForm.tuslah}
             class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold"
           />
@@ -2042,10 +2043,10 @@
 
         <div>
           <label for="rsp-embalase" class="font-bold text-slate-700 block mb-1">Embalase Wadah/Kapsul (Rp)</label>
-          <input
+          <NumberInput
             id="rsp-embalase"
-            type="number"
-            min="0"
+            min={0}
+            thousandSeparator="."
             bind:value={newResepForm.embalase}
             class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold"
           />

@@ -81,6 +81,34 @@
     padding: 0.5rem 0.75rem;
     font-weight: 500;
   }
+
+  /* Sembunyikan tombol panah (spinner) pada semua <input type="number"> & pertahankan lebar minimal agar teks angka tidak terpotong */
+  input[type="number"],
+  input[data-number-input] {
+    font-variant-numeric: tabular-nums;
+    min-width: 4ch;
+  }
+
+  input[type="number"] {
+    -webkit-appearance: textfield;
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    appearance: none;
+    margin: 0;
+  }
+
+  @supports (field-sizing: content) {
+    input[type="number"],
+    input[data-number-input] {
+      field-sizing: content;
+      min-width: max-content;
+    }
+  }
 }
 
 @layer utilities {

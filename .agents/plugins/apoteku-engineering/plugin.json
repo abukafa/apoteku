@@ -1,0 +1,5 @@
+{
+  "name": "apoteku-engineering",
+  "description": "Apoteku workspace engineering SOPs, specialized audit/QA subagents, reusable UI & RBAC guardrails, and code health scanner.",
+  "author": "Apoteku Engineering"
+}

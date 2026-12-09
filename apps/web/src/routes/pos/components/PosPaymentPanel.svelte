@@ -33,7 +33,7 @@
     customerTypeDropdown = "general",
     shippingCost = 0,
     courierName = "",
-    isTaxApplied = $bindable(true),
+    isTaxApplied = $bindable(false),
     onCheckoutSubmit,
     onInitQris,
     onSimulateQrisSuccess,

@@ -94,7 +94,7 @@ export class PosState {
   serviceFee = $state(0);
   serviceFeeNote = $state("");
   shippingCost = $state(0);
-  isTaxApplied = $state(true);
+  isTaxApplied = $state(false);
   invoiceDiscountPercent = $state(0);
 
   // Payments
@@ -497,7 +497,7 @@ export class PosState {
     this.tempoDueDate = "";
     this.selectedPaymentMethod = "CASH";
     this.shippingCost = 0;
-    this.isTaxApplied = true;
+    this.isTaxApplied = false;
     this.serviceFee = 0;
     this.serviceFeeNote = "";
     if (typeof window !== "undefined") {

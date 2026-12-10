@@ -8,6 +8,11 @@ export interface InvoiceItemRow {
   baseUnit?: string;
   qty: number;
   hna: number;
+  growPrice?: number;
+  growPercent?: number;
+  updateCatalogHna?: boolean;
+  updateCatalogHnaTouched?: boolean;
+  salePriceUpdated?: boolean;
   disc1: number;
   disc2: number;
   subtotal?: number;

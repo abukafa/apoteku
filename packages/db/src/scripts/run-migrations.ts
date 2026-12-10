@@ -174,6 +174,19 @@ const MIGRATIONS: SchemaMigration[] = [
           ADD COLUMN IF NOT EXISTS shift_name varchar(150);
       `);
     }
+  },
+  {
+    id: "20261210_01_purchase_item_price_growth",
+    description: "Add price growth & catalog HNA/HJA sync audit columns to purchase_invoice_items",
+    up: async () => {
+      await queryClient.unsafe(`
+        ALTER TABLE purchase_invoice_items
+          ADD COLUMN IF NOT EXISTS price_growth_amount numeric(24, 8) NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS price_growth_percent numeric(10, 4) NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS hna_updated_to_catalog boolean NOT NULL DEFAULT false,
+          ADD COLUMN IF NOT EXISTS sale_price_updated boolean NOT NULL DEFAULT false;
+      `);
+    }
   }
 ];
 

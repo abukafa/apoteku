@@ -111,4 +111,91 @@ export function calculateGrowthPercentage(current: number, previous: number): nu
   return Math.round(((curr - prev) / prev) * 100);
 }
 
+export interface PriceGrowthCalculation {
+  baseHna: number;
+  growPrice: number;
+  growPercent: number;
+  newCatalogHna: number;
+}
+
+/**
+ * Menghitung Grow (%) dan HNA Baru Katalog dari HNA Beli Faktur + Grow Harga (mengizinkan nilai negatif).
+ * Rumus:
+ *   newCatalogHna = max(0, round(baseHna + growPrice))
+ *   growPercent   = baseHna > 0 ? round(((newCatalogHna - baseHna) / baseHna) * 100, 2) : 0
+ */
+export function calculatePriceGrowth(
+  baseHna: number,
+  growPrice: number
+): PriceGrowthCalculation {
+  const safeBase = Math.max(0, Number.isFinite(Number(baseHna)) ? Number(baseHna) : 0);
+  const safeGrow = Number.isFinite(Number(growPrice)) ? Number(growPrice) : 0;
+  const newCatalogHna = Math.max(0, Math.round(safeBase + safeGrow));
+  const effectiveDelta = safeBase > 0 ? newCatalogHna - safeBase : Math.round(safeGrow);
+  const growPercent =
+    safeBase > 0 ? Math.round((effectiveDelta / safeBase) * 10000) / 100 : 0;
+
+  return {
+    baseHna: safeBase,
+    growPrice: Math.round(safeGrow),
+    growPercent,
+    newCatalogHna
+  };
+}
+
+export interface UnitSalePriceTiers {
+  salePriceGeneral: number;
+  salePriceResep: number;
+  salePriceGrosir: number;
+  salePriceDelivery: number;
+  salePriceMember: number;
+}
+
+/**
+ * Menyesuaikan 5 tier Harga Jual (HJA) secara proporsional mempertahankan margin % lama
+ * saat HNA beli katalog berubah: newSale = round(oldSale * (newBuy / oldBuy)).
+ * Tier yang belum diisi (<= 0) atau jika HNA lama/baru <= 0 tidak diubah agar aman.
+ */
+export function calculateProportionalSalePrices(
+  oldBuyPrice: number,
+  newBuyPrice: number,
+  currentPrices: UnitSalePriceTiers
+): { prices: UnitSalePriceTiers; changed: boolean } {
+  const oldBuy = Number(oldBuyPrice) || 0;
+  const newBuy = Number(newBuyPrice) || 0;
+
+  const safeCurrent: UnitSalePriceTiers = {
+    salePriceGeneral: Math.max(0, Math.round(Number(currentPrices.salePriceGeneral) || 0)),
+    salePriceResep: Math.max(0, Math.round(Number(currentPrices.salePriceResep) || 0)),
+    salePriceGrosir: Math.max(0, Math.round(Number(currentPrices.salePriceGrosir) || 0)),
+    salePriceDelivery: Math.max(0, Math.round(Number(currentPrices.salePriceDelivery) || 0)),
+    salePriceMember: Math.max(0, Math.round(Number(currentPrices.salePriceMember) || 0))
+  };
+
+  if (oldBuy <= 0 || newBuy <= 0 || oldBuy === newBuy) {
+    return { prices: safeCurrent, changed: false };
+  }
+
+  const ratio = newBuy / oldBuy;
+  const scale = (price: number) => (price > 0 ? Math.max(0, Math.round(price * ratio)) : 0);
+
+  const next: UnitSalePriceTiers = {
+    salePriceGeneral: scale(safeCurrent.salePriceGeneral),
+    salePriceResep: scale(safeCurrent.salePriceResep),
+    salePriceGrosir: scale(safeCurrent.salePriceGrosir),
+    salePriceDelivery: scale(safeCurrent.salePriceDelivery),
+    salePriceMember: scale(safeCurrent.salePriceMember)
+  };
+
+  const changed =
+    next.salePriceGeneral !== safeCurrent.salePriceGeneral ||
+    next.salePriceResep !== safeCurrent.salePriceResep ||
+    next.salePriceGrosir !== safeCurrent.salePriceGrosir ||
+    next.salePriceDelivery !== safeCurrent.salePriceDelivery ||
+    next.salePriceMember !== safeCurrent.salePriceMember;
+
+  return { prices: next, changed };
+}
+
+
 

@@ -90,7 +90,7 @@
         <span>{trend.text}</span>
       </div>
     {:else if subtext}
-      <span class="text-slate-500 font-medium">{subtext}</span>
+      <span class="text-slate-500 font-medium truncate">{subtext}</span>
     {/if}
 
     {#if alertActionText}

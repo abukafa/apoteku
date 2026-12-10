@@ -90,7 +90,7 @@
         onclick={onResetDirect}
         class="text-brand-red-600 hover:text-brand-red-700 hover:underline font-bold text-left sm:text-right shrink-0 cursor-pointer"
       >
-        Batalkan Pilihan SP (Input Faktur Bebas)
+        Batalkan SP (Input Faktur Manual)
       </button>
     </div>
   {/if}

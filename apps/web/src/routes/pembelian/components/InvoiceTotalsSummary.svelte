@@ -20,17 +20,6 @@
   <div class="text-[11px] text-slate-500 space-y-1">
     <div>• Tanggal jatuh tempo dihitung otomatis sesuai TOP distributor PBF.</div>
     <div>• Nomor batch & kadaluarsa langsung masuk ke stok FEFO cabang penerima.</div>
-    <div class="flex items-center gap-2 pt-2">
-      <input
-        type="checkbox"
-        id="inv-tax-summary"
-        bind:checked={taxIncluded}
-        class="rounded text-brand-blue focus:ring-brand-blue cursor-pointer"
-      />
-      <label for="inv-tax-summary" class="font-bold text-slate-700 select-none cursor-pointer text-xs">
-        PPN 11% (Faktur Pajak)
-      </label>
-    </div>
   </div>
   <div class="w-full sm:w-64 space-y-1 text-xs font-semibold">
     <div class="flex justify-between text-slate-600">

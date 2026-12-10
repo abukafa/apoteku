@@ -9,7 +9,7 @@
   import Select from "$lib/components/ui/Select.svelte";
   import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
   import NumberInput from "$lib/components/ui/NumberInput.svelte";
-  import { formatRupiah, calculateInvoiceLineNet } from "@apoteku/core";
+  import { formatRupiah, calculateInvoiceLineNet, calculatePriceGrowth } from "@apoteku/core";
   import { getSpCandidateUnits, resolvePurchaseUnitMeta } from "../utils";
   import type { InvoiceItemRow } from "../types";
 
@@ -33,6 +33,29 @@
     return calculateInvoiceLineNet(item.qty || 0, item.hna || 0, item.disc1 || 0, item.disc2 || 0).netto;
   }
 
+  const eligibleItems = $derived(
+    items.filter((it) => !it.isRejected && (it.qty || 0) > 0)
+  );
+  const allUpdateHnaChecked = $derived(
+    eligibleItems.length > 0 && eligibleItems.every((it) => Boolean(it.updateCatalogHna))
+  );
+
+  function toggleSelectAllUpdateHna(checked: boolean) {
+    for (const it of items) {
+      if (!it.isRejected && (it.qty || 0) > 0) {
+        it.updateCatalogHna = checked;
+        it.updateCatalogHnaTouched = true;
+      }
+    }
+  }
+
+  function handleGrowPriceInput(item: InvoiceItemRow, nextGrow: number) {
+    item.growPrice = nextGrow;
+    if (nextGrow !== 0 && !item.updateCatalogHnaTouched) {
+      item.updateCatalogHna = true;
+    }
+  }
+
   function addNewInvoiceItem() {
     const p = products[0];
     const meta = resolveItemUnitMeta(p?.id || "");
@@ -47,6 +70,9 @@
       baseUnit: meta.baseUnit,
       qty: 1,
       hna: meta.buyPrice,
+      growPrice: 0,
+      updateCatalogHna: false,
+      updateCatalogHnaTouched: false,
       disc1: 0,
       disc2: 0
     });
@@ -72,7 +98,7 @@
     </button>
   </div>
 
-  <div class="border border-slate-200 rounded-xl overflow-visible shadow-xs">
+  <div class="border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
     <table class="w-full text-left text-xs">
       <thead class="bg-slate-100 text-slate-600 font-bold border-b border-slate-200 text-[11px]">
         <tr>
@@ -80,9 +106,12 @@
           <th class="py-2.5 px-3 w-40">No. Batch & ED</th>
           <th class="py-2.5 px-3 w-28 text-center">Qty Diterima</th>
           <th class="py-2.5 px-3 w-28 text-center">HNA Beli</th>
-          <th class="py-2.5 px-3 w-14 text-center">Disc%</th>
-          <th class="py-2.5 px-2 w-28 text-center">Subtotal</th>
-          <th class="py-2.5 px-2 w-28 text-center">Aksi</th>
+          <th class="py-2.5 px-2 w-16 text-center">Disc%</th>
+          <th class="py-2.5 px-2 w-24 text-right">Subtotal</th>
+          <th class="py-2.5 px-2 w-20 text-center" title="Persentase perubahan otomatis = (Grow Harga / HNA Beli) × 100%">Grow (%)</th>
+          <th class="py-2.5 px-2 w-32 text-center" title="Selisih/kenaikan atau penurunan nominal terhadap HNA Beli (boleh negatif)">Grow Harga</th>
+          <th class="py-2.5 px-2 w-16 text-center" title="Centang untuk memperbarui HNA Baru (HNA Beli + Grow Harga) ke Katalog Obat">Update</th>
+          <th class="py-2.5 px-2 w-20 text-center">Aksi</th>
         </tr>
       </thead>
       <tbody class="divide-y divide-slate-100 bg-white">
@@ -104,6 +133,7 @@
               }))
             : [{ value: item.unit || "BOX", label: item.unit || "BOX" }]}
           {@const activeFactor = Math.max(1, Number(item.conversionFactor || rowMeta.factor || 1))}
+          {@const rowGrowth = calculatePriceGrowth(item.hna || 0, item.growPrice || 0)}
           <tr class="transition-colors {item.isRejected ? 'bg-red-50/50 text-slate-500' : (item.qtyRemaining !== undefined && item.qtyRemaining <= 0 ? 'bg-slate-50/70 text-slate-600' : 'hover:bg-slate-50/50')}">
             <td class="p-2">
               {#if item.isRejected}
@@ -119,7 +149,7 @@
                   <div class="font-bold text-slate-800">{item.productName}</div>
                   <div class="inline-flex items-center gap-1 text-[10px] text-emerald-700 font-bold bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 rounded mt-0.5">
                     <CheckCircle2 class="w-3 h-3 text-emerald-600" />
-                    <span>Sudah Selesai Diterima ({item.qtyOrdered} {item.unit})</span>
+                    <span>Diterima ({item.qtyOrdered} {item.unit})</span>
                   </div>
                 </div>
               {:else}
@@ -235,18 +265,63 @@
                 </div>
               {/if}
             </td>
-            <td class="p-2 w-32">
+            <td class="p-2 w-16">
               <input
                 type="number"
                 min="0"
-                step="500"
+                max="100"
+                step="0.5"
                 bind:value={item.disc1}
                 class="w-full py-2 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 font-mono text-center text-xs disabled:opacity-40 disabled:bg-slate-100 {item.isRejected ? 'hidden' : ''}"
               />
             </td>
-            <td class="text-sm text-end font-mono font-bold text-slate-900">
+            <td class="px-2 py-2 text-xs text-end font-mono font-bold text-slate-900 whitespace-nowrap">
               {formatRupiah(calcRowSubtotal(item), false)}
             </td>
+            <td class="p-2 w-20 text-center">
+              {#if !item.isRejected}
+                <span
+                  class="inline-flex items-center justify-center min-w-[3.5rem] px-2 py-1 rounded-lg font-mono font-bold text-[11px] border {rowGrowth.growPercent > 0 ? 'bg-amber-50 text-amber-800 border-amber-200' : rowGrowth.growPercent < 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 text-slate-500 border-slate-200'}"
+                  title="Otomatis terhitung dari Grow Harga ÷ HNA Beli"
+                >
+                  {rowGrowth.growPercent > 0 ? "+" : ""}{rowGrowth.growPercent}%
+                </span>
+              {/if}
+            </td>
+            <td class="p-2 w-32">
+              {#if !item.isRejected}
+                <NumberInput
+                  allowNegative={true}
+                  step={500}
+                  thousandSeparator="."
+                  placeholder="0"
+                  value={item.growPrice ?? 0}
+                  oninput={(val) => handleGrowPriceInput(item, val)}
+                  class="w-full py-2 bg-slate-50 border border-slate-200 focus:bg-white focus:border-indigo-500 rounded-xl px-2 py-1.5 font-mono text-center text-xs {Number(item.growPrice || 0) > 0 ? 'text-amber-800 font-bold' : Number(item.growPrice || 0) < 0 ? 'text-emerald-700 font-bold' : 'text-slate-700'}"
+                />
+                {#if (item.growPrice || 0) !== 0 || item.updateCatalogHna}
+                  <div class="text-[9px] font-semibold text-center rounded-md mt-1 py-0.5 font-mono {item.updateCatalogHna ? 'bg-indigo-50 border border-indigo-200 text-indigo-800' : 'bg-slate-50 border border-slate-200 text-slate-600'}">
+                    Baru: {formatRupiah(rowGrowth.newCatalogHna, false)}
+                  </div>
+                {/if}
+              {/if}
+            </td>
+            <td class="p-2 text-center">
+              {#if !item.isRejected && (item.qty || 0) > 0}
+                <input
+                  type="checkbox"
+                  checked={Boolean(item.updateCatalogHna)}
+                  onchange={(e) => {
+                    item.updateCatalogHna = e.currentTarget.checked;
+                    item.updateCatalogHnaTouched = true;
+                  }}
+                  class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                  title="Update HNA katalog obat ini menjadi {formatRupiah(rowGrowth.newCatalogHna)}"
+                  aria-label="Update HNA katalog {item.productName}"
+                />
+              {/if}
+            </td>
+            
             <td class="p-2 text-center">
               <div class="flex items-center justify-center gap-1 relative">
                 {#if item.isRejected}

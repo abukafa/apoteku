@@ -23,7 +23,7 @@
     }}
     role="presentation"
   >
-    <div class="bg-white/95 backdrop-blur-xl rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto max-h-[92vh] overflow-y-auto scrollbar-minimalist">
+    <div class="bg-white/95 backdrop-blur-xl rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto max-h-[92vh] overflow-y-auto scrollbar-minimalist">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <div>
           <div class="font-mono font-bold text-brand-blue text-xs">{invoice.invoiceNumber}</div>
@@ -71,7 +71,7 @@
             <span>Rincian Item Obat ({invoice.items.length} Macam)</span>
             <span class="text-[11px] text-slate-500 font-mono">Tervalidasi Gudang</span>
           </div>
-          <div class="border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+          <div class="border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
             <table class="w-full text-left text-xs">
               <thead class="bg-slate-100 text-slate-700 font-bold border-b border-slate-200 text-[11px]">
                 <tr>
@@ -81,10 +81,13 @@
                   <th class="py-2 px-3 text-right">Harga Beli</th>
                   <th class="py-2 px-3 text-center">Disc%</th>
                   <th class="py-2 px-3 text-right">Subtotal</th>
+                  <th class="py-2 px-3 text-center">Grow &amp; Katalog</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
                 {#each invoice.items as item}
+                  {@const gp = Number(item.growPrice || 0)}
+                  {@const gpct = Number(item.growPercent || 0)}
                   <tr class="hover:bg-slate-50/50">
                     <td class="py-2 px-3 font-medium text-slate-900">{item.productName}</td>
                     <td class="py-2 px-3 font-mono text-[11px] text-slate-600">
@@ -101,6 +104,30 @@
                     </td>
                     <td class="py-2 px-3 text-right font-mono font-bold text-slate-900">
                       {formatRupiah(item.subtotal || (item.qty * item.hna * (1 - item.disc1 / 100)))}
+                    </td>
+                    <td class="py-2 px-3 text-center">
+                      <div class="flex flex-col items-center gap-0.5">
+                        {#if gp !== 0}
+                          <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-mono font-bold text-[10px] {gp > 0 ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">
+                            <span>{gpct > 0 ? "+" : ""}{gpct}%</span>
+                            <span>({gp > 0 ? "+" : ""}{formatRupiah(gp, false)})</span>
+                          </span>
+                        {:else}
+                          <span class="text-[10px] text-slate-400 font-mono">0%</span>
+                        {/if}
+                        {#if item.updateCatalogHna}
+                          <div class="flex items-center gap-1 flex-wrap justify-center">
+                            <span class="px-1.5 py-0.2 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[9px] font-bold">
+                              HNA ✓
+                            </span>
+                            {#if item.salePriceUpdated}
+                              <span class="px-1.5 py-0.2 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-bold">
+                                HJA ✓
+                              </span>
+                            {/if}
+                          </div>
+                        {/if}
+                      </div>
                     </td>
                   </tr>
                 {/each}

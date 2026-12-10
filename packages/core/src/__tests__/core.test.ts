@@ -10,7 +10,9 @@ import {
   calculateInvoiceLineNet,
   calculateGrossProfit,
   calculateGrossMarginPercent,
-  calculateGrowthPercentage
+  calculateGrowthPercentage,
+  calculatePriceGrowth,
+  calculateProportionalSalePrices
 } from "../calculations/pricing.js";
 import {
   calculateStockDifference,
@@ -205,6 +207,72 @@ describe("pricing & multi-unit calculations", () => {
     expect(res.bruto).toBe(100000);
     expect(res.netto).toBe(85500);
     expect(res.discountAmount).toBe(14500);
+  });
+
+  it("calculates price growth (positive, negative, zero, and clamped floor)", () => {
+    // Kenaikan +11% (misal serap PPN)
+    const up = calculatePriceGrowth(10000, 1100);
+    expect(up.growPercent).toBe(11);
+    expect(up.newCatalogHna).toBe(11100);
+
+    // Penurunan harga (grow negatif -15%)
+    const down = calculatePriceGrowth(20000, -3000);
+    expect(down.growPercent).toBe(-15);
+    expect(down.newCatalogHna).toBe(17000);
+
+    // Grow 0 -> tidak berubah
+    const flat = calculatePriceGrowth(15000, 0);
+    expect(flat.growPercent).toBe(0);
+    expect(flat.newCatalogHna).toBe(15000);
+
+    // Negatif ekstrem -> HNA Baru dijaga minimal 0 (tidak minus)
+    const floor = calculatePriceGrowth(10000, -15000);
+    expect(floor.newCatalogHna).toBe(0);
+    expect(floor.growPercent).toBe(-100);
+
+    // HNA Beli 0 -> tidak membagi 0 (growPercent = 0)
+    const zeroBase = calculatePriceGrowth(0, 2500);
+    expect(zeroBase.growPercent).toBe(0);
+    expect(zeroBase.newCatalogHna).toBe(2500);
+  });
+
+  it("scales 5-tier selling prices proportionally while preserving margin and skipping zero tiers", () => {
+    // HNA naik 20% (10.000 -> 12.000), margin lama 25% (12.500 -> 15.000), tier delivery = 0 tetap 0
+    const scaledUp = calculateProportionalSalePrices(10000, 12000, {
+      salePriceGeneral: 12500,
+      salePriceResep: 13000,
+      salePriceGrosir: 11000,
+      salePriceDelivery: 0,
+      salePriceMember: 12000
+    });
+    expect(scaledUp.changed).toBe(true);
+    expect(scaledUp.prices.salePriceGeneral).toBe(15000);
+    expect(scaledUp.prices.salePriceResep).toBe(15600);
+    expect(scaledUp.prices.salePriceGrosir).toBe(13200);
+    expect(scaledUp.prices.salePriceDelivery).toBe(0);
+    expect(scaledUp.prices.salePriceMember).toBe(14400);
+
+    // HNA turun 10% (10.000 -> 9.000)
+    const scaledDown = calculateProportionalSalePrices(10000, 9000, {
+      salePriceGeneral: 12000,
+      salePriceResep: 13000,
+      salePriceGrosir: 11000,
+      salePriceDelivery: 12000,
+      salePriceMember: 11500
+    });
+    expect(scaledDown.changed).toBe(true);
+    expect(scaledDown.prices.salePriceGeneral).toBe(10800);
+
+    // Kasus negatif/edge: oldBuyPrice = 0 atau newBuyPrice = 0 tidak boleh mengubah harga jual
+    const noBase = calculateProportionalSalePrices(0, 12000, {
+      salePriceGeneral: 15000,
+      salePriceResep: 0,
+      salePriceGrosir: 0,
+      salePriceDelivery: 0,
+      salePriceMember: 0
+    });
+    expect(noBase.changed).toBe(false);
+    expect(noBase.prices.salePriceGeneral).toBe(15000);
   });
 });
 

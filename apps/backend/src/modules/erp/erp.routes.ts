@@ -10,6 +10,7 @@ import {
 } from "@apoteku/core";
 import { consignmentService } from "./consignment.service.js";
 import { applyStockInflowWithReconciliation } from "../inventory/reconciliation.service.js";
+import { syncCatalogPricesFromPurchaseItem } from "./purchase-price-sync.service.js";
 
 class ProductUnitValidationError extends Error {}
 
@@ -1928,6 +1929,10 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           unit: schema.purchaseInvoiceItems.unitName,
           qty: schema.purchaseInvoiceItems.qty,
           buyPrice: schema.purchaseInvoiceItems.buyPrice,
+          priceGrowthAmount: schema.purchaseInvoiceItems.priceGrowthAmount,
+          priceGrowthPercent: schema.purchaseInvoiceItems.priceGrowthPercent,
+          hnaUpdatedToCatalog: schema.purchaseInvoiceItems.hnaUpdatedToCatalog,
+          salePriceUpdated: schema.purchaseInvoiceItems.salePriceUpdated,
           disc1: schema.purchaseInvoiceItems.discountPercent,
           discountAmount: schema.purchaseInvoiceItems.discountAmount,
           subtotal: schema.purchaseInvoiceItems.subtotal
@@ -1972,6 +1977,10 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             unit: it.unit,
             qty: Number(it.qty),
             hna: Number(it.buyPrice),
+            growPrice: Number(it.priceGrowthAmount || 0),
+            growPercent: Number(it.priceGrowthPercent || 0),
+            updateCatalogHna: Boolean(it.hnaUpdatedToCatalog),
+            salePriceUpdated: Boolean(it.salePriceUpdated),
             disc1: Number(it.disc1),
             disc2: 0,
             subtotal: Number(it.subtotal)
@@ -2380,6 +2389,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           .returning();
 
         const rawItems = Array.isArray(body.items) ? body.items : [];
+        const globalUpdateSalePrice = Boolean(body.updateSalePriceByMargin);
         let lineNo = 1;
         const insertedItems = [];
 
@@ -2465,7 +2475,27 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             });
           }
 
-          // C. Insert ke purchase_invoice_items (buyPrice = harga beli per unitName faktur)
+          // C. Hitung Grow Harga & Sinkronkan HNA/HJA Katalog (hanya bila dicentang)
+          const rawGrowPrice = Number(item.priceGrowthAmount ?? item.growPrice ?? 0);
+          const shouldUpdateCatalogHna = Boolean(
+            item.updateCatalogHna ?? item.hnaUpdatedToCatalog ?? false
+          );
+          const shouldUpdateSalePrice =
+            shouldUpdateCatalogHna &&
+            Boolean(item.updateSalePriceByMargin ?? globalUpdateSalePrice);
+
+          const priceSync = await syncCatalogPricesFromPurchaseItem(tx, {
+            productId,
+            invoiceUnitName: unitName,
+            conversionFactor,
+            buyPrice,
+            priceGrowthAmount: rawGrowPrice,
+            updateCatalogHna: shouldUpdateCatalogHna,
+            updateSalePriceByMargin: shouldUpdateSalePrice,
+            prodUnits
+          });
+
+          // C1. Insert ke purchase_invoice_items (buyPrice = harga beli per unitName faktur)
           const itemId = crypto.randomUUID();
           await tx.insert(schema.purchaseInvoiceItems).values({
             id: itemId,
@@ -2479,6 +2509,10 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             qty: String(qty),
             qtyBase: String(qtyBase),
             buyPrice: String(buyPrice),
+            priceGrowthAmount: String(priceSync.priceGrowthAmount),
+            priceGrowthPercent: String(priceSync.priceGrowthPercent),
+            hnaUpdatedToCatalog: priceSync.hnaUpdated,
+            salePriceUpdated: priceSync.salePriceUpdated,
             discountPercent: String(itemDiscountPercent),
             discountAmount: String(itemDiscountAmount),
             subtotal: String(itemSubtotal)
@@ -2534,28 +2568,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             }
           }
 
-          // D2. Sinkronkan HNA referensi terbaru pada master produk & product_units
-          if (costPerBase > 0) {
-            await tx
-              .update(schema.products)
-              .set({
-                referenceBuyPriceBase: String(costPerBase),
-                updatedAt: new Date()
-              })
-              .where(eq(schema.products.id, productId));
-
-            for (const pu of prodUnits) {
-              const puFactor = Math.max(1, Number(pu.conversionFactor || 1));
-              const updatedUnitBuy =
-                String(pu.unitName || "").trim().toUpperCase() === unitName
-                  ? Math.round(buyPrice)
-                  : Math.round(costPerBase * puFactor);
-              await tx
-                .update(schema.productUnits)
-                .set({ buyPrice: String(updatedUnitBuy) })
-                .where(eq(schema.productUnits.id, pu.id));
-            }
-          }
+          // D2. HNA katalog hanya diperbarui melalui syncCatalogPricesFromPurchaseItem di atas jika user mencentang opsi updateCatalogHna.
 
           // F. Catat Buku Besar Audit Trail (stock_ledger) tanpa double-deduction
           const reconNote =

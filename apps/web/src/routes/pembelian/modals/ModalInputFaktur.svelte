@@ -1,28 +1,16 @@
 <script lang="ts">
-  import {
-    FileText,
-    X,
-    ArrowRightLeft,
-    CheckCircle2,
-    Search,
-    AlertCircle,
-    Info,
-    Plus,
-    Ban,
-    BanIcon,
-    Trash2,
-    Store
-  } from "lucide-svelte";
+  import { FileText, X, CheckCircle2, AlertCircle, Info, BanIcon, Store } from "lucide-svelte";
   import { portal } from "$lib/actions/portal";
   import Select from "$lib/components/ui/Select.svelte";
   import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { api } from "$lib/services/api";
-  import { formatRupiah, calculateInvoiceLineNet } from "@apoteku/core";
+  import { calculateInvoiceLineNet } from "@apoteku/core";
   import type { InvoiceItemRow, PurchaseOrderRecord } from "../types";
-  import { getSpCandidateUnits, resolvePurchaseUnitMeta, resolveInvoiceUnitMeta, calcRowSubtotal, prepareInvoiceItemsFromSp } from "../utils";
+  import { resolveInvoiceUnitMeta, calcRowSubtotal, prepareInvoiceItemsFromSp } from "../utils";
   import InvoiceItemsTable from "../components/InvoiceItemsTable.svelte";
+  import InvoiceCatalogUpdateBar from "../components/InvoiceCatalogUpdateBar.svelte";
   import PendingSpPicker from "../components/PendingSpPicker.svelte";
   import InvoiceTotalsSummary from "../components/InvoiceTotalsSummary.svelte";
 
@@ -57,6 +45,7 @@
   let newInvoiceDueDate = $state("");
   let newInvoiceBranchId = $state("");
   let newInvoiceTaxIncluded = $state(true);
+  let updateSalePriceByMargin = $state(false);
   let isSavingInvoice = $state(false);
 
   let fulfilledSpItemsCount = $state(0);
@@ -72,6 +61,9 @@
       unit: "BOX",
       qty: 1,
       hna: 15000,
+      growPrice: 0,
+      updateCatalogHna: false,
+      updateCatalogHnaTouched: false,
       disc1: 0,
       disc2: 0,
       isRejected: false,
@@ -183,6 +175,7 @@
     currentSelectedSpRawItems = [];
     const res = prepareInvoiceItemsFromSp([], products);
     newInvoiceItems = res.items;
+    updateSalePriceByMargin = false;
   }
 
   async function handleSaveNewInvoice() {
@@ -227,6 +220,9 @@
         grandTotal: invoiceGrandTotal,
         purchaseOrderId: selectedPo?.id,
         poNumber: newInvoicePoNumber !== "NONE" ? newInvoicePoNumber : undefined,
+        updateSalePriceByMargin:
+          updateSalePriceByMargin &&
+          newInvoiceItems.some((it) => !it.isRejected && (it.qty || 0) > 0 && Boolean(it.updateCatalogHna)),
         items: newInvoiceItems.map((item) => {
           const meta = resolveItemUnitMeta(item.productId || item.productName, item.unit);
           const factor = Math.max(1, Number(item.conversionFactor || meta.factor || 1));
@@ -242,6 +238,9 @@
             qty: finalQty,
             qtyBase: finalQty * factor,
             buyPrice: item.hna,
+            growPrice: Number(item.growPrice || 0),
+            priceGrowthAmount: Number(item.growPrice || 0),
+            updateCatalogHna: Boolean(item.updateCatalogHna),
             discountPercent: item.disc1,
             discountAmount: calculateInvoiceLineNet(item.qty || 0, item.hna || 0, item.disc1 || 0, item.disc2 || 0).discountAmount,
             subtotal: calcRowSubtotal(item),
@@ -262,6 +261,7 @@
         open = false;
         newInvoiceNumber = "";
         newInvoicePoNumber = "NONE";
+        updateSalePriceByMargin = false;
         if (onSuccess) await onSuccess();
       } else {
         alertStore.danger("Gagal Menyimpan Faktur", res?.error || "Terjadi kesalahan sistem.");
@@ -449,6 +449,12 @@
           bind:items={newInvoiceItems}
           {products}
           poNumber={newInvoicePoNumber}
+        />
+
+        <!-- BAR SINKRONISASI HNA & PENYESUAIAN HJA KATALOG -->
+        <InvoiceCatalogUpdateBar
+          bind:items={newInvoiceItems}
+          bind:updateSalePriceByMargin
         />
 
         <!-- TOTALS BREAKDOWN -->

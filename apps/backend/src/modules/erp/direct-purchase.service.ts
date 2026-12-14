@@ -2,6 +2,7 @@ import { db, schema } from "@apoteku/db";
 import { and, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import {
   formatDirectPurchaseDescription,
+  normalizeCashAccountFromMethod,
   parseDirectPurchaseDescription,
   validateDirectPurchaseCashSource,
   type DirectPurchaseAccount
@@ -16,18 +17,85 @@ const isUuid = (val?: string | null) =>
   Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim()));
 
 export function normalizeDirectPurchaseAccount(raw?: string | null): DirectPurchaseAccount {
-  const upper = String(raw || "KAS_LACI").trim().toUpperCase();
-  if (upper.includes("BRANKAS")) return "KAS_BRANKAS";
-  if (
-    upper.includes("BANK") ||
-    upper.includes("TRANSFER") ||
-    upper.includes("BCA") ||
-    upper.includes("BRI") ||
-    upper.includes("MANDIRI")
-  ) {
-    return "BANK_TRANSFER";
+  return normalizeCashAccountFromMethod(raw);
+}
+
+/**
+ * Validasi terpadu sumber dana pengeluaran kas (Pembelian Langsung / Pelunasan Hutang):
+ * memblokir transaksi KAS_LACI jika shift kasir tutup atau saldo laci tidak mencukupi.
+ */
+export async function assertCashDrawerReadyForOutflow(params: {
+  branchId: string;
+  tenantId?: string;
+  paymentAccount: DirectPurchaseAccount;
+  amount: number;
+  actionLabel?: string;
+}): Promise<void> {
+  if (params.paymentAccount !== "KAS_LACI") return;
+  const drawer = await getBranchDrawerBalance(params.branchId, params.tenantId);
+  const check = validateDirectPurchaseCashSource({
+    paymentAccount: params.paymentAccount,
+    grandTotal: params.amount,
+    isShiftOpen: drawer.isShiftOpen,
+    drawerExpectedCash: drawer.expectedCash,
+    actionLabel: params.actionLabel
+  });
+  if (!check.allowed) {
+    throw new Error(check.reason || "Saldo Kas Laci Kasir tidak mencukupi atau shift kasir belum dibuka.");
   }
-  return "KAS_LACI";
+}
+
+/**
+ * Menghapus mutasi kas keluar terkait saat transaksi dibatalkan/void,
+ * sambil menolak void jika sumber dananya KAS_LACI dan shift kasir saat transaksi sudah ditutup.
+ */
+export async function reverseCashOutflowMutationOnVoid(
+  tx: any,
+  params: {
+    branchId: string;
+    category: string;
+    refNumber: string;
+    blockedShiftMessage: string;
+  }
+): Promise<{ reversedAccount: DirectPurchaseAccount | null }> {
+  const [mutation] = await tx
+    .select()
+    .from(schema.cashMutations)
+    .where(
+      and(
+        eq(schema.cashMutations.branchId, params.branchId),
+        eq(schema.cashMutations.category, params.category),
+        eq(schema.cashMutations.refNumber, params.refNumber)
+      )
+    )
+    .orderBy(desc(schema.cashMutations.createdAt))
+    .limit(1);
+
+  if (!mutation) {
+    return { reversedAccount: null };
+  }
+
+  const account = normalizeDirectPurchaseAccount(mutation.account);
+  if (account === "KAS_LACI") {
+    const [openShiftCoveringMutation] = await tx
+      .select({ id: schema.cashierShifts.id })
+      .from(schema.cashierShifts)
+      .where(
+        and(
+          eq(schema.cashierShifts.branchId, params.branchId),
+          eq(schema.cashierShifts.isOpen, true),
+          lte(schema.cashierShifts.startTime, mutation.transactionDate)
+        )
+      )
+      .limit(1);
+
+    if (!openShiftCoveringMutation) {
+      throw new Error(params.blockedShiftMessage);
+    }
+  }
+
+  await tx.delete(schema.cashMutations).where(eq(schema.cashMutations.id, mutation.id));
+  return { reversedAccount: account };
 }
 
 export interface DrawerBalanceSummary {
@@ -182,18 +250,13 @@ export async function recordDirectPurchaseCashOutflow(
   }
 
   // Validasi tegas sumber dana (khusus KAS_LACI wajib shift terbuka & saldo cukup)
-  if (paymentAccount === "KAS_LACI") {
-    const drawer = await getBranchDrawerBalance(branchId, tenantId);
-    const check = validateDirectPurchaseCashSource({
-      paymentAccount,
-      grandTotal,
-      isShiftOpen: drawer.isShiftOpen,
-      drawerExpectedCash: drawer.expectedCash
-    });
-    if (!check.allowed) {
-      throw new Error(check.reason || "Saldo Kas Laci Kasir tidak mencukupi atau shift kasir belum dibuka.");
-    }
-  }
+  await assertCashDrawerReadyForOutflow({
+    branchId,
+    tenantId,
+    paymentAccount,
+    amount: grandTotal,
+    actionLabel: "Pembelian"
+  });
 
   const description = formatDirectPurchaseDescription({
     vendorName: directVendorName,
@@ -280,44 +343,11 @@ export async function reverseDirectPurchaseCashOnVoid(
     return { reversedAccount: null };
   }
 
-  const [mutation] = await tx
-    .select()
-    .from(schema.cashMutations)
-    .where(
-      and(
-        eq(schema.cashMutations.branchId, invoice.branchId),
-        eq(schema.cashMutations.category, DIRECT_PURCHASE_CATEGORY),
-        eq(schema.cashMutations.refNumber, invoice.invoiceNumber)
-      )
-    )
-    .orderBy(desc(schema.cashMutations.createdAt))
-    .limit(1);
-
-  if (!mutation) {
-    return { reversedAccount: null };
-  }
-
-  const account = normalizeDirectPurchaseAccount(mutation.account);
-  if (account === "KAS_LACI") {
-    const [openShiftCoveringMutation] = await tx
-      .select({ id: schema.cashierShifts.id })
-      .from(schema.cashierShifts)
-      .where(
-        and(
-          eq(schema.cashierShifts.branchId, invoice.branchId),
-          eq(schema.cashierShifts.isOpen, true),
-          lte(schema.cashierShifts.startTime, mutation.transactionDate)
-        )
-      )
-      .limit(1);
-
-    if (!openShiftCoveringMutation) {
-      throw new Error(
-        "Pembelian langsung via Kas Laci Kasir tidak dapat dibatalkan karena shift kasir saat transaksi sudah ditutup."
-      );
-    }
-  }
-
-  await tx.delete(schema.cashMutations).where(eq(schema.cashMutations.id, mutation.id));
-  return { reversedAccount: account };
+  return await reverseCashOutflowMutationOnVoid(tx, {
+    branchId: invoice.branchId,
+    category: DIRECT_PURCHASE_CATEGORY,
+    refNumber: invoice.invoiceNumber,
+    blockedShiftMessage:
+      "Pembelian langsung via Kas Laci Kasir tidak dapat dibatalkan karena shift kasir saat transaksi sudah ditutup."
+  });
 }

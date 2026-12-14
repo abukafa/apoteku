@@ -259,11 +259,34 @@ export function calculateProportionalSalePrices(
 
 export type DirectPurchaseAccount = "KAS_LACI" | "KAS_BRANKAS" | "BANK_TRANSFER";
 
+/**
+ * Menormalkan string akun / metode pembayaran (mis. "TRANSFER_BRI", "BILYET_GIRO",
+ * "KAS_BRANKAS", "KAS_KASIR", "KAS_LACI") menjadi kategori akun kas baku.
+ */
+export function normalizeCashAccountFromMethod(
+  rawAccountOrMethod?: string | null
+): DirectPurchaseAccount {
+  const upper = String(rawAccountOrMethod || "KAS_LACI").trim().toUpperCase();
+  if (upper.includes("BRANKAS")) return "KAS_BRANKAS";
+  if (
+    upper.includes("BANK") ||
+    upper.includes("TRANSFER") ||
+    upper.includes("GIRO") ||
+    upper.includes("BCA") ||
+    upper.includes("BRI") ||
+    upper.includes("MANDIRI")
+  ) {
+    return "BANK_TRANSFER";
+  }
+  return "KAS_LACI";
+}
+
 export interface DirectPurchaseCashValidationInput {
   paymentAccount: DirectPurchaseAccount | string;
   grandTotal: number;
   isShiftOpen: boolean;
   drawerExpectedCash: number;
+  actionLabel?: string;
 }
 
 export interface DirectPurchaseCashValidationResult {
@@ -274,7 +297,7 @@ export interface DirectPurchaseCashValidationResult {
 }
 
 /**
- * Validasi sumber dana Pembelian Langsung (dipakai bersama UI & Backend):
+ * Validasi sumber dana Pembelian Langsung & Pelunasan Hutang (dipakai bersama UI & Backend):
  * - KAS_LACI wajib shift kasir aktif di cabang tsb DAN saldo laci >= grandTotal.
  * - KAS_BRANKAS & BANK_TRANSFER selalu diizinkan tanpa bergantung status shift kasir.
  */
@@ -287,6 +310,7 @@ export function validateDirectPurchaseCashSource(
     0,
     Number.isFinite(Number(input.drawerExpectedCash)) ? Number(input.drawerExpectedCash) : 0
   );
+  const label = (input.actionLabel || "Pembelian").trim();
 
   if (account === "KAS_LACI") {
     if (!input.isShiftOpen) {
@@ -301,7 +325,7 @@ export function validateDirectPurchaseCashSource(
       return {
         allowed: false,
         code: "INSUFFICIENT_BALANCE",
-        reason: `Saldo Kas Laci Kasir tidak mencukupi (Tersedia Rp ${Math.round(drawerCash).toLocaleString("id-ID")}, Total Pembelian Rp ${Math.round(total).toLocaleString("id-ID")}). Silakan pilih Kas Brankas atau Transfer Bank.`
+        reason: `Saldo Kas Laci Kasir tidak mencukupi (Tersedia Rp ${Math.round(drawerCash).toLocaleString("id-ID")}, Total ${label} Rp ${Math.round(total).toLocaleString("id-ID")}). Silakan pilih Kas Brankas atau Transfer Bank.`
       };
     }
     return {

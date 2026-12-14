@@ -25,6 +25,7 @@ export interface SupplierFormData {
 
 export interface PbfDebtRecord {
   id: string;
+  branchId?: string;
   supplierName: string;
   code: string;
   invoiceRef: string;

@@ -17,6 +17,7 @@ import {
   calculateGrossBuyPriceFromNet,
   calculateProportionalSalePrices,
   validateDirectPurchaseCashSource,
+  normalizeCashAccountFromMethod,
   formatDirectPurchaseDescription,
   parseDirectPurchaseDescription
 } from "../calculations/pricing.js";
@@ -396,6 +397,23 @@ describe("pricing & multi-unit calculations", () => {
         drawerExpectedCash: 0
       }).allowed
     ).toBe(true);
+
+    const debtLowBalance = validateDirectPurchaseCashSource({
+      paymentAccount: "KAS_LACI",
+      grandTotal: 750000,
+      isShiftOpen: true,
+      drawerExpectedCash: 500000,
+      actionLabel: "Pembayaran Hutang"
+    });
+    expect(debtLowBalance.allowed).toBe(false);
+    expect(debtLowBalance.code).toBe("INSUFFICIENT_BALANCE");
+    expect(debtLowBalance.reason).toContain("Total Pembayaran Hutang");
+
+    expect(normalizeCashAccountFromMethod("KAS_LACI")).toBe("KAS_LACI");
+    expect(normalizeCashAccountFromMethod("KAS_KASIR (Tunai Kas Operasional)")).toBe("KAS_LACI");
+    expect(normalizeCashAccountFromMethod("KAS_BRANKAS")).toBe("KAS_BRANKAS");
+    expect(normalizeCashAccountFromMethod("TRANSFER_BRI (Rekening Apotek BRI)")).toBe("BANK_TRANSFER");
+    expect(normalizeCashAccountFromMethod("BILYET_GIRO (Giro Jatuh Tempo)")).toBe("BANK_TRANSFER");
   });
 
   it("formats and parses direct purchase cash_mutations descriptions losslessly", () => {

@@ -1,7 +1,14 @@
 import { api } from "$lib/services/api";
 import { alertStore } from "$lib/stores/alertStore.svelte";
 import { authStore } from "$lib/stores/authStore.svelte";
-import { formatRupiah } from "@apoteku/core";
+import { tenantStore } from "$lib/stores/tenantStore.svelte";
+import { getBankPaymentSubOptions } from "$lib/utils/cashSource";
+import {
+  formatRupiah,
+  validateDirectPurchaseCashSource,
+  type DirectPurchaseAccount
+} from "@apoteku/core";
+import type { CashSourceDrawerInfo } from "$lib/components/ui/CashSourcePicker.svelte";
 import type { SortDirection, SortState } from "$lib/components/ui/DataTable.types";
 import type { SupplierRecord, SupplierFormData, PbfDebtRecord, DebtPaymentRecord } from "./types";
 import { sortSuppliers, sortPbfDebts, sortDebtPayments } from "./supplierSorting";
@@ -55,10 +62,29 @@ export class SupplierState {
   isPayPbfDebtModalOpen = $state(false);
   selectedPbfDebt = $state<PbfDebtRecord | null>(null);
   pbfPaymentAmount = $state(0);
-  pbfPaymentMethod = $state("TRANSFER_BRI");
+  pbfPaymentAccount = $state<DirectPurchaseAccount>("BANK_TRANSFER");
+  pbfPaymentMethod = $state("TRANSFER_BRI (Rekening BRI Apotek)");
   pbfPaymentRef = $state("");
   isSavingPayment = $state(false);
   isDeletingPaymentId = $state<string | null>(null);
+  pbfDrawerInfo = $state<CashSourceDrawerInfo | null>(null);
+  isLoadingPbfDrawer = $state(false);
+  pbfDrawerError = $state("");
+
+  pbfCashValidation = $derived(
+    validateDirectPurchaseCashSource({
+      paymentAccount: this.pbfPaymentAccount,
+      grandTotal: Number(this.pbfPaymentAmount || 0),
+      isShiftOpen: Boolean(this.pbfDrawerInfo?.isShiftOpen),
+      drawerExpectedCash: Number(this.pbfDrawerInfo?.expectedCash || 0),
+      actionLabel: "Pembayaran Hutang"
+    })
+  );
+
+  isPbfDrawerBlocked = $derived(
+    this.pbfPaymentAccount === "KAS_LACI" &&
+      (this.isLoadingPbfDrawer || Boolean(this.pbfDrawerError) || !this.pbfCashValidation.allowed)
+  );
 
   // Derived: Filtered & Sorted Suppliers
   filteredSuppliers = $derived(
@@ -179,6 +205,7 @@ export class SupplierState {
             const totalRemaining = Math.max(0, Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0));
             return {
               id: inv.id,
+              branchId: inv.branchId,
               supplierName: inv.supplierName || "PBF Terdaftar",
               code: inv.supplierId || "-",
               invoiceRef: inv.invoiceNumber || inv.invoiceNo || "-",
@@ -322,12 +349,39 @@ export class SupplierState {
     }
   }
 
+  async loadPbfDrawerBalance(branchIdCandidate?: string) {
+    const targetBranch =
+      branchIdCandidate || authStore.getInitialBranchId({ allowAll: false, fallback: "1" });
+    if (!targetBranch || targetBranch === "ALL") {
+      this.pbfDrawerInfo = null;
+      return;
+    }
+    this.isLoadingPbfDrawer = true;
+    this.pbfDrawerError = "";
+    try {
+      const res = await api.erp.getPurchaseDrawerBalance(targetBranch);
+      if (res?.success && res.data) {
+        this.pbfDrawerInfo = res.data;
+      } else {
+        this.pbfDrawerInfo = null;
+        this.pbfDrawerError = res?.error || "Gagal memeriksa saldo Kas Laci.";
+      }
+    } catch (err: any) {
+      this.pbfDrawerInfo = null;
+      this.pbfDrawerError = err?.message || "Gagal memuat status shift kasir.";
+    } finally {
+      this.isLoadingPbfDrawer = false;
+    }
+  }
+
   openPayPbfDebt(d: PbfDebtRecord) {
     this.selectedPbfDebt = d;
     this.pbfPaymentAmount = d.totalDebt;
     this.pbfPaymentRef = "";
-    this.pbfPaymentMethod = "TRANSFER_BRI";
+    this.pbfPaymentAccount = "BANK_TRANSFER";
+    this.pbfPaymentMethod = getBankPaymentSubOptions(tenantStore.current)[0];
     this.isPayPbfDebtModalOpen = true;
+    this.loadPbfDrawerBalance(d.branchId);
   }
 
   async handleSavePbfPayment() {
@@ -342,14 +396,33 @@ export class SupplierState {
       );
       return;
     }
+    if (this.pbfPaymentAccount === "KAS_LACI" && (this.pbfDrawerError || !this.pbfCashValidation.allowed)) {
+      alertStore.danger(
+        "Kas Laci Tidak Dapat Digunakan",
+        this.pbfDrawerError || this.pbfCashValidation.reason || "Periksa status shift & saldo laci."
+      );
+      return;
+    }
+
+    const resolvedMethod =
+      this.pbfPaymentAccount === "KAS_LACI"
+        ? "KAS_LACI (Kas Laci Kasir)"
+        : this.pbfPaymentAccount === "KAS_BRANKAS"
+          ? "KAS_BRANKAS (Tunai Kas Brankas)"
+          : this.pbfPaymentMethod;
 
     this.isSavingPayment = true;
     try {
       const res = await api.finance.recordDebtPayment({
         purchaseInvoiceId: this.selectedPbfDebt.id,
+        branchId:
+          this.selectedPbfDebt.branchId ||
+          authStore.getInitialBranchId({ allowAll: false, fallback: "1" }),
         amountPaid: Number(this.pbfPaymentAmount),
-        paymentMethod: this.pbfPaymentMethod,
-        paymentNumber: this.pbfPaymentRef.trim() || undefined
+        paymentMethod: resolvedMethod,
+        paymentAccount: this.pbfPaymentAccount,
+        paymentNumber: this.pbfPaymentRef.trim() || undefined,
+        paidBy: authStore.user?.id || undefined
       });
 
       if (res?.success) {

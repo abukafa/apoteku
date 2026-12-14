@@ -1091,6 +1091,7 @@ export const api = {
       branchId?: string;
       amountPaid: number;
       paymentMethod: string;
+      paymentAccount?: string;
       paymentDate?: string;
       paymentNumber?: string;
       receiptScanUrl?: string;

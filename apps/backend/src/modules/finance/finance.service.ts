@@ -1,11 +1,18 @@
 import { db, schema } from "@apoteku/db";
-import { eq, and, or, desc, sql } from "drizzle-orm";
+import { eq, and, or, desc, sql, inArray } from "drizzle-orm";
 import {
   calculateDebtSettlement,
   calculateDebtVoidReversal,
   generateDebtPaymentNumber,
-  formatRupiah
+  formatRupiah,
+  normalizeCashAccountFromMethod
 } from "@apoteku/core";
+import {
+  assertCashDrawerReadyForOutflow,
+  reverseCashOutflowMutationOnVoid
+} from "../erp/direct-purchase.service.js";
+
+export const DEBT_PAYMENT_MUTATION_CATEGORY = "PELUNASAN_HUTANG_PBF";
 
 export interface RecordDebtPaymentPayload {
   tenantId?: string;
@@ -13,6 +20,7 @@ export interface RecordDebtPaymentPayload {
   branchId?: string;
   amountPaid: number;
   paymentMethod: string;
+  paymentAccount?: string;
   paymentDate?: string;
   paymentNumber?: string;
   receiptScanUrl?: string;
@@ -77,6 +85,10 @@ class FinanceService {
     const paymentId = crypto.randomUUID();
     const paymentDateStr = payload.paymentDate || now.toISOString().slice(0, 10);
 
+    const paymentAccount = normalizeCashAccountFromMethod(
+      payload.paymentAccount || payload.paymentMethod
+    );
+
     // Pastikan paidBy & branchId valid dengan relasi foreign key
     let paidByCandidate = isUuid(payload.paidBy) ? (payload.paidBy as string) : undefined;
     if (!paidByCandidate && payload.paidBy === "usr-superadmin") {
@@ -88,37 +100,78 @@ class FinanceService {
     }
     const paidBy = paidByCandidate;
 
+    let operatorName =
+      typeof payload.paidBy === "string" && !isUuid(payload.paidBy) && payload.paidBy.trim()
+        ? payload.paidBy.trim()
+        : "Bagian Keuangan";
+    if (isUuid(paidBy)) {
+      const [payer] = await db
+        .select({ fullName: schema.users.fullName })
+        .from(schema.users)
+        .where(eq(schema.users.id, paidBy))
+        .limit(1);
+      if (payer?.fullName) operatorName = payer.fullName;
+    }
+
     let branchId = (isUuid(payload.branchId) ? payload.branchId : invoice.branchId) || undefined;
     if (!branchId) {
       const [b] = await db.select({ id: schema.branches.id }).from(schema.branches).limit(1);
       branchId = b ? b.id : crypto.randomUUID();
     }
 
-    // 1. Insert into debt_payments
-    const [createdPayment] = await db
-      .insert(schema.debtPayments)
-      .values({
-        id: paymentId,
+    const createdPayment = await db.transaction(async (tx) => {
+      // Validasi sumber dana KAS_LACI: blokir jika shift kasir tutup atau saldo laci kurang
+      await assertCashDrawerReadyForOutflow({
+        branchId: branchId!,
         tenantId,
-        branchId,
-        purchaseInvoiceId: invoice.id,
-        paymentNumber,
-        paymentDate: paymentDateStr,
-        paymentMethod: payload.paymentMethod || "TRANSFER",
-        amountPaid: String(paymentAmount),
-        receiptScanUrl: payload.receiptScanUrl || null,
-        paidBy
-      })
-      .returning();
+        paymentAccount,
+        amount: paymentAmount,
+        actionLabel: "Pembayaran Hutang"
+      });
 
-    // 2. Update purchase_invoices
-    await db
-      .update(schema.purchaseInvoices)
-      .set({
-        paidAmount: String(settlement.newPaidAmount),
-        isPaidOff: settlement.isPaidOff
-      })
-      .where(eq(schema.purchaseInvoices.id, invoice.id));
+      // 1. Insert into debt_payments
+      const [inserted] = await tx
+        .insert(schema.debtPayments)
+        .values({
+          id: paymentId,
+          tenantId,
+          branchId: branchId!,
+          purchaseInvoiceId: invoice.id,
+          paymentNumber,
+          paymentDate: paymentDateStr,
+          paymentMethod: payload.paymentMethod || paymentAccount,
+          amountPaid: String(paymentAmount),
+          receiptScanUrl: payload.receiptScanUrl || null,
+          paidBy
+        })
+        .returning();
+
+      // 2. Update purchase_invoices
+      await tx
+        .update(schema.purchaseInvoices)
+        .set({
+          paidAmount: String(settlement.newPaidAmount),
+          isPaidOff: settlement.isPaidOff
+        })
+        .where(eq(schema.purchaseInvoices.id, invoice.id));
+
+      // 3. Catat mutasi kas keluar agar saldo KAS_LACI shift kasir & buku kas terpotong otomatis
+      await tx.insert(schema.cashMutations).values({
+        id: crypto.randomUUID(),
+        tenantId,
+        branchId: branchId!,
+        type: "OUT",
+        category: DEBT_PAYMENT_MUTATION_CATEGORY,
+        account: paymentAccount,
+        refNumber: paymentNumber,
+        amount: String(paymentAmount),
+        description: `Pelunasan Hutang PBF Faktur ${invoice.invoiceNumber} (${invoice.supplierName || "PBF"})`,
+        operator: operatorName,
+        transactionDate: now
+      });
+
+      return inserted;
+    });
 
     return {
       success: true,
@@ -129,6 +182,7 @@ class FinanceService {
           paymentNumber: createdPayment.paymentNumber,
           paymentDate: createdPayment.paymentDate,
           paymentMethod: createdPayment.paymentMethod,
+          paymentAccount,
           amountPaid: Number(createdPayment.amountPaid),
           receiptScanUrl: createdPayment.receiptScanUrl
         },
@@ -239,6 +293,7 @@ class FinanceService {
     const [payment] = await db
       .select({
         id: schema.debtPayments.id,
+        branchId: schema.debtPayments.branchId,
         paymentNumber: schema.debtPayments.paymentNumber,
         amountPaid: schema.debtPayments.amountPaid,
         purchaseInvoiceId: schema.debtPayments.purchaseInvoiceId
@@ -291,6 +346,14 @@ class FinanceService {
           isPaidOff: reversal.isPaidOff
         };
       }
+
+      await reverseCashOutflowMutationOnVoid(tx, {
+        branchId: payment.branchId,
+        category: DEBT_PAYMENT_MUTATION_CATEGORY,
+        refNumber: payment.paymentNumber,
+        blockedShiftMessage:
+          "Pembayaran hutang via Kas Laci Kasir tidak dapat dibatalkan karena shift kasir saat pembayaran sudah ditutup."
+      });
 
       await tx
         .delete(schema.debtPayments)
@@ -573,20 +636,40 @@ class FinanceService {
       }
     }
 
+    // Kecualikan debt_payments baru yang sudah menulis mutasi ke cash_mutations agar tidak double-counting
+    const recentPaymentRefs = Array.from(
+      new Set(recentDebtPayments.map((p) => p.paymentNumber).filter(Boolean))
+    );
+    const matchingDebtMutations =
+      recentPaymentRefs.length > 0
+        ? await db
+            .select({
+              branchId: schema.cashMutations.branchId,
+              refNumber: schema.cashMutations.refNumber
+            })
+            .from(schema.cashMutations)
+            .where(
+              and(
+                eq(schema.cashMutations.category, DEBT_PAYMENT_MUTATION_CATEGORY),
+                inArray(schema.cashMutations.refNumber, recentPaymentRefs)
+              )
+            )
+        : [];
+    const recordedDebtMutationKeys = new Set(
+      matchingDebtMutations.map((m) => `${m.branchId}::${m.refNumber}`)
+    );
+
     let debtPaidLaci = 0;
     let debtPaidBrankas = 0;
     let debtPaidBank = 0;
     for (const p of recentDebtPayments) {
-      const method = (p.paymentMethod || "").toUpperCase();
-      if (method.includes("BRANKAS")) {
+      if (recordedDebtMutationKeys.has(`${p.branchId || ""}::${p.paymentNumber}`)) {
+        continue;
+      }
+      const normAcc = normalizeCashAccountFromMethod(p.paymentMethod);
+      if (normAcc === "KAS_BRANKAS") {
         debtPaidBrankas += p.amountPaid;
-      } else if (
-        method.includes("BCA") ||
-        method.includes("TRANSFER") ||
-        method.includes("BANK") ||
-        method.includes("BRI") ||
-        method.includes("MANDIRI")
-      ) {
+      } else if (normAcc === "BANK_TRANSFER") {
         debtPaidBank += p.amountPaid;
       } else {
         debtPaidLaci += p.amountPaid;
@@ -640,13 +723,12 @@ class FinanceService {
       });
     }
 
-    // Tambah pembayaran hutang PBF
+    // Tambah pembayaran hutang PBF histori lama yang belum tercatat di cash_mutations
     for (const p of recentDebtPayments) {
-      const method = (p.paymentMethod || "").toUpperCase();
-      const normAcc: "KAS_LACI" | "KAS_BRANKAS" | "BANK_TRANSFER" | "BANK_BCA" =
-        (method.includes("BCA") || method.includes("TRANSFER") || method.includes("BANK") || method.includes("BRI") || method.includes("MANDIRI"))
-          ? "BANK_TRANSFER"
-          : "KAS_LACI";
+      if (recordedDebtMutationKeys.has(`${p.branchId || ""}::${p.paymentNumber}`)) {
+        continue;
+      }
+      const normAcc = normalizeCashAccountFromMethod(p.paymentMethod);
 
       combinedEntries.push({
         id: `dp-${p.id}`,

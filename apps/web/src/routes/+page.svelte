@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { goto } from "$app/navigation";
   import {
     ArrowRight,
     BarChart3,
@@ -14,6 +16,8 @@
     Store,
     Wrench
   } from "lucide-svelte";
+  import { parseHostContext } from "@apoteku/core";
+  import { api } from "$lib/services/api";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import { PORTAL_WORKSPACES } from "$lib/data/manualContent";
@@ -21,6 +25,57 @@
   import WelcomeAppShowcase from "$lib/components/welcome/WelcomeAppShowcase.svelte";
   import WelcomeManualSection from "$lib/components/welcome/WelcomeManualSection.svelte";
   import WelcomeFooter from "$lib/components/welcome/WelcomeFooter.svelte";
+  import BlockedSubdomainScreen from "$lib/components/ui/BlockedSubdomainScreen.svelte";
+
+  const initialHostCtx =
+    typeof window !== "undefined" ? parseHostContext(window.location.host) : null;
+
+  let subdomainGateState = $state<"welcome" | "checking" | "blocked">(
+    initialHostCtx?.isSubdomain ? "checking" : "welcome"
+  );
+  let blockedMeta = $state<{ subdomain: string | null; rootDomain: string; rootOrigin: string }>({
+    subdomain: initialHostCtx?.subdomain || null,
+    rootDomain: initialHostCtx?.rootDomain || "apoteku.id",
+    rootOrigin: initialHostCtx?.rootOrigin || "https://apoteku.id"
+  });
+
+  onMount(async () => {
+    if (typeof window === "undefined") return;
+    const hostCtx = parseHostContext(window.location.host);
+    if (!hostCtx.isSubdomain) {
+      subdomainGateState = "welcome";
+      return;
+    }
+
+    subdomainGateState = "checking";
+    try {
+      const domainRes = await api.auth.getDomainInfo();
+      const data = domainRes?.data;
+      if (data?.isBlocked || !data?.isValidTenant) {
+        blockedMeta = {
+          subdomain: data?.subdomain || hostCtx.subdomain,
+          rootDomain: data?.rootDomain || hostCtx.rootDomain,
+          rootOrigin: data?.rootOrigin || hostCtx.rootOrigin
+        };
+        subdomainGateState = "blocked";
+        return;
+      }
+
+      if (!data.isRootDomain && data.isValidTenant) {
+        goto("/login", { replaceState: true });
+        return;
+      }
+
+      subdomainGateState = "welcome";
+    } catch {
+      blockedMeta = {
+        subdomain: hostCtx.subdomain,
+        rootDomain: hostCtx.rootDomain,
+        rootOrigin: hostCtx.rootOrigin
+      };
+      subdomainGateState = "blocked";
+    }
+  });
 
   let workspaceHref = $derived(authStore.user ? authStore.getDefaultRoute() : "/login");
 
@@ -115,6 +170,18 @@
   <title>apoteku.id &bull; Sistem Apotek Digital</title>
 </svelte:head>
 
+{#if subdomainGateState === "checking"}
+  <div class="min-h-screen bg-slate-900 flex flex-col items-center justify-center p-6 text-white">
+    <div class="w-10 h-10 border-4 border-white/20 border-t-emerald-400 rounded-full animate-spin mb-3"></div>
+    <p class="text-xs font-medium text-slate-300">Mengarahkan ke portal apotek...</p>
+  </div>
+{:else if subdomainGateState === "blocked"}
+  <BlockedSubdomainScreen
+    subdomain={blockedMeta.subdomain}
+    rootDomain={blockedMeta.rootDomain}
+    rootOrigin={blockedMeta.rootOrigin}
+  />
+{:else}
 <div class="min-h-screen bg-white text-slate-800 flex flex-col">
   <WelcomeNavbar />
 
@@ -339,20 +406,20 @@
           </a>
         </div>
 
-        <!-- Card 2: Login / Registrasi Staf -->
+        <!-- Card 2: Akses Portal (/login) -->
         <div class="md:col-span-3 bg-white rounded-2xl border border-slate-200 p-5 text-center flex flex-col justify-between gap-4 shadow-2xs">
           <div>
             <div class="inline-flex items-center gap-1 text-[10px] font-bold text-[#1d63d8] bg-[#f0f5ff] px-2 py-0.5 rounded-full mb-2">
               <ShieldCheck class="w-3 h-3" /> Akses (/login)
             </div>
-            <div class="text-base font-black text-slate-900">Akun &amp; Staf Baru</div>
-            <p class="text-[11px] text-slate-500 mt-1">Masuk atau daftar akun pegawai</p>
+            <div class="text-base font-black text-slate-900">Portal Autentikasi</div>
+            <p class="text-[11px] text-slate-500 mt-1">Masuk ke ruang kerja apotek Anda</p>
           </div>
           <a
-            href="/login?mode=register"
+            href="/login"
             class="w-full py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors"
           >
-            Masuk / Daftar
+            Masuk Sistem
           </a>
         </div>
 
@@ -379,3 +446,4 @@
 
   <WelcomeFooter />
 </div>
+{/if}

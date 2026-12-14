@@ -20,6 +20,7 @@ import {
   resolveDirectPurchaseSupplierId,
   reverseDirectPurchaseCashOnVoid
 } from "./direct-purchase.service.js";
+import { resolveRequestTenantContext } from "../auth/tenant-host.js";
 
 class ProductUnitValidationError extends Error {}
 
@@ -399,13 +400,36 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
     }
   })
 
-  // 1B. LIST CABANG APOTEK
-  .get("/branches", async () => {
+  // 1B. LIST CABANG APOTEK (Tersaring oleh tenant subdomain aktif atau header x-tenant-id)
+  .get("/branches", async ({ headers, query, set }) => {
     try {
-      const branches = await db
-        .select()
-        .from(schema.branches)
-        .orderBy(schema.branches.name);
+      const queryHost = typeof query?.host === "string" ? query.host : undefined;
+      const tenantCtx = await resolveRequestTenantContext(
+        headers as Record<string, string | undefined>,
+        queryHost
+      );
+
+      if (tenantCtx.status === "blocked_unknown_subdomain") {
+        set.status = 403;
+        return {
+          success: false,
+          error: `Subdomain "${tenantCtx.subdomain}" tidak terdaftar`,
+          data: []
+        };
+      }
+
+      const headerTenantId = headers["x-tenant-id"];
+      const filterTenantId =
+        tenantCtx.tenant?.id ||
+        (headerTenantId && /^[0-9a-fA-F-]{36}$/.test(headerTenantId) ? headerTenantId : null);
+
+      const branches = filterTenantId
+        ? await db
+            .select()
+            .from(schema.branches)
+            .where(eq(schema.branches.tenantId, filterTenantId))
+            .orderBy(schema.branches.name)
+        : await db.select().from(schema.branches).orderBy(schema.branches.name);
 
       return {
         success: true,

@@ -101,6 +101,10 @@ export async function apiFetch<T>(
     ...(headers as Record<string, string>)
   };
 
+  if (browser && !reqHeaders["x-tenant-host"]) {
+    reqHeaders["x-tenant-host"] = window.location.host;
+  }
+
   if (tenantId) reqHeaders["x-tenant-id"] = tenantId;
   if (branchId) reqHeaders["x-branch-id"] = branchId;
   if (userId) reqHeaders["x-user-id"] = userId;
@@ -604,11 +608,26 @@ export const api = {
         body: JSON.stringify(payload)
       });
     },
-    async getDomainInfo() {
+    async getDomainInfo(hostOverride?: string) {
+      const q = hostOverride ? `?host=${encodeURIComponent(hostOverride)}` : "";
       return await apiFetch<{
         success: boolean;
-        data: { domain: string; website: string; pharmacyName: string; logoUrl?: string };
-      }>("/api/auth/domain");
+        data: {
+          isRootDomain: boolean;
+          isSubdomain: boolean;
+          isValidTenant: boolean;
+          isBlocked: boolean;
+          subdomain: string | null;
+          rootDomain: string;
+          rootOrigin: string;
+          tenantId: string | null;
+          domain: string;
+          website: string;
+          pharmacyName: string;
+          logoUrl?: string;
+          branches?: Array<{ id: string; code: string; name: string }>;
+        };
+      }>(`/api/auth/domain${q}`);
     },
     async changePassword(payload: { oldPassword: string; newPassword: string }) {
       return await apiFetch<any>("/api/auth/change-password", {

@@ -9,22 +9,57 @@
     ArrowLeft,
     CheckCircle2,
     AlertCircle,
+    ShieldAlert,
     Eye,
     EyeOff,
     BookOpen
   } from "lucide-svelte";
+  import { buildRootDomainUrl, parseHostContext } from "@apoteku/core";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { api } from "$lib/services/api";
+  import BlockedSubdomainScreen from "$lib/components/ui/BlockedSubdomainScreen.svelte";
   import RegisterForm from "./RegisterForm.svelte";
 
   type AuthMode = "login" | "register";
 
-  let domainInfo = $state<{ domain: string; website: string; pharmacyName: string; logoUrl?: string }>({
-    domain: "hafidzfarma.com",
-    website: "https://hafidzfarma.com",
-    pharmacyName: "Apotek Hafidz Farma"
+  interface LoginDomainInfo {
+    isRootDomain: boolean;
+    isSubdomain: boolean;
+    isValidTenant: boolean;
+    isBlocked: boolean;
+    subdomain: string | null;
+    rootDomain: string;
+    rootOrigin: string;
+    tenantId: string | null;
+    domain: string;
+    website: string;
+    pharmacyName: string;
+    logoUrl?: string;
+    branches?: any[];
+  }
+
+  const initialHostCtx =
+    typeof window !== "undefined" ? parseHostContext(window.location.host) : null;
+
+  let domainInfo = $state<LoginDomainInfo>({
+    isRootDomain: initialHostCtx ? initialHostCtx.isRootDomain : true,
+    isSubdomain: initialHostCtx ? initialHostCtx.isSubdomain : false,
+    isValidTenant: initialHostCtx ? !initialHostCtx.isSubdomain : true,
+    isBlocked: false,
+    subdomain: initialHostCtx?.subdomain || null,
+    rootDomain: initialHostCtx?.rootDomain || "apoteku.id",
+    rootOrigin: initialHostCtx?.rootOrigin || "https://apoteku.id",
+    tenantId: null,
+    domain: initialHostCtx?.isSubdomain
+      ? initialHostCtx.hostname
+      : initialHostCtx?.rootDomain || "apoteku.id",
+    website: initialHostCtx?.origin || "https://apoteku.id",
+    pharmacyName: initialHostCtx?.isSubdomain ? "Memuat Apotek..." : "apoteku.id",
+    logoUrl: initialHostCtx?.isSubdomain ? "" : "/img/apoteku-logo.png",
+    branches: []
   });
 
+  let isResolvingDomain = $state(Boolean(initialHostCtx?.isSubdomain));
   let mode = $state<AuthMode>("login");
 
   // Login Form State
@@ -40,13 +75,35 @@
   let successMessage = $state("");
   let isSubmitting = $state(false);
 
+  let requestedRegisterMode = $derived(
+    $page.url.searchParams.get("mode")?.toLowerCase() === "register"
+  );
+  let isSubdomainTenant = $derived(
+    !domainInfo.isRootDomain && domainInfo.isSubdomain && domainInfo.isValidTenant && !domainInfo.isBlocked
+  );
+  let isRegisterBlockedOnRoot = $derived(
+    !isResolvingDomain && domainInfo.isRootDomain && requestedRegisterMode
+  );
+
+  let homeLink = $derived(
+    domainInfo.isSubdomain ? buildRootDomainUrl("/", domainInfo.rootOrigin) : "/"
+  );
+  let manualLink = $derived(
+    domainInfo.isSubdomain ? buildRootDomainUrl("/#manual", domainInfo.rootOrigin) : "/#manual"
+  );
+
   $effect(() => {
     const paramMode = $page.url.searchParams.get("mode")?.toLowerCase();
-    mode = paramMode === "register" ? "register" : "login";
+    if (isSubdomainTenant && paramMode === "register") {
+      mode = "register";
+    } else {
+      mode = "login";
+    }
   });
 
   function switchMode(nextMode: AuthMode) {
-    if (mode === nextMode) return;
+    if (nextMode === "register" && !isSubdomainTenant) return;
+    if (mode === nextMode && !requestedRegisterMode) return;
     mode = nextMode;
     errorMessage = "";
     successMessage = "";
@@ -55,29 +112,59 @@
   }
 
   onMount(async () => {
-    if (authStore.user) {
-      goto(authStore.getDefaultRoute(), { replaceState: true });
-      return;
-    }
+    if (typeof window === "undefined") return;
+    const hostCtx = parseHostContext(window.location.host);
+    isResolvingDomain = hostCtx.isSubdomain;
 
     try {
-      const [domainRes, branchRes, statusRes] = await Promise.all([
+      const [domainRes, statusRes] = await Promise.all([
         api.auth.getDomainInfo().catch(() => null),
-        api.branches.list().catch(() => null),
         api.auth.getStatus().catch(() => null)
       ]);
 
       if (domainRes?.success && domainRes.data) {
         domainInfo = domainRes.data;
+        if (Array.isArray(domainRes.data.branches)) {
+          branches = domainRes.data.branches;
+        }
+      } else if (hostCtx.isSubdomain) {
+        domainInfo = {
+          ...domainInfo,
+          isRootDomain: false,
+          isSubdomain: true,
+          isValidTenant: false,
+          isBlocked: true,
+          subdomain: hostCtx.subdomain,
+          rootDomain: hostCtx.rootDomain,
+          rootOrigin: hostCtx.rootOrigin
+        };
       }
-      if (branchRes?.success && Array.isArray(branchRes.data) && branchRes.data.length > 0) {
-        branches = branchRes.data;
+
+      // Hanya ambil cabang tambahan bila berada pada subdomain tenant valid dan daftar belum terisi
+      if (
+        !domainInfo.isBlocked &&
+        !domainInfo.isRootDomain &&
+        domainInfo.isValidTenant &&
+        branches.length === 0
+      ) {
+        const branchRes = await api.branches.list().catch(() => null);
+        if (branchRes?.success && Array.isArray(branchRes.data)) {
+          branches = branchRes.data;
+        }
       }
+
       if (statusRes?.success && statusRes.data) {
         authStatus = statusRes.data;
       }
     } catch (e) {
       console.warn("Gagal memuat metadata autentikasi:", e);
+    } finally {
+      isResolvingDomain = false;
+    }
+
+    // Pengguna yang sudah login langsung diarahkan ke workspace kecuali subdomain diblokir
+    if (!domainInfo.isBlocked && authStore.user) {
+      goto(authStore.getDefaultRoute(), { replaceState: true });
     }
   });
 
@@ -120,23 +207,35 @@
 </script>
 
 <svelte:head>
-  <title>{mode === "register" ? "Daftar Akun" : "Masuk"} &bull; {domainInfo.pharmacyName}</title>
+  <title>{isRegisterBlockedOnRoot ? "Pendaftaran Diblokir" : mode === "register" ? "Daftar Akun" : "Masuk"} &bull; {domainInfo.pharmacyName}</title>
 </svelte:head>
 
+{#if isResolvingDomain}
+  <div class="min-h-screen bg-slate-900 flex flex-col items-center justify-center p-6 text-white">
+    <div class="w-10 h-10 border-4 border-white/20 border-t-emerald-400 rounded-full animate-spin mb-3"></div>
+    <p class="text-xs font-medium text-slate-300">Memverifikasi subdomain apotek...</p>
+  </div>
+{:else if domainInfo.isBlocked}
+  <BlockedSubdomainScreen
+    subdomain={domainInfo.subdomain}
+    rootDomain={domainInfo.rootDomain}
+    rootOrigin={domainInfo.rootOrigin}
+  />
+{:else}
 <div class="min-h-screen bg-slate-900 flex flex-col justify-center items-center p-4 sm:p-6 relative overflow-hidden select-none">
   <div class="absolute -top-32 -left-32 w-96 h-96 bg-blue-600/20 rounded-full blur-3xl pointer-events-none"></div>
   <div class="absolute -bottom-32 -right-32 w-96 h-96 bg-emerald-600/15 rounded-full blur-3xl pointer-events-none"></div>
 
   <div class="relative z-10 w-full {mode === 'register' ? 'max-w-lg' : 'max-w-md'} mb-3 flex items-center justify-between text-xs">
     <a
-      href="/"
+      href={homeLink}
       class="inline-flex items-center gap-1.5 text-slate-300 hover:text-white font-semibold transition-colors"
     >
       <ArrowLeft class="w-3.5 h-3.5" />
       <span>Kembali ke Beranda</span>
     </a>
     <a
-      href="/#manual"
+      href={manualLink}
       class="inline-flex items-center gap-1.5 text-sky-300 hover:text-sky-200 font-semibold transition-colors"
     >
       <BookOpen class="w-3.5 h-3.5" />
@@ -146,8 +245,14 @@
 
   <div class="relative z-10 w-full {mode === 'register' ? 'max-w-lg' : 'max-w-md'} bg-white rounded-3xl shadow-2xl p-6 sm:p-8 border border-slate-100 flex flex-col gap-5 transition-all">
     <div class="text-center space-y-1.5">
-      <div class="w-14 h-14 rounded-2xl text-white flex items-center justify-center font-bold text-xl mx-auto shadow-lg shadow-blue-600/30 ring-4 ring-blue-50 overflow-hidden mb-3">
-        {#if domainInfo.logoUrl}
+      <div class="w-14 h-14 rounded-2xl bg-white text-white flex items-center justify-center font-bold text-xl mx-auto shadow-lg shadow-blue-600/20 ring-4 ring-blue-50 overflow-hidden mb-3">
+        {#if domainInfo.isRootDomain}
+          <img
+            src="/img/apoteku-logo.png"
+            alt="apoteku.id"
+            class="w-full h-full object-contain p-1.5"
+          />
+        {:else if domainInfo.logoUrl}
           <img
             src={domainInfo.logoUrl}
             alt={domainInfo.pharmacyName}
@@ -155,39 +260,53 @@
             onerror={(e) => ((e.currentTarget as HTMLElement).style.display = "none")}
           />
         {:else}
-          <span class="text-[#0c2e7a] font-black">HF</span>
+          <span class="text-[#0c2e7a] font-black">
+            {(domainInfo.pharmacyName || "AP").slice(0, 2).toUpperCase()}
+          </span>
         {/if}
       </div>
       <div>
-        <h2 class="text-xl font-black text-slate-900 tracking-tight">{domainInfo.pharmacyName || "ApotekKu"}</h2>
+        <h2 class="text-xl font-black text-slate-900 tracking-tight">
+          {#if domainInfo.isRootDomain}
+            <span class="text-[#023075]">apoteku</span><span class="text-[#10b981]">.id</span>
+          {:else}
+            {domainInfo.pharmacyName || "ApotekKu"}
+          {/if}
+        </h2>
         <p class="text-xs text-slate-500 font-medium">
-          {mode === "register"
-            ? `Buat akun dengan domain @${domainInfo.domain}`
-            : "Sistem Manajemen & Pelayanan Farmasi"}
+          {#if isRegisterBlockedOnRoot}
+            Akses Pendaftaran Terbatas pada Subdomain Apotek
+          {:else if mode === "register"}
+            Buat akun dengan domain @{domainInfo.domain}
+          {:else}
+            Sistem Manajemen &amp; Pelayanan Farmasi
+          {/if}
         </p>
       </div>
     </div>
 
-    <div class="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 border border-slate-200/70 text-xs font-bold">
-      <button
-        type="button"
-        onclick={() => switchMode("login")}
-        class="py-2 rounded-xl transition-all cursor-pointer {mode === 'login'
-          ? 'bg-white text-[#0c2e7a] shadow-xs'
-          : 'text-slate-500 hover:text-slate-700'}"
-      >
-        Masuk Sistem
-      </button>
-      <button
-        type="button"
-        onclick={() => switchMode("register")}
-        class="py-2 rounded-xl transition-all cursor-pointer {mode === 'register'
-          ? 'bg-white text-[#0c2e7a] shadow-xs'
-          : 'text-slate-500 hover:text-slate-700'}"
-      >
-        Daftar Akun Baru
-      </button>
-    </div>
+    {#if isSubdomainTenant}
+      <div class="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 border border-slate-200/70 text-xs font-bold">
+        <button
+          type="button"
+          onclick={() => switchMode("login")}
+          class="py-2 rounded-xl transition-all cursor-pointer {mode === 'login'
+            ? 'bg-white text-[#0c2e7a] shadow-xs'
+            : 'text-slate-500 hover:text-slate-700'}"
+        >
+          Masuk Sistem
+        </button>
+        <button
+          type="button"
+          onclick={() => switchMode("register")}
+          class="py-2 rounded-xl transition-all cursor-pointer {mode === 'register'
+            ? 'bg-white text-[#0c2e7a] shadow-xs'
+            : 'text-slate-500 hover:text-slate-700'}"
+        >
+          Daftar Akun Baru
+        </button>
+      </div>
+    {/if}
 
     {#if errorMessage}
       <div class="bg-rose-50 text-rose-800 border border-rose-200 text-xs p-3 rounded-2xl flex items-center gap-2.5 animate-in fade-in duration-200">
@@ -203,7 +322,26 @@
       </div>
     {/if}
 
-    {#if mode === "login"}
+    {#if isRegisterBlockedOnRoot}
+      <div class="rounded-2xl bg-rose-50 border border-rose-200 p-4 text-center space-y-3">
+        <div class="w-11 h-11 rounded-xl bg-white border border-rose-200 text-rose-600 flex items-center justify-center mx-auto">
+          <ShieldAlert class="w-5 h-5" />
+        </div>
+        <div class="space-y-1">
+          <div class="text-xs font-bold text-rose-900">Pendaftaran Akun Diblokir di Domain Utama</div>
+          <p class="text-[11px] text-rose-700 leading-relaxed">
+            Pendaftaran akun baru hanya diizinkan melalui subdomain resmi apotek Anda (contoh: <span class="font-mono font-bold">namatoko.{domainInfo.rootDomain}/login?mode=register</span>).
+          </p>
+        </div>
+        <button
+          type="button"
+          onclick={() => switchMode("login")}
+          class="w-full py-2.5 px-4 rounded-xl bg-[#1d63d8] hover:bg-blue-700 text-white text-xs font-bold transition-all cursor-pointer"
+        >
+          Masuk ke Portal Akun
+        </button>
+      </div>
+    {:else if mode === "login"}
       <form onsubmit={handleLogin} class="space-y-4">
         <div>
           <label for="login-identifier" class="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -279,6 +417,7 @@
   </div>
 
   <div class="relative z-10 mt-6 text-center text-xs text-white/70">
-    <div>&copy; 2026 {domainInfo.pharmacyName} &bull; Powered by <a href="http://semangkamedia.github.io" target="_blank" class="text-blue-400 hover:underline">Semangkamedia</a></div>
+    <div>&copy; 2026 {domainInfo.isRootDomain ? "apoteku.id" : domainInfo.pharmacyName} &bull; Powered by <a href="http://semangkamedia.github.io" target="_blank" class="text-blue-400 hover:underline">Semangkamedia</a></div>
   </div>
 </div>
+{/if}

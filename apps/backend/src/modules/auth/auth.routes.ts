@@ -1,4 +1,5 @@
 import { Elysia, t } from "elysia";
+import { resolveRequestTenantContext } from "./tenant-host";
 import { db, schema } from "@apoteku/db";
 import { eq, or, and, sql, asc } from "drizzle-orm";
 import {
@@ -74,8 +75,19 @@ export const authRoutes = new Elysia({ prefix: "/api" })
   // 1. AUTH LOGIN (Username / Self-Domain Email + Password / PIN)
   .post(
     "/auth/login",
-    async ({ body, set }) => {
+    async ({ body, headers, set }) => {
       try {
+        const tenantCtx = await resolveRequestTenantContext(
+          headers as Record<string, string | undefined>
+        );
+        if (tenantCtx.status === "blocked_unknown_subdomain") {
+          set.status = 403;
+          return {
+            success: false,
+            error: `Akses ditolak: subdomain "${tenantCtx.subdomain}" tidak terdaftar atau tidak aktif.`
+          };
+        }
+
         const identifier = (body.identifier || "").trim().toLowerCase();
         const secret = (body.password || body.pin || "").trim();
 
@@ -83,6 +95,15 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           set.status = 400;
           return { success: false, error: "Username/Email dan Password/PIN wajib diisi" };
         }
+
+        const identityCondition = or(
+          eq(sql`LOWER(${schema.users.username})`, identifier),
+          eq(sql`LOWER(${schema.users.email})`, identifier)
+        );
+        const loginCondition =
+          tenantCtx.status === "tenant_subdomain" && tenantCtx.tenant
+            ? and(eq(schema.users.tenantId, tenantCtx.tenant.id), identityCondition)
+            : identityCondition;
 
         // Query user with branch
         const [user] = await db
@@ -105,12 +126,7 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           })
           .from(schema.users)
           .leftJoin(schema.branches, eq(schema.users.branchId, schema.branches.id))
-          .where(
-            or(
-              eq(sql`LOWER(${schema.users.username})`, identifier),
-              eq(sql`LOWER(${schema.users.email})`, identifier)
-            )
-          )
+          .where(loginCondition)
           .limit(1);
 
         if (!user || !user.isActive) {
@@ -162,7 +178,12 @@ export const authRoutes = new Elysia({ prefix: "/api" })
               code: schema.branches.code
             })
             .from(schema.branches)
-            .where(eq(schema.branches.id, body.branchId))
+            .where(
+              and(
+                eq(schema.branches.id, body.branchId),
+                eq(schema.branches.tenantId, user.tenantId)
+              )
+            )
             .limit(1);
           if (selectedBranch) {
             activeBranchId = selectedBranch.id;
@@ -290,20 +311,47 @@ export const authRoutes = new Elysia({ prefix: "/api" })
     }
   )
 
-  // 1c. AUTH STATUS (Check whether system is initialized with at least 1 user)
+  // 1c. AUTH STATUS (Check whether system is initialized with at least 1 user per tenant/host)
   .get(
     "/auth/status",
-    async () => {
+    async ({ headers, query }) => {
       try {
-        const [{ totalUsers }] = await db
-          .select({ totalUsers: sql<number>`count(*)::int` })
-          .from(schema.users);
+        const queryHost = typeof query?.host === "string" ? query.host : undefined;
+        const tenantCtx = await resolveRequestTenantContext(
+          headers as Record<string, string | undefined>,
+          queryHost
+        );
+
+        if (tenantCtx.status === "blocked_unknown_subdomain") {
+          return {
+            success: true,
+            data: {
+              userCount: 0,
+              isInitialized: false,
+              registrationAllowed: false,
+              isBlocked: true
+            }
+          };
+        }
+
+        const [{ totalUsers }] =
+          tenantCtx.status === "tenant_subdomain" && tenantCtx.tenant
+            ? await db
+                .select({ totalUsers: sql<number>`count(*)::int` })
+                .from(schema.users)
+                .where(eq(schema.users.tenantId, tenantCtx.tenant.id))
+            : await db
+                .select({ totalUsers: sql<number>`count(*)::int` })
+                .from(schema.users);
 
         return {
           success: true,
           data: {
             userCount: totalUsers,
-            isInitialized: totalUsers > 0
+            isInitialized: totalUsers > 0,
+            registrationAllowed: tenantCtx.status === "tenant_subdomain",
+            isRootDomain: tenantCtx.status === "root_domain",
+            isBlocked: false
           }
         };
       } catch (err: any) {
@@ -318,11 +366,29 @@ export const authRoutes = new Elysia({ prefix: "/api" })
     }
   )
 
-  // 1c. AUTH REGISTER (Pendaftaran Akun Baru dengan Validasi Username & Email Self-Domain Apotek)
+  // 1c. AUTH REGISTER (Pendaftaran Akun Baru dengan Validasi Subdomain Tenant & Cabang Aktif)
   .post(
     "/auth/register",
-    async ({ body, set }) => {
+    async ({ body, headers, set }) => {
       try {
+        const tenantCtx = await resolveRequestTenantContext(
+          headers as Record<string, string | undefined>
+        );
+        if (tenantCtx.status === "blocked_unknown_subdomain") {
+          set.status = 403;
+          return {
+            success: false,
+            error: `Pendaftaran ditolak: subdomain "${tenantCtx.subdomain}" tidak terdaftar atau tidak aktif.`
+          };
+        }
+        if (tenantCtx.status !== "tenant_subdomain" || !tenantCtx.tenant) {
+          set.status = 403;
+          return {
+            success: false,
+            error: "Pendaftaran akun baru diblokir di domain utama. Silakan daftar melalui subdomain resmi apotek Anda."
+          };
+        }
+
         const fullName = (body.fullName || "").trim();
         const rawUsername = (body.username || "").trim();
         const pin = (body.pin || "").trim();
@@ -347,17 +413,15 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           return { success: false, error: "Password / PIN minimal harus 4 karakter" };
         }
 
-        // Ambil data tenant untuk ekstraksi domain apotek
-        const [tenant] = await db
-          .select({
-            id: schema.tenants.id,
-            name: schema.tenants.name,
-            website: schema.tenants.website
-          })
-          .from(schema.tenants)
-          .limit(1);
-
-        if (!tenant) throw new Error("Tenant utama belum dibuat di database");
+        const tenant = {
+          id: tenantCtx.tenant.id,
+          name: tenantCtx.tenant.name,
+          website:
+            tenantCtx.tenant.website ||
+            (tenantCtx.subdomain
+              ? `${tenantCtx.hostCtx.protocol}://${tenantCtx.subdomain}.${tenantCtx.hostCtx.rootDomain}`
+              : null)
+        };
 
         // Sintesis email resmi self-domain apotek secara otomatis
         // Contoh: username 'abukafa' + tenant 'https://hafidzfarma.com' => 'abukafa@hafidzfarma.com'
@@ -383,29 +447,51 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           };
         }
 
-        // Hitung total pengguna untuk menentukan admin pertama
+        // Hitung total pengguna pada tenant aktif untuk menentukan admin pertama tenant
         const [{ totalUsers }] = await db
           .select({ totalUsers: sql<number>`count(*)::int` })
-          .from(schema.users);
+          .from(schema.users)
+          .where(eq(schema.users.tenantId, tenant.id));
 
         const isFirstUser = totalUsers === 0;
         const assignedRole = isFirstUser ? "SUPERADMIN" : (body.role || "GUEST");
 
-        // Tentukan cabang default (validasi UUID agar input non-UUID seperti "1" tidak memicu error DB)
+        // Tentukan cabang default (validasi UUID & pastikan cabang milik tenant aktif)
         const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         let targetBranchId: string | null = null;
         if (!isFirstUser) {
           const requestedBranch = typeof body.branchId === "string" ? body.branchId.trim() : "";
-          if (requestedBranch && requestedBranch !== "ALL" && uuidRegex.test(requestedBranch)) {
+          if (requestedBranch && requestedBranch !== "ALL") {
+            if (!uuidRegex.test(requestedBranch)) {
+              set.status = 400;
+              return { success: false, error: "Cabang penugasan tidak valid" };
+            }
             const [matchedBranch] = await db
               .select({ id: schema.branches.id })
               .from(schema.branches)
-              .where(eq(schema.branches.id, requestedBranch))
+              .where(
+                and(
+                  eq(schema.branches.id, requestedBranch),
+                  eq(schema.branches.tenantId, tenant.id)
+                )
+              )
               .limit(1);
-            targetBranchId = matchedBranch?.id ?? null;
+            if (!matchedBranch) {
+              set.status = 403;
+              return {
+                success: false,
+                error: "Cabang yang dipilih bukan milik tenant apotek aktif"
+              };
+            }
+            targetBranchId = matchedBranch.id;
           }
           if (!targetBranchId) {
-            const [firstBranch] = await db.select({ id: schema.branches.id }).from(schema.branches).limit(1);
+            const [firstBranch] = await db
+              .select({ id: schema.branches.id })
+              .from(schema.branches)
+              .where(eq(schema.branches.tenantId, tenant.id))
+              .orderBy(schema.branches.code)
+              .limit(1);
             targetBranchId = firstBranch?.id ?? null;
           }
         }
@@ -494,38 +580,110 @@ export const authRoutes = new Elysia({ prefix: "/api" })
     }
   )
 
-  // 1d. TENANT DOMAIN INFO (Untuk Login & Register Self-Domain)
+  // 1d. TENANT DOMAIN INFO (Deteksi Root vs Subdomain Tenant Aktif & Blokir Subdomain Acak)
   .get(
     "/auth/domain",
-    async () => {
+    async ({ headers, query }) => {
       try {
-        const [tenant] = await db
-          .select({
-            id: schema.tenants.id,
-            name: schema.tenants.name,
-            website: schema.tenants.website,
-            logoUrl: schema.tenants.logoUrl
-          })
-          .from(schema.tenants)
-          .limit(1);
+        const queryHost = typeof query?.host === "string" ? query.host : undefined;
+        const tenantCtx = await resolveRequestTenantContext(
+          headers as Record<string, string | undefined>,
+          queryHost
+        );
 
-        const domain = extractDomainFromUrl(tenant?.website, "hafidzfarma.com");
+        if (tenantCtx.status === "blocked_unknown_subdomain") {
+          return {
+            success: true,
+            data: {
+              isRootDomain: false,
+              isSubdomain: true,
+              isValidTenant: false,
+              isBlocked: true,
+              subdomain: tenantCtx.subdomain,
+              rootDomain: tenantCtx.hostCtx.rootDomain,
+              rootOrigin: tenantCtx.hostCtx.rootOrigin,
+              tenantId: null,
+              domain: tenantCtx.hostCtx.hostname,
+              website: tenantCtx.hostCtx.origin,
+              pharmacyName: "apoteku.id",
+              logoUrl: "/img/apoteku-logo.png",
+              branches: []
+            }
+          };
+        }
+
+        if (tenantCtx.status === "root_domain" || !tenantCtx.tenant) {
+          return {
+            success: true,
+            data: {
+              isRootDomain: true,
+              isSubdomain: false,
+              isValidTenant: true,
+              isBlocked: false,
+              subdomain: null,
+              rootDomain: tenantCtx.hostCtx.rootDomain,
+              rootOrigin: tenantCtx.hostCtx.rootOrigin,
+              tenantId: null,
+              domain: tenantCtx.hostCtx.rootDomain,
+              website: tenantCtx.hostCtx.rootOrigin,
+              pharmacyName: "apoteku.id",
+              logoUrl: "/img/apoteku-logo.png",
+              branches: []
+            }
+          };
+        }
+
+        const tenant = tenantCtx.tenant;
+        const fallbackTenantDomain = tenantCtx.subdomain
+          ? `${tenantCtx.subdomain}.${tenantCtx.hostCtx.rootDomain}`
+          : tenantCtx.hostCtx.rootDomain;
+        const domain = extractDomainFromUrl(tenant.website, fallbackTenantDomain);
+
+        const tenantBranches = await db
+          .select({
+            id: schema.branches.id,
+            code: schema.branches.code,
+            name: schema.branches.name
+          })
+          .from(schema.branches)
+          .where(eq(schema.branches.tenantId, tenant.id))
+          .orderBy(schema.branches.code);
+
         return {
           success: true,
           data: {
+            isRootDomain: false,
+            isSubdomain: true,
+            isValidTenant: true,
+            isBlocked: false,
+            subdomain: tenantCtx.subdomain,
+            rootDomain: tenantCtx.hostCtx.rootDomain,
+            rootOrigin: tenantCtx.hostCtx.rootOrigin,
+            tenantId: tenant.id,
             domain,
-            website: tenant?.website || `https://${domain}`,
-            pharmacyName: tenant?.name || "Apotek Hafidz Farma",
-            logoUrl: tenant?.logoUrl
+            website: tenant.website || `${tenantCtx.hostCtx.protocol}://${fallbackTenantDomain}`,
+            pharmacyName: tenant.name || "ApotekKu",
+            logoUrl: tenant.logoUrl || "/uploads/branding/1794931507963_ahf.png",
+            branches: tenantBranches
           }
         };
       } catch (err: any) {
         return {
           success: true,
           data: {
-            domain: "hafidzfarma.com",
-            website: "https://hafidzfarma.com",
-            pharmacyName: "Apotek Hafidz Farma"
+            isRootDomain: true,
+            isSubdomain: false,
+            isValidTenant: true,
+            isBlocked: false,
+            subdomain: null,
+            rootDomain: "apoteku.id",
+            rootOrigin: "https://apoteku.id",
+            tenantId: null,
+            domain: "apoteku.id",
+            website: "https://apoteku.id",
+            pharmacyName: "apoteku.id",
+            logoUrl: "/img/apoteku-logo.png",
+            branches: []
           }
         };
       }
@@ -1105,6 +1263,14 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           tenantRow = found;
         }
         if (!tenantRow) {
+          const tenantCtx = await resolveRequestTenantContext(
+            headers as Record<string, string | undefined>
+          );
+          if (tenantCtx.tenant) {
+            tenantRow = tenantCtx.tenant;
+          }
+        }
+        if (!tenantRow) {
           const [first] = await db.select().from(schema.tenants).limit(1);
           tenantRow = first;
         }
@@ -1145,6 +1311,7 @@ export const authRoutes = new Elysia({ prefix: "/api" })
           data: {
             id: tenantRow.id,
             code: tenantRow.code,
+            subdomain: tenantRow.subdomain || "",
             name: tenantRow.name,
             legalName: tenantRow.legalName || "PT Putra Mufti Sejahtera",
             tagline: tenantRow.tagline || "Ikhtiar Sehat Keluarga",
@@ -1357,29 +1524,71 @@ export const authRoutes = new Elysia({ prefix: "/api" })
   // 5. GET ALL BRANCHES (BESERTA LOKASI INVENTORI PER CABANG)
   .get(
     "/branches",
-    async () => {
+    async ({ headers, query, set }) => {
       try {
+        const queryHost = typeof query?.host === "string" ? query.host : undefined;
+        const tenantCtx = await resolveRequestTenantContext(
+          headers as Record<string, string | undefined>,
+          queryHost
+        );
+
+        if (tenantCtx.status === "blocked_unknown_subdomain") {
+          set.status = 403;
+          return {
+            success: false,
+            error: `Subdomain "${tenantCtx.subdomain}" tidak terdaftar`,
+            data: []
+          };
+        }
+
+        const headerTenantId = headers["x-tenant-id"];
+        const filterTenantId =
+          tenantCtx.tenant?.id ||
+          (headerTenantId && /^[0-9a-fA-F-]{36}$/.test(headerTenantId) ? headerTenantId : null);
+
         const [branchList, locationList, branchShiftList] = await Promise.all([
-          db
-            .select({
-              id: schema.branches.id,
-              tenantId: schema.branches.tenantId,
-              code: schema.branches.code,
-              name: schema.branches.name,
-              address: schema.branches.address,
-              phone: schema.branches.phone,
-              pharmacistName: schema.branches.pharmacistName,
-              sipaNumber: schema.branches.sipaNumber,
-              sipaExpiry: schema.branches.sipaExpiry,
-              siaNumber: schema.branches.siaNumber,
-              nib: schema.branches.nib,
-              npwp: schema.branches.npwp,
-              signatureUrl: schema.branches.signatureUrl,
-              stampUrl: schema.branches.stampUrl,
-              createdAt: schema.branches.createdAt
-            })
-            .from(schema.branches)
-            .orderBy(schema.branches.code),
+          filterTenantId
+            ? db
+                .select({
+                  id: schema.branches.id,
+                  tenantId: schema.branches.tenantId,
+                  code: schema.branches.code,
+                  name: schema.branches.name,
+                  address: schema.branches.address,
+                  phone: schema.branches.phone,
+                  pharmacistName: schema.branches.pharmacistName,
+                  sipaNumber: schema.branches.sipaNumber,
+                  sipaExpiry: schema.branches.sipaExpiry,
+                  siaNumber: schema.branches.siaNumber,
+                  nib: schema.branches.nib,
+                  npwp: schema.branches.npwp,
+                  signatureUrl: schema.branches.signatureUrl,
+                  stampUrl: schema.branches.stampUrl,
+                  createdAt: schema.branches.createdAt
+                })
+                .from(schema.branches)
+                .where(eq(schema.branches.tenantId, filterTenantId))
+                .orderBy(schema.branches.code)
+            : db
+                .select({
+                  id: schema.branches.id,
+                  tenantId: schema.branches.tenantId,
+                  code: schema.branches.code,
+                  name: schema.branches.name,
+                  address: schema.branches.address,
+                  phone: schema.branches.phone,
+                  pharmacistName: schema.branches.pharmacistName,
+                  sipaNumber: schema.branches.sipaNumber,
+                  sipaExpiry: schema.branches.sipaExpiry,
+                  siaNumber: schema.branches.siaNumber,
+                  nib: schema.branches.nib,
+                  npwp: schema.branches.npwp,
+                  signatureUrl: schema.branches.signatureUrl,
+                  stampUrl: schema.branches.stampUrl,
+                  createdAt: schema.branches.createdAt
+                })
+                .from(schema.branches)
+                .orderBy(schema.branches.code),
           db
             .select({
               id: schema.inventoryLocations.id,

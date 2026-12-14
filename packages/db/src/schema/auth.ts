@@ -25,6 +25,7 @@ export interface BankAccountItem {
 export const tenants = pgTable("tenants", {
   id: uuid("id").defaultRandom().primaryKey(),
   code: varchar("code", { length: 50 }).notNull().unique(),
+  subdomain: varchar("subdomain", { length: 100 }).unique(),
   name: varchar("name", { length: 255 }).notNull(),
   legalName: varchar("legal_name", { length: 255 }),
   tagline: varchar("tagline", { length: 255 }),

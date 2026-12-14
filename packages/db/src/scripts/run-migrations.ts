@@ -187,6 +187,28 @@ const MIGRATIONS: SchemaMigration[] = [
           ADD COLUMN IF NOT EXISTS sale_price_updated boolean NOT NULL DEFAULT false;
       `);
     }
+  },
+  {
+    id: "20261214_01_tenant_subdomain",
+    description: "Add unique subdomain slug column to tenants and backfill from website/code",
+    up: async () => {
+      await queryClient.unsafe(`
+        ALTER TABLE tenants
+          ADD COLUMN IF NOT EXISTS subdomain varchar(100);
+
+        UPDATE tenants
+        SET subdomain = CASE
+          WHEN website ~* '^https?://(www\\.)?[^./]+\\.apoteku\\.id([:/?#]|$)'
+            THEN regexp_replace(lower(website), '^https?://(www\\.)?([^./]+)\\.apoteku\\.id.*$', '\\2')
+          ELSE NULLIF(regexp_replace(lower(code), '[^a-z0-9-]', '', 'g'), '')
+        END
+        WHERE subdomain IS NULL;
+
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_tenants_subdomain_lower
+          ON tenants (lower(subdomain))
+          WHERE subdomain IS NOT NULL;
+      `);
+    }
   }
 ];
 

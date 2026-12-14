@@ -72,7 +72,12 @@ import {
 import {
   extractDomainFromUrl,
   validateUsername,
-  synthesizeUserEmail
+  synthesizeUserEmail,
+  parseHostContext,
+  normalizeSubdomainSlug,
+  extractSubdomainFromUrlOrHost,
+  buildRootDomainUrl,
+  buildTenantSubdomainUrl
 } from "../formatters/domain.js";
 
 describe("calculateCartTotals", () => {
@@ -789,6 +794,74 @@ describe("domain formatting & user email synthesis", () => {
     expect(synthesizeUserEmail("abukafa", "https://hafidzfarma.com")).toBe("abukafa@hafidzfarma.com");
     expect(synthesizeUserEmail("KASIR_1", "http://www.hafidzfarma.com/")).toBe("kasir_1@hafidzfarma.com");
     expect(synthesizeUserEmail("admin", null)).toBe("admin@hafidzfarma.com");
+  });
+
+  it("parses root domain vs tenant subdomain across production and dev hosts", () => {
+    const prodRoot = parseHostContext("https://apoteku.id/");
+    expect(prodRoot.isRootDomain).toBe(true);
+    expect(prodRoot.isSubdomain).toBe(false);
+    expect(prodRoot.subdomain).toBeNull();
+    expect(prodRoot.rootDomain).toBe("apoteku.id");
+
+    const prodWww = parseHostContext("https://www.apoteku.id/login");
+    expect(prodWww.isRootDomain).toBe(true);
+    expect(prodWww.isSubdomain).toBe(false);
+    expect(prodWww.subdomain).toBeNull();
+
+    const prodTenant = parseHostContext("https://hafidzfarma.apoteku.id/");
+    expect(prodTenant.isRootDomain).toBe(false);
+    expect(prodTenant.isSubdomain).toBe(true);
+    expect(prodTenant.subdomain).toBe("hafidzfarma");
+    expect(prodTenant.rootDomain).toBe("apoteku.id");
+    expect(prodTenant.rootOrigin).toBe("https://apoteku.id");
+
+    const customDomainRoot = parseHostContext("https://domain.id/login");
+    expect(customDomainRoot.isRootDomain).toBe(true);
+    expect(customDomainRoot.isSubdomain).toBe(false);
+
+    const customDomainSub = parseHostContext("https://sub.domain.id/login?mode=register");
+    expect(customDomainSub.isRootDomain).toBe(false);
+    expect(customDomainSub.isSubdomain).toBe(true);
+    expect(customDomainSub.subdomain).toBe("sub");
+    expect(customDomainSub.rootDomain).toBe("domain.id");
+
+    const localRoot = parseHostContext("http://localhost:5173/");
+    expect(localRoot.isRootDomain).toBe(true);
+    expect(localRoot.isSubdomain).toBe(false);
+    expect(localRoot.rootOrigin).toBe("http://localhost:5173");
+
+    const localSub = parseHostContext("http://hafidzfarma.localhost:5173/login");
+    expect(localSub.isRootDomain).toBe(false);
+    expect(localSub.isSubdomain).toBe(true);
+    expect(localSub.subdomain).toBe("hafidzfarma");
+    expect(localSub.rootOrigin).toBe("http://localhost:5173");
+
+    const ipHost = parseHostContext("http://127.0.0.1:5173/");
+    expect(ipHost.isRootDomain).toBe(true);
+    expect(ipHost.isLocalIp).toBe(true);
+    expect(ipHost.isSubdomain).toBe(false);
+
+    const sslipHost = parseHostContext("https://139-190-110-21.sslip.io/");
+    expect(sslipHost.isRootDomain).toBe(true);
+    expect(sslipHost.isTunnelHost).toBe(true);
+    expect(sslipHost.isSubdomain).toBe(false);
+  });
+
+  it("extracts subdomain slugs and builds dynamic root/tenant URLs", () => {
+    expect(normalizeSubdomainSlug("  Hafidz_Farma! ")).toBe("hafidzfarma");
+    expect(extractSubdomainFromUrlOrHost("https://hafidzfarma.apoteku.id")).toBe("hafidzfarma");
+    expect(extractSubdomainFromUrlOrHost("https://apoteku.id")).toBeNull();
+    expect(extractSubdomainFromUrlOrHost(null)).toBeNull();
+
+    expect(buildRootDomainUrl("/login", "http://hafidzfarma.localhost:5173/store")).toBe(
+      "http://localhost:5173/login"
+    );
+    expect(buildTenantSubdomainUrl("hafidzfarma", "/login", "https://apoteku.id")).toBe(
+      "https://hafidzfarma.apoteku.id/login"
+    );
+    expect(buildTenantSubdomainUrl("hafidzfarma", "/login?mode=register", "http://localhost:5173")).toBe(
+      "http://hafidzfarma.localhost:5173/login?mode=register"
+    );
   });
 });
 

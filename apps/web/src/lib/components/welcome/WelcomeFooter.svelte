@@ -46,7 +46,6 @@
         <ul class="space-y-2 text-slate-500">
           <li><a href="#manual" class="hover:text-[#1d63d8] transition-colors">Buku Manual</a></li>
           <li><a href="/login" class="hover:text-[#1d63d8] transition-colors">Masuk Sistem</a></li>
-          <li><a href="/login?mode=register" class="hover:text-[#1d63d8] transition-colors">Daftar Akun</a></li>
           <li><a href="#portal" class="hover:text-[#1d63d8] transition-colors">Roadmap Tenant</a></li>
         </ul>
       </div>

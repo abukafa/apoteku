@@ -67,6 +67,7 @@ export const app = new Elysia()
         "Content-Type",
         "Authorization",
         "x-tenant-id",
+        "x-tenant-host",
         "x-branch-id",
         "x-user-id",
         "x-user-role",

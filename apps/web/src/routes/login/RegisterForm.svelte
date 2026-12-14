@@ -16,7 +16,13 @@
   import Select from "$lib/components/ui/Select.svelte";
 
   interface Props {
-    domainInfo: { domain: string; website: string; pharmacyName: string; logoUrl?: string };
+    domainInfo: {
+      subdomain?: string | null;
+      domain: string;
+      website: string;
+      pharmacyName: string;
+      logoUrl?: string;
+    };
     branches: any[];
     authStatus: { userCount: number; isInitialized: boolean } | null;
     errorMessage?: string;
@@ -42,8 +48,13 @@
   let isSubmitting = $state(false);
 
   $effect(() => {
-    if (branches.length > 0 && !selectedBranchId && branches[0]?.id) {
-      selectedBranchId = String(branches[0].id);
+    if (branches.length > 0) {
+      const stillValid = branches.some((b) => String(b.id) === selectedBranchId);
+      if (!selectedBranchId || !stillValid) {
+        selectedBranchId = String(branches[0].id);
+      }
+    } else {
+      selectedBranchId = "";
     }
   });
 
@@ -129,6 +140,12 @@
 {/if}
 
 <form onsubmit={handleRegister} class="space-y-4">
+  {#if domainInfo.subdomain}
+    <div class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between text-[11px]">
+      <span class="text-slate-500">Tenant Subdomain Aktif:</span>
+      <span class="font-bold text-[#0c2e7a]">{domainInfo.pharmacyName} ({domainInfo.subdomain})</span>
+    </div>
+  {/if}
   <div>
     <label for="reg-fullname" class="block text-xs font-semibold text-slate-700 mb-1.5">
       Nama Lengkap <span class="text-rose-500">*</span>

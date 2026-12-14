@@ -7,11 +7,27 @@
   import { notificationStore } from "$lib/stores/notificationStore.svelte";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import Navbar from "$lib/components/Navbar.svelte";
-  import { canAccessRoute, type UserRole as CoreUserRole } from "@apoteku/core";
+  import BlockedSubdomainScreen from "$lib/components/ui/BlockedSubdomainScreen.svelte";
+  import { api } from "$lib/services/api";
+  import { canAccessRoute, parseHostContext, type UserRole as CoreUserRole } from "@apoteku/core";
 
   let { children } = $props();
   let isMobileOpen = $state(false);
   let isDesktopOpen = $state(true);
+
+  const initialHostCtx =
+    typeof window !== "undefined" ? parseHostContext(window.location.host) : null;
+  let blockedDomain = $state<{
+    blocked: boolean;
+    subdomain: string | null;
+    rootDomain: string;
+    rootOrigin: string;
+  }>({
+    blocked: false,
+    subdomain: initialHostCtx?.subdomain || null,
+    rootDomain: initialHostCtx?.rootDomain || "apoteku.id",
+    rootOrigin: initialHostCtx?.rootOrigin || "https://apoteku.id"
+  });
 
   function handleToggleSidebar() {
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
@@ -29,6 +45,25 @@
       const saved = localStorage.getItem("apoteku_sidebar_open");
       if (saved !== null) {
         isDesktopOpen = saved === "true";
+      }
+    }
+
+    if (typeof window !== "undefined") {
+      const hostCtx = parseHostContext(window.location.host);
+      if (hostCtx.isSubdomain) {
+        api.auth
+          .getDomainInfo()
+          .then((res) => {
+            if (res?.data?.isBlocked || !res?.data?.isValidTenant) {
+              blockedDomain = {
+                blocked: true,
+                subdomain: res?.data?.subdomain || hostCtx.subdomain,
+                rootDomain: res?.data?.rootDomain || hostCtx.rootDomain,
+                rootOrigin: res?.data?.rootOrigin || hostCtx.rootOrigin
+              };
+            }
+          })
+          .catch(() => {});
       }
     }
 
@@ -83,7 +118,13 @@
   });
 </script>
 
-{#if isStandaloneRoute}
+{#if blockedDomain.blocked}
+  <BlockedSubdomainScreen
+    subdomain={blockedDomain.subdomain}
+    rootDomain={blockedDomain.rootDomain}
+    rootOrigin={blockedDomain.rootOrigin}
+  />
+{:else if isStandaloneRoute}
   <!-- UNBOUND STANDALONE FULLSCREEN LAYOUT (POS KASIR FULL SCREEN & OPNAME QR) -->
   {@render children()}
 {:else}

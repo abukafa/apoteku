@@ -9,6 +9,7 @@ function createBackendProxy() {
   return {
     target: 'http://127.0.0.1:3001',
     changeOrigin: true,
+    xfwd: true,
     agent: backendProxyAgent,
     configure(proxy: any) {
       proxy.on('error', (err: any, _req: any, res: any) => {

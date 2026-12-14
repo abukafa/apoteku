@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowRight, LogIn, Store, UserPlus } from "lucide-svelte";
+  import { ArrowRight, LogIn, Store } from "lucide-svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
 
   let workspaceHref = $derived(authStore.user ? authStore.getDefaultRoute() : "/login");
@@ -44,18 +44,17 @@
         </a>
       {:else}
         <a
-          href="/login"
+          href="#manual"
           class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:text-[#0b409c] hover:bg-slate-50 transition-colors"
         >
-          <LogIn class="w-3.5 h-3.5" />
-          <span>Masuk</span>
+          <span>Panduan</span>
         </a>
         <a
-          href="/login?mode=register"
+          href="/login"
           class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#0b409c] to-[#1d63d8] hover:opacity-95 text-white text-xs font-bold shadow-sm shadow-blue-600/20 transition-all"
         >
-          <UserPlus class="w-3.5 h-3.5" />
-          <span>Mulai Gratis</span>
+          <LogIn class="w-3.5 h-3.5" />
+          <span>Masuk Sistem</span>
         </a>
       {/if}
     </div>

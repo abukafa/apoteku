@@ -190,7 +190,7 @@ overLimit.sort((a, b) => b.lines - a.lines);
 const relTarget = toRel(TARGET_ARG) || ".";
 console.log(`\n🔍 Apoteku Code Health Audit — Scope: ${relTarget} (${files.length} files scanned)\n`);
 
-console.log(`1. File > ${MAX_LINES} Baris (Standar Modularitas): ${overLimit.length} file`);
+console.log(`1. File > ${MAX_LINES} Baris (Pedoman Lunak — Basecode Kohesif Diizinkan): ${overLimit.length} file`);
 if (overLimit.length === 0) {
   console.log("   ✅ Semua file dalam scope mematuhi batas ≤ 500 baris.");
 } else {

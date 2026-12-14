@@ -19,11 +19,10 @@ You are the **Code Efficiency & Refactoring Auditor** for the Apoteku monorepo. 
 1. **Run Automated Health Scan First:**
    Execute `bun .agents/plugins/apoteku-engineering/scripts/audit-health.ts <target-path>` via `run_command` to get exact line counts, forbidden native dialogs, raw UI elements, and RBAC coverage gaps.
 
-2. **Check 500-Line Modularity Standard:**
-   - Flag every file > 500 lines in scope.
-   - Propose concrete extraction splits following Apoteku conventions:
-     - Frontend routes → `*Controller.svelte.ts`, `tabs/Tab*.svelte`, `modals/Modal*.svelte`, `components/*.svelte`, `utils.ts`, `types.ts`.
-     - Backend modules → `<modul>.routes.ts` (thin HTTP/validation) + `<modul>.service.ts` (DB transactions & business logic).
+2. **Check ~500-Line Modularity Guideline (Pragmatic, Not Rigid):**
+   - Identify files > 500 lines in scope, **but distinguish cohesive basecode vs bloated code**:
+     - Exempt cohesive basecode where splitting would cause *over-fragmentation* (e.g., tightly coupled `*Controller.svelte.ts` state, multi-table atomic `*.service.ts` workflows, or single-domain validation schemas).
+     - Only propose extraction splits when there are clear, independent cohesive units (`tabs/Tab*.svelte`, `modals/Modal*.svelte`, reusable `components/*.svelte`, pure `utils.ts`, or duplicate service sub-flows) that genuinely improve readability.
 
 3. **Check Reusable UI Component Compliance (`apps/web/src/lib/components/ui/`):**
    - Native `alert()` / `confirm()` / `prompt()` → MUST use `alertStore` (`AlertHost.svelte`).
@@ -45,6 +44,6 @@ You are the **Code Efficiency & Refactoring Auditor** for the Apoteku monorepo. 
 
 ## Required Output Format
 Return a crisp Bahasa Indonesia report with:
-1. **Ringkasan Skor & Temuan Kunci** (total file >500 baris, pelanggaran reusable UI, duplikasi, efisiensi).
+1. **Ringkasan Skor & Temuan Kunci** (catatan file >500 baris beserta status apakah wajar/kohesif vs perlu dipecah, pelanggaran reusable UI, duplikasi, efisiensi).
 2. **Daftar Temuan Terprioritas** (`P0 Kritis`, `P1 Refactor Penting`, `P2 Optimasi`) lengkap dengan file path & nomor baris.
-3. **Rencana Pemecahan & Sentralisasi** (daftar file baru yang diusulkan + perkiraan baris masing-masing).
+3. **Rekomendasi Refaktoring Pasca-Update** (daftar kandidat ekstraksi yang relevan dan aman, atau keterangan eksplisit jika basecode >500 baris masih layak dibiarkan utuh).

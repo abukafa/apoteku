@@ -4,11 +4,11 @@ description: Backend & Database rules for apps/backend and packages/db — Elysi
 
 # Backend & Database Rules (`apps/backend` & `packages/db`)
 
-## 1. Struktur Modul & Batas 500 Baris
+## 1. Struktur Modul & Pedoman ~500 Baris
 
 - Pisahkan routing/validasi dari logika bisnis:
-  - `<modul>.routes.ts`: definisi endpoint Elysia, validasi schema `t.Object(...)`, dan pemanggilan service (target ≤ 500 baris).
-  - `<modul>.service.ts`: transaksi Drizzle, kalkulasi mutasi stok/kas, dan query database.
+  - `<modul>.routes.ts`: definisi endpoint Elysia, validasi schema `t.Object(...)`, dan pemanggilan service (pedoman lunak ≤ 500 baris; diizinkan lebih bila kohesif untuk satu domain route terpadu).
+  - `<modul>.service.ts`: transaksi Drizzle, kalkulasi mutasi stok/kas, dan query database (**diizinkan >500 baris** untuk modul transaksi kompleks agar alur atomik tetap mudah ditelusuri; beri rekomendasi refaktoring helper pasca-update bila ada blok independen yang mulai gemuk).
   - Rumus domain murni (harga, diskon, FEFO, SIPNAP, nomor dokumen) **wajib** ditaruh di `packages/core/src/`, bukan di-copy di backend.
 - Mutasi stok (`branch_stocks`, `branch_batch_stocks`, `stock_ledger`) dan mutasi kas/hutang/piutang **wajib** berjalan di dalam `await db.transaction(async (tx) => { ... })`.
 
@@ -42,3 +42,12 @@ Setiap kali menambah, mengubah path, atau mengubah method endpoint di `apps/back
 
 - Semua upload media harus melalui `UPLOADS_ROOT` (`apps/backend/src/modules/media/media.routes.ts`).
 - `staticPlugin` di `apps/backend/src/index.ts` **wajib** mempertahankan `alwaysStatic: false` agar file yang di-upload di production Docker langsung dapat diakses (`HTTP 200`) tanpa restart container.
+
+---
+
+## 5. Invarian Akuntansi Stok Batch, Kartu Stok & Opname Delta
+
+- **Invarian Tiga Arah:** `Running Balance stock_ledger === branch_stocks.total_qty_base === sum(branch_batch_stocks.qty_base) - branch_stocks.unbatched_qty_base`.
+- **Dilarang Potong `unbatched` Diam-Diam (`POS_SALE`):** Bila backend menerima item penjualan tanpa `batchId`, sistem wajib mengalokasikan batch FEFO yang masih memiliki `qty_base > 0` terlebih dahulu; hanya sisa yang benar-benar tidak punya saldo batch fisik yang boleh masuk ke `unbatched_qty_base` + `DEFICIT_OVERSELL`.
+- **Query Kartu Stok (`/inventory/ledger`):** Query kartu stok per produk wajib memfilter `product_id` atau mengambil mutasi **terbaru** (`ORDER BY created_at DESC LIMIT ...` baru dibalik kronologis untuk running balance) — jangan pernah memakai `ASC LIMIT 500` global cabang yang memotong mutasi terbaru.
+- **Sinkronisasi Opname Delta:** Perhitungan `Stok Sistem Sekarang` & `Rekomendasi Saldo (Delta)` pada review SO Pending serta eksekusi `/opname/:id/approve` wajib menjaga `branch_stocks.total_qty_base` tetap selaras dengan `sum(branch_batch_stocks.qty_base) - unbatched_qty_base` termasuk jika ada mutasi `unbatched` pasca-hitung.

@@ -922,11 +922,53 @@ export class PosService {
               continue;
             }
 
+            // Resolusi Produk lebih awal agar bisa melakukan FEFO fallback saat client mengirim batchId null
+            const isVoided = Boolean(item.isVoided || Number(item.qty || 0) <= 0);
+            const [prodRec] = validProductId
+              ? await db
+                  .select({ productType: schema.products.productType, name: schema.products.name })
+                  .from(schema.products)
+                  .where(eq(schema.products.id, validProductId))
+                  .limit(1)
+              : [];
+
+            // Jika client mengirim tanpa batchId (mis. PENDING-RECON / null) padahal saldo batch fisik di cabang > 0,
+            // alokasikan batch FEFO terlebih dahulu agar tidak terjadi potongan (unbatched) diam-diam.
+            let preallocatedFefoBatchId: string | null = null;
+            if (
+              !validBatchId &&
+              !isVoided &&
+              !isVirtualServiceItem &&
+              Number(item.qtyBase || 0) > 0 &&
+              finalStatus === "COMPLETED" &&
+              prodRec?.productType !== "SERVICE" &&
+              prodRec?.productType !== "BUNDLE" &&
+              itemLocationId
+            ) {
+              const [firstFefo] = await db
+                .select({ batchId: schema.branchBatchStocks.batchId })
+                .from(schema.branchBatchStocks)
+                .innerJoin(schema.productBatches, eq(schema.branchBatchStocks.batchId, schema.productBatches.id))
+                .where(
+                  and(
+                    eq(schema.branchBatchStocks.branchId, payload.branchId),
+                    eq(schema.branchBatchStocks.productId, validProductId),
+                    eq(schema.branchBatchStocks.locationId, itemLocationId),
+                    gt(schema.branchBatchStocks.qtyBase, "0")
+                  )
+                )
+                .orderBy(schema.productBatches.expiredDate)
+                .limit(1);
+              if (firstFefo?.batchId) {
+                preallocatedFefoBatchId = firstFefo.batchId;
+              }
+            }
+
+            const recordedBatchId = validBatchId || preallocatedFefoBatchId;
             const validItemId = isValidUuid(item.id)
               ? item.id
               : crypto.randomUUID();
 
-            const isVoided = Boolean(item.isVoided || Number(item.qty || 0) <= 0);
             const effectiveDosageRules = isVirtualServiceItem
               ? (item.dosageRules && item.dosageRules.startsWith("[JASA]")
                   ? item.dosageRules
@@ -938,7 +980,7 @@ export class PosService {
               transactionId: effectiveTrxId,
               productId: validProductId,
               lineNo: lineNo++,
-              batchId: validBatchId,
+              batchId: recordedBatchId,
               locationId: itemLocationId,
               unitName: item.unitName || (isVirtualServiceItem ? "Tindakan" : "TABLET"),
               conversionFactor: String(item.conversionFactor || 1),
@@ -956,11 +998,6 @@ export class PosService {
 
             // 3. Stock Deductions & Deficit Oversell Handling (Hanya jika status COMPLETED, bukan item void, dan bukan item jasa virtual)
             if (!isVoided && !isVirtualServiceItem && Number(item.qty || 0) > 0 && finalStatus === "COMPLETED") {
-              const [prodRec] = await db
-                .select({ productType: schema.products.productType, name: schema.products.name })
-                .from(schema.products)
-                .where(eq(schema.products.id, validProductId))
-                .limit(1);
 
               if (prodRec?.productType === "SERVICE") {
                 // Layanan Jasa / Ongkir: tidak ada pengurangan stok fisik
@@ -1163,76 +1200,131 @@ export class PosService {
                 }
               }
             } else if (itemLocationId) {
-              // Pemotongan jika tidak ada batchId spesifik (unbatched deduction & transaksi stok 0)
-              const [existingBranchStock] = await db
-                .select({ id: schema.branchStocks.id, totalQtyBase: schema.branchStocks.totalQtyBase })
-                .from(schema.branchStocks)
+              // Item tanpa batchId spesifik: alokasikan FEFO batch fisik yang masih ada qtyBase > 0 terlebih dahulu;
+              // hanya sisa kekurangan (stok 0 / melebihi batch) yang dicatat sebagai unbatchedQtyBase + DEFICIT_OVERSELL.
+              const requiredQtyBase = Number(item.qtyBase || 0);
+              let remainingToDeduct = requiredQtyBase;
+
+              const availableFefoBatches = await db
+                .select({
+                  id: schema.branchBatchStocks.id,
+                  batchId: schema.branchBatchStocks.batchId,
+                  qtyBase: schema.branchBatchStocks.qtyBase
+                })
+                .from(schema.branchBatchStocks)
+                .innerJoin(schema.productBatches, eq(schema.branchBatchStocks.batchId, schema.productBatches.id))
                 .where(
                   and(
-                    eq(schema.branchStocks.branchId, payload.branchId),
-                    eq(schema.branchStocks.productId, validProductId),
-                    eq(schema.branchStocks.locationId, itemLocationId)
+                    eq(schema.branchBatchStocks.branchId, payload.branchId),
+                    eq(schema.branchBatchStocks.productId, validProductId),
+                    eq(schema.branchBatchStocks.locationId, itemLocationId),
+                    gt(schema.branchBatchStocks.qtyBase, "0")
                   )
                 )
-                .limit(1);
+                .orderBy(schema.productBatches.expiredDate);
 
-              const isZeroStockItem =
-                item.batchId === "PENDING-RECON" ||
-                !existingBranchStock ||
-                Number(existingBranchStock.totalQtyBase || 0) < Number(item.qtyBase || 0);
+              for (const fb of availableFefoBatches) {
+                if (remainingToDeduct <= 0) break;
+                const avail = Number(fb.qtyBase || 0);
+                if (avail <= 0) continue;
+                const take = Math.min(avail, remainingToDeduct);
 
-              if (existingBranchStock) {
+                await db
+                  .update(schema.branchBatchStocks)
+                  .set({ qtyBase: String(avail - take), updatedAt: new Date() })
+                  .where(eq(schema.branchBatchStocks.id, fb.id));
+
                 await db
                   .update(schema.branchStocks)
                   .set({
-                    totalQtyBase: sql`${schema.branchStocks.totalQtyBase} - ${item.qtyBase}`,
-                    unbatchedQtyBase: isZeroStockItem
-                      ? sql`${schema.branchStocks.unbatchedQtyBase} + ${item.qtyBase}`
-                      : schema.branchStocks.unbatchedQtyBase,
+                    totalQtyBase: sql`${schema.branchStocks.totalQtyBase} - ${take}`,
                     updatedAt: new Date()
                   })
-                  .where(eq(schema.branchStocks.id, existingBranchStock.id));
-              } else {
-                await db.insert(schema.branchStocks).values({
+                  .where(
+                    and(
+                      eq(schema.branchStocks.branchId, payload.branchId),
+                      eq(schema.branchStocks.productId, validProductId),
+                      eq(schema.branchStocks.locationId, itemLocationId)
+                    )
+                  );
+
+                await db.insert(schema.stockLedger).values({
                   tenantId,
                   branchId: payload.branchId,
                   locationId: itemLocationId,
                   productId: validProductId,
-                  totalQtyBase: String(-Number(item.qtyBase || 0)),
-                  unbatchedQtyBase: String(Number(item.qtyBase || 0)),
-                  updatedAt: new Date()
+                  batchId: fb.batchId,
+                  mutationType: "POS_SALE",
+                  quantityBase: String(-take),
+                  costPerUnit: "0",
+                  referenceId: effectiveTrxId,
+                  notes: `Penjualan POS nota ${trx.invoiceNo}`,
+                  createdBy: cashierAuditUserId
                 });
+
+                remainingToDeduct -= take;
               }
 
-              const mutation = isZeroStockItem ? "DEFICIT_OVERSELL" : "POS_SALE";
-              const noteText = item.batchId === "PENDING-RECON"
-                ? `Stok minus (perlu rekonsiliasi): penjualan saat stok 0 nota ${trx.invoiceNo}`
-                : isZeroStockItem
-                ? `Defisit stok kasir: penjualan nota ${trx.invoiceNo} melebihi saldo`
-                : `Penjualan POS nota ${trx.invoiceNo} (unbatched)`;
+              if (remainingToDeduct > 0) {
+                const [existingBranchStock] = await db
+                  .select({ id: schema.branchStocks.id, totalQtyBase: schema.branchStocks.totalQtyBase })
+                  .from(schema.branchStocks)
+                  .where(
+                    and(
+                      eq(schema.branchStocks.branchId, payload.branchId),
+                      eq(schema.branchStocks.productId, validProductId),
+                      eq(schema.branchStocks.locationId, itemLocationId)
+                    )
+                  )
+                  .limit(1);
 
-              await db.insert(schema.stockLedger).values({
-                tenantId,
-                branchId: payload.branchId,
-                locationId: itemLocationId,
-                productId: validProductId,
-                batchId: null,
-                mutationType: mutation,
-                quantityBase: String(-item.qtyBase),
-                costPerUnit: "0",
-                referenceId: effectiveTrxId,
-                notes: noteText,
-                createdBy: cashierAuditUserId
-              });
+                if (existingBranchStock) {
+                  await db
+                    .update(schema.branchStocks)
+                    .set({
+                      totalQtyBase: sql`${schema.branchStocks.totalQtyBase} - ${remainingToDeduct}`,
+                      unbatchedQtyBase: sql`${schema.branchStocks.unbatchedQtyBase} + ${remainingToDeduct}`,
+                      updatedAt: new Date()
+                    })
+                    .where(eq(schema.branchStocks.id, existingBranchStock.id));
+                } else {
+                  await db.insert(schema.branchStocks).values({
+                    tenantId,
+                    branchId: payload.branchId,
+                    locationId: itemLocationId,
+                    productId: validProductId,
+                    totalQtyBase: String(-remainingToDeduct),
+                    unbatchedQtyBase: String(remainingToDeduct),
+                    updatedAt: new Date()
+                  });
+                }
 
-              if (isZeroStockItem) {
+                const noteText =
+                  item.batchId === "PENDING-RECON"
+                    ? `Stok minus (perlu rekonsiliasi): penjualan saat stok 0 nota ${trx.invoiceNo}`
+                    : `Defisit stok kasir: penjualan nota ${trx.invoiceNo} melebihi saldo batch`;
+
+                await db.insert(schema.stockLedger).values({
+                  tenantId,
+                  branchId: payload.branchId,
+                  locationId: itemLocationId,
+                  productId: validProductId,
+                  batchId: null,
+                  mutationType: "DEFICIT_OVERSELL",
+                  quantityBase: String(-remainingToDeduct),
+                  costPerUnit: "0",
+                  referenceId: effectiveTrxId,
+                  notes: noteText,
+                  createdBy: cashierAuditUserId
+                });
+
                 inventoryAlerts.push({
                   productId: validProductId,
                   locationId: itemLocationId,
                   batchId: null,
                   remainingStock: 0,
                   isDeficit: true,
-                  message: `Perlu rekonsiliasi stok minus: Produk ${validProductId} terjual ${item.qtyBase} unit saat stok 0 pada nota ${trx.invoiceNo}. Selesaikan melalui Faktur, Adjust, atau Tukar Stok.`
+                  message: `Perlu rekonsiliasi stok minus: Produk ${validProductId} terjual ${remainingToDeduct} unit tanpa batch pada nota ${trx.invoiceNo}. Selesaikan melalui Faktur, Adjust, atau Tukar Stok.`
                 });
               }
             }

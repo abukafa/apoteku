@@ -17,7 +17,7 @@ description: >-
    - `TypeName`: `"code-efficiency-auditor"`
    - `Role`: `"Code Efficiency Auditor"`
    - `Prompt`: Berikan target path & ringkasan output `audit:health`, minta audit mendalam atas:
-     - File > 500 baris + rencana pemecahan file (`Controller`, `tabs/`, `modals/`, `service.ts`).
+     - Evaluasi file > 500 baris secara pragmatis (pedoman lunak — bedakan basecode kohesif yang layak dipertahankan utuh vs bagian independen yang cocok diekstrak ke `Controller`, `tabs/`, `modals/`, `service.ts`).
      - Duplikasi kode (dalam 1 halaman maupun lintas halaman).
      - Logic/helper yang seharusnya disentralisasi ke `packages/core` atau `$lib/`.
      - Pelanggaran komponen reusable (`alertStore`, `DataTable`, `Select`, `SearchableSelect`, `PageHeader`, `Badge`, `MetricCard`, `Modal`).

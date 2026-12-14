@@ -121,12 +121,12 @@
             <thead class="bg-slate-50 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-100">
               <tr>
                 <th class="py-2.5 px-4">Nama Obat & Batch</th>
-                <th class="py-2.5 px-3 text-right">Fisik di Rak (T0)</th>
-                <th class="py-2.5 px-3 text-right">Sistem (T0)</th>
-                <th class="py-2.5 px-3 text-center">Selisih (Δ)</th>
+                <th class="py-2.5 px-3 text-right">Fisik di Rak</th>
+                <th class="py-2.5 px-3 text-right">Sistem</th>
+                <th class="py-2.5 px-3 text-center">Selisih</th>
                 <th class="py-2.5 px-3 text-right">Mutasi Pasca Hitung</th>
                 <th class="py-2.5 px-3 text-right">Stok Sistem Sekarang</th>
-                <th class="py-2.5 px-3 text-right text-emerald-800 bg-emerald-50/50">Rekomendasi Saldo (Delta)</th>
+                <th class="py-2.5 px-3 text-right text-emerald-800 bg-emerald-50/50">Rekomendasi Saldo</th>
                 <th class="py-2.5 px-3 text-right">Dampak Nilai</th>
                 <th class="py-2.5 px-4 text-center">Aksi Item</th>
               </tr>

@@ -707,7 +707,48 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
           let postCountSales = 0;
 
           if (isPending && adj) {
-            // Cek saldo batch fisik saat ini
+            // Hitung mutasi sejak kasir selesai hitung (createdAt) terlebih dahulu
+            const ledgerRows = await db
+              .select({
+                qty: schema.stockLedger.quantityBase,
+                type: schema.stockLedger.mutationType,
+                batchId: schema.stockLedger.batchId
+              })
+              .from(schema.stockLedger)
+              .where(
+                and(
+                  eq(schema.stockLedger.branchId, adj.branchId),
+                  eq(schema.stockLedger.productId, it.productId),
+                  gt(schema.stockLedger.createdAt, adj.createdAt)
+                )
+              );
+
+            let unbatchedPostMovements = 0;
+            for (const lr of ledgerRows) {
+              const q = Number(lr.qty || 0);
+              postCountMovements += q;
+              if (!lr.batchId) {
+                unbatchedPostMovements += q;
+              }
+              if (q < 0) {
+                postCountSales += Math.abs(q);
+              }
+            }
+
+            const [pStock] = await db
+              .select({
+                qty: schema.branchStocks.totalQtyBase,
+                unbatched: schema.branchStocks.unbatchedQtyBase
+              })
+              .from(schema.branchStocks)
+              .where(
+                and(
+                  eq(schema.branchStocks.branchId, adj.branchId),
+                  eq(schema.branchStocks.productId, it.productId)
+                )
+              )
+              .limit(1);
+
             if (it.batchId) {
               const [bStock] = await db
                 .select({ qty: schema.branchBatchStocks.qtyBase })
@@ -720,42 +761,34 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
                   )
                 )
                 .limit(1);
-              if (bStock) currentStock = Number(bStock.qty || 0);
-            } else {
-              const [pStock] = await db
-                .select({ qty: schema.branchStocks.totalQtyBase })
-                .from(schema.branchStocks)
+
+              const [batchAgg] = await db
+                .select({
+                  sumBatches: sql<number>`COALESCE(SUM(CAST(${schema.branchBatchStocks.qtyBase} AS numeric)), 0)`,
+                  activeCount: sql<number>`COUNT(*) FILTER (WHERE CAST(${schema.branchBatchStocks.qtyBase} AS numeric) > 0)::int`
+                })
+                .from(schema.branchBatchStocks)
                 .where(
                   and(
-                    eq(schema.branchStocks.branchId, adj.branchId),
-                    eq(schema.branchStocks.productId, it.productId)
+                    eq(schema.branchBatchStocks.branchId, adj.branchId),
+                    eq(schema.branchBatchStocks.productId, it.productId)
                   )
-                )
-                .limit(1);
-              if (pStock) currentStock = Number(pStock.qty || 0);
-            }
+                );
 
-            // Hitung mutasi sejak kasir selesai hitung (createdAt)
-            const ledgerRows = await db
-              .select({
-                qty: schema.stockLedger.quantityBase,
-                type: schema.stockLedger.mutationType
-              })
-              .from(schema.stockLedger)
-              .where(
-                and(
-                  eq(schema.stockLedger.branchId, adj.branchId),
-                  eq(schema.stockLedger.productId, it.productId),
-                  gt(schema.stockLedger.createdAt, adj.createdAt)
-                )
-              );
+              const rawBatchQty = bStock ? Number(bStock.qty || 0) : Number(it.systemQty || 0);
+              const branchTotalQty = pStock ? Number(pStock.qty || 0) : rawBatchQty;
+              const sumAllBatches = Number(batchAgg?.sumBatches || 0);
+              const totalUnbatchedGap = Math.max(0, sumAllBatches - branchTotalQty);
 
-            for (const lr of ledgerRows) {
-              const q = Number(lr.qty || 0);
-              postCountMovements += q;
-              if (q < 0) {
-                postCountSales += Math.abs(q);
-              }
+              // Bila terdapat selisih unbatched antara branch_stocks dan sum(branch_batch_stocks),
+              // perhitungkan gap tersebut agar Stok Sistem Sekarang & Rekomendasi Saldo (Delta) sinkron dengan Mutasi Pasca Hitung.
+              const shouldAbsorbGap =
+                totalUnbatchedGap > 0 &&
+                (Number(batchAgg?.activeCount || 0) <= 1 || unbatchedPostMovements < 0);
+              const absorbedGap = shouldAbsorbGap ? Math.min(rawBatchQty, totalUnbatchedGap) : 0;
+              currentStock = Math.max(0, rawBatchQty - absorbedGap);
+            } else if (pStock) {
+              currentStock = Number(pStock.qty || 0);
             }
           }
 
@@ -1161,7 +1194,41 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
           const diffQty = Number(item.differenceQtyBase || 0);
           const costPerUnit = Number(item.costPerUnit || 0);
 
-          // Terapkan Delta ke branch_batch_stocks
+          const [existingBranchStock] = await tx
+            .select({
+              id: schema.branchStocks.id,
+              totalQty: schema.branchStocks.totalQtyBase,
+              unbatchedQty: schema.branchStocks.unbatchedQtyBase
+            })
+            .from(schema.branchStocks)
+            .where(
+              and(
+                eq(schema.branchStocks.branchId, adjustment.branchId),
+                eq(schema.branchStocks.productId, item.productId)
+              )
+            )
+            .limit(1);
+
+          const currentTotal = Number(existingBranchStock?.totalQty || 0);
+          const currentUnbatched = Math.max(0, Number(existingBranchStock?.unbatchedQty || 0));
+
+          const [batchSumBefore] = await tx
+            .select({
+              sumBatches: sql<number>`COALESCE(SUM(CAST(${schema.branchBatchStocks.qtyBase} AS numeric)), 0)`
+            })
+            .from(schema.branchBatchStocks)
+            .where(
+              and(
+                eq(schema.branchBatchStocks.branchId, adjustment.branchId),
+                eq(schema.branchBatchStocks.productId, item.productId)
+              )
+            );
+          const sumBatchesPrev = Number(batchSumBefore?.sumBatches || 0);
+          const silentUnbatchedDrift = existingBranchStock
+            ? Math.max(0, sumBatchesPrev - currentUnbatched - currentTotal)
+            : 0;
+
+          // Terapkan Delta ke branch_batch_stocks (serap selisih unbatched bila ada agar invarian batch == total terjaga)
           if (item.batchId) {
             const [existingBatchStock] = await tx
               .select({ id: schema.branchBatchStocks.id, qty: schema.branchBatchStocks.qtyBase })
@@ -1178,7 +1245,8 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
 
             if (existingBatchStock) {
               const currentBatchQty = Number(existingBatchStock.qty || 0);
-              const newBatchQty = Math.max(0, currentBatchQty + diffQty);
+              const absorbedDrift = Math.min(currentBatchQty, silentUnbatchedDrift);
+              const newBatchQty = Math.max(0, currentBatchQty - absorbedDrift + diffQty);
 
               await tx
                 .update(schema.branchBatchStocks)
@@ -1203,26 +1271,23 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
             }
           }
 
-          // Terapkan Delta ke branch_stocks & lunasi defisit unbatched jika tertutup opname fisik
-          const [existingBranchStock] = await tx
-            .select({
-              id: schema.branchStocks.id,
-              totalQty: schema.branchStocks.totalQtyBase,
-              unbatchedQty: schema.branchStocks.unbatchedQtyBase
-            })
-            .from(schema.branchStocks)
-            .where(
-              and(
-                eq(schema.branchStocks.locationId, adjustment.locationId),
-                eq(schema.branchStocks.productId, item.productId)
-              )
-            )
-            .limit(1);
-
+          // Terapkan Delta ke branch_stocks & lunasi defisit unbatched agar totalQtyBase === sum(batches) - unbatched
           if (existingBranchStock) {
-            const currentTotal = Number(existingBranchStock.totalQty || 0);
-            const currentUnbatched = Number(existingBranchStock.unbatchedQty || 0);
-            const newTotal = Math.max(0, currentTotal + diffQty);
+            let newTotal = Math.max(0, currentTotal + diffQty);
+            if (item.batchId && silentUnbatchedDrift > 0) {
+              const [batchSumAfter] = await tx
+                .select({
+                  sumBatches: sql<number>`COALESCE(SUM(CAST(${schema.branchBatchStocks.qtyBase} AS numeric)), 0)`
+                })
+                .from(schema.branchBatchStocks)
+                .where(
+                  and(
+                    eq(schema.branchBatchStocks.branchId, adjustment.branchId),
+                    eq(schema.branchBatchStocks.productId, item.productId)
+                  )
+                );
+              newTotal = Math.max(0, Number(batchSumAfter?.sumBatches || 0));
+            }
             const { newUnbatched } = resolveUnbatchedAfterPhysicalAdjust(currentUnbatched, currentTotal, newTotal);
 
             await tx
@@ -1441,7 +1506,7 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
 
         const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-        const rows = await db
+        const rowsDesc = await db
           .select({
             id: schema.stockLedger.id,
             createdAt: schema.stockLedger.createdAt,
@@ -1467,8 +1532,10 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
           .leftJoin(schema.productBatches, eq(schema.stockLedger.batchId, schema.productBatches.id))
           .leftJoin(schema.users, eq(schema.stockLedger.createdBy, schema.users.id))
           .where(whereClause)
-          .orderBy(asc(schema.stockLedger.createdAt))
+          .orderBy(desc(schema.stockLedger.createdAt))
           .limit(limit);
+
+        const rows = [...rowsDesc].reverse();
 
         const mapped = rows.map((r) => {
           const qty = Number(r.quantityBase || 0);

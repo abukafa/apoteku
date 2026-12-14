@@ -42,6 +42,7 @@ import {
 } from "./catalogSync";
 import {
   buildNewCartItem,
+  syncCartItemBatches,
   saveStoredHeldCarts,
   POS_ACTIVE_WORKSPACE_KEY
 } from "./cartOperations";
@@ -532,8 +533,14 @@ export class PosState {
     });
     let targetIdx: number;
     if (existingIdx !== -1) {
-      this.cart[existingIdx].quantity += 1;
-      this.cart[existingIdx].subtotal = this.cart[existingIdx].quantity * this.cart[existingIdx].unitPrice;
+      const existingItem = this.cart[existingIdx];
+      existingItem.quantity += 1;
+      existingItem.subtotal = existingItem.quantity * existingItem.unitPrice;
+      const catalogProd =
+        this.productMap.get(existingItem.productId) ||
+        this.allCatalogProducts.find((p) => p.id === existingItem.productId) ||
+        product;
+      syncCartItemBatches(existingItem, catalogProd);
       targetIdx = existingIdx;
     } else {
       this.cart.push(item);
@@ -624,12 +631,14 @@ export class PosState {
     item.multiplier = unitObj.multiplier;
     item.unitPrice = Math.round(unitObj.prices[this.currentPriceTier] || unitObj.prices.general || 0);
     item.subtotal = item.quantity * item.unitPrice;
+    syncCartItemBatches(item, product);
     this.saveWorkspace();
   }
 
   updateItemQty(index: number, val: number) {
     const item = this.cart[index];
     if (!item) return;
+    const product = this.productMap.get(item.productId) || this.allCatalogProducts.find((p) => p.id === item.productId);
     if (val <= 0) {
       item.isVoided = true;
       item.quantity = 0;
@@ -639,6 +648,7 @@ export class PosState {
       item.quantity = val;
       item.subtotal = val * item.unitPrice;
     }
+    syncCartItemBatches(item, product);
     this.saveWorkspace();
   }
 
@@ -659,6 +669,8 @@ export class PosState {
     item.isVoided = false;
     item.quantity = item.originalQty || 1;
     item.subtotal = item.quantity * item.unitPrice;
+    const product = this.productMap.get(item.productId) || this.allCatalogProducts.find((p) => p.id === item.productId);
+    syncCartItemBatches(item, product);
     this.saveWorkspace();
     alertStore.toast(`Item "${item.name}" dipulihkan.`, "success", "Item Dipulihkan");
   }

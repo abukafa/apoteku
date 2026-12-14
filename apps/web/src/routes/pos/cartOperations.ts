@@ -114,6 +114,40 @@ export function buildNewCartItem(
   };
 }
 
+/**
+ * Sinkronkan ulang alokasi batch FEFO setiap kali qty / satuan item keranjang berubah,
+ * agar `item.batches` tidak tertinggal pada alokasi awal 1 unit (mencegah pemecahan baris
+ * BATCH-REG / unbatched palsu saat checkout padahal saldo batch mencukupi).
+ */
+export function syncCartItemBatches(item: CartItem, product?: Product | null): void {
+  const isServiceItem = Boolean(
+    (product as any)?.productType === "SERVICE" ||
+    item.sku === "SYS-JASA" ||
+    item.sku === "SYS-ONGKIR" ||
+    String(item.productId || "").startsWith("srv-") ||
+    String(item.productId || "").startsWith("service-")
+  );
+  if (isServiceItem || !product) return;
+
+  const mult = Math.max(1, Number(item.multiplier || 1));
+  const qty = Math.max(0, Number(item.quantity || 0));
+  const requiredBase = qty * mult;
+
+  if (requiredBase <= 0 || item.isVoided) {
+    item.batches = [];
+    return;
+  }
+
+  const allocations = allocateBatches(product, requiredBase);
+  const primaryBatch = allocations[0];
+  const isZeroStock = allocations.length > 0 && allocations.every((b) => b.batchId === "PENDING-RECON");
+
+  item.batches = allocations;
+  item.isZeroStockPending = isZeroStock;
+  item.selectedBatchNo = isZeroStock ? "PENDING-RECON" : (primaryBatch?.batchNumber || "NON-BATCH");
+  item.selectedBatchExp = isZeroStock ? "(Pending)" : (primaryBatch?.expiryDate || "-");
+}
+
 export function loadStoredHeldCarts(): HeldCart[] {
   if (typeof window === "undefined") return [];
   try {

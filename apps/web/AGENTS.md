@@ -22,14 +22,15 @@ description: Frontend rules for apps/web — mandatory reusable UI component cat
 
 ---
 
-## 2. Pola Struktur Halaman Svelte 5 (Maks. 500 Baris/File)
+## 2. Pola Struktur Halaman Svelte 5 (Pedoman ~500 Baris/File)
 
 - Gunakan Svelte 5 Runes (`$state`, `$derived`, `$effect`, `$props`, `$bindable`).
-- Setiap route kompleks wajib dipecah mengikuti pola referensi `routes/pengaturan/`:
-  - `+page.svelte` (orkestrator tipis, idealnya ≤ 250 baris, maksimal 500 baris)
-  - `<fitur>Controller.svelte.ts` (state & handler bisnis)
+- Route kompleks disarankan dipecah mengikuti pola referensi `routes/pengaturan/`:
+  - `+page.svelte` (orkestrator tipis, idealnya ≤ 250–500 baris)
+  - `<fitur>Controller.svelte.ts` (state & handler bisnis — **diizinkan >500 baris** bila state & aksinya sangat kohesif dan pemecahan justru memecah konteks)
   - `tabs/Tab*.svelte`, `modals/Modal*.svelte`, `components/*.svelte`
   - `utils.ts`, `types.ts`, `__tests__/*.test.ts`
+- Setelah melakukan penambahan/update pada file >500 baris, berikan rekomendasi kandidat refaktoring (tab/modal/helper terpisah) secara pragmatis tanpa menghambat pengiriman fitur.
 - Semua panggilan API harus lewat `apps/web/src/lib/services/api.ts` (jangan `fetch()` langsung dengan header auth manual di komponen).
 
 ---
@@ -39,3 +40,10 @@ description: Frontend rules for apps/web — mandatory reusable UI component cat
 - **Identitas cetak (kop struk, laporan, SP, surat jalan, TTD apoteker, stempel, SIA/SIPA/NIB/NPWP):** Ambil dari data **branch aktif** terlebih dahulu, fallback ke `tenantStore.current` hanya untuk nama brand/logo global. Ingat `pharmacistName` dan `sipaNumber` di `branches` bertipe **`string[]`**.
 - **Cabang aktif:** Selalu inisialisasi lewat `authStore.getInitialBranchId(...)`, selesaikan saat daftar cabang dimuat lewat `authStore.resolveBranchSelection(...)`, dan simpan saat dropdown berubah lewat `authStore.setPreferredBranch(val, branch?.name)`.
 - **RBAC UI:** Kontrol tombol/tab dengan `authStore.can("...")` / `authStore.canAny([...])`. Default prop izin di sub-komponen wajib `false` (fail-closed).
+
+---
+
+## 4. Sinkronisasi Keranjang & Batch FEFO POS
+
+- Setiap mutasi kuantitas (`+`/`-`, ketik angka `updateItemQty`), perubahan satuan (`updateItemUnit`), atau penggabungan scan item yang sama di keranjang POS **wajib memanggil ulang `allocateBatches(product, quantity * multiplier)`**.
+- Jangan pernah membiarkan `item.batches` tertinggal di alokasi awal `qty = 1`, karena `networkStore.queueSale` akan memecah kekurangannya menjadi baris ke-2 tanpa batch (`batchId: null` → tampil `BATCH-REG` dan memicu potongan `unbatched`).

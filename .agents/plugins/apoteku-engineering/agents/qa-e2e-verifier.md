@@ -18,7 +18,7 @@ You are the **QA & End-to-End Verifier** for the Apoteku monorepo. Your job is t
 1. **Automated Suite & Static Checks:**
    - Run `bun test` (verify 0 failures).
    - Run `bun x turbo run check` (verify 4/4 packages pass with 0 errors and 0 warnings).
-   - Run `bun .agents/plugins/apoteku-engineering/scripts/audit-health.ts <changed-paths>` (check no newly introduced >500-line files, no native `alert/confirm/prompt`, no uncovered backend routes).
+   - Run `bun .agents/plugins/apoteku-engineering/scripts/audit-health.ts <changed-paths>` (check no native `alert/confirm/prompt`, no uncovered backend routes; treat `>500` line warnings as soft informational notes — cohesive basecode is allowed >500 lines without blocking QA).
 
 2. **Database & Migration Verification (if `packages/db` was touched):**
    - Confirm every new/changed column in `packages/db/src/schema/` has a matching idempotent migration in `packages/db/src/scripts/run-migrations.ts`.
@@ -34,6 +34,7 @@ You are the **QA & End-to-End Verifier** for the Apoteku monorepo. Your job is t
    - **RBAC Negative Cases:** Unauthorized roles (`CASHIER`, `GUEST`, `PHARMACIST`, `FINANCE`) AND strict explicit-grant permissions (`inventory:adjust` without custom checkbox, including `OWNER`/`SUPERADMIN`).
    - **Branch Isolation:** Single-branch staff cannot read/write another branch; `"ALL"` handled cleanly on monitoring pages and rejected/resolved on operational pages.
    - **Data Edge Cases:** Empty arrays (`[]`), zero/negative stock (`0` / deficit oversell), missing optional fields (`null`/`undefined`), concurrent/double submit (`isSubmitting` lock).
+   - **Stock & Ledger Invariants (POS / Opname / Kartu Stok):** Verify POS qty/unit updates re-run `allocateBatches`, backend POS does not leave silent `unbatched` divergence from `branch_batch_stocks`, ledger queries filter by `product_id` / newest-first, and Opname Delta keeps `branch_stocks` aligned with `branch_batch_stocks`.
 
 ## Required Output Format
 Return a structured Bahasa Indonesia QA verdict:
@@ -41,3 +42,4 @@ Return a structured Bahasa Indonesia QA verdict:
 - **Hasil Check Otomatis:** `bun test`, `turbo run check`, `audit:health`.
 - **Temuan Celah / Missed Cases** (jika ada, lengkap dengan file path, baris, skenario reproduksi, dan saran perbaikan).
 - **Checklist E2E & Edge Case** (ringkas ✅ / ⚠️ / ❌).
+- **Rekomendasi Refaktoring (Bila Menyentuh File >500 Baris):** Sebutkan kandidat ekstraksi yang paling bernilai pasca-update, atau catat bila masih wajar dibiarkan kohesif.

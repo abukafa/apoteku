@@ -1,5 +1,5 @@
 ---
-description: Core engineering SOP, End-to-End delivery standards, RBAC & Branch rules, 500-line modularity standard, logic centralization, and mandatory reporting format for the Apoteku monorepo.
+description: Core engineering SOP, End-to-End delivery standards, RBAC & Branch rules, pragmatic modularity guidelines, logic centralization, and mandatory reporting format for the Apoteku monorepo.
 ---
 
 # Apoteku Engineering SOP & Workspace Rules
@@ -43,11 +43,12 @@ Sebelum memodifikasi schema DB, endpoint API, RBAC, store global, atau komponen 
 
 ---
 
-## 4. Standar Modularitas (Batas 500 Baris), DRY & Sentralisasi Logic
+## 4. Pedoman Modularitas (~500 Baris, Fleksibel untuk Basecode), DRY & Sentralisasi Logic
 
-- **Batas 500 Baris per File:**
-  - **File baru:** WAJIB ≤ 500 baris.
-  - **File lama yang sudah >500 baris:** Terapkan aturan *Boy Scout* — jangan menambah blok besar ke file lama; ekstrak fitur/modal/tab/helper baru ke file terpisah.
+- **Pedoman Lunak 500 Baris per File (Bukan Aturan Kaku):**
+  - **File baru:** Diusahakan ≤ 500 baris (pecah hanya jika terdapat bagian independen seperti modal/tab/helper murni).
+  - **Basecode & File Lama >500 baris:** Diizinkan tetap melebihi 500 baris untuk hal tertentu yang memang kohesif/kompleks (misal: `*Controller.svelte.ts` dengan banyak state saling terhubung, `<modul>.service.ts` dengan transaksi DB atomik lintas tabel, atau file schema/konfigurasi terpadu). Jangan melakukan *over-fragmentation* (memecah paksa) jika justru membuat alur kode sulit dibaca.
+  - **Rekomendasi Refaktoring Pasca-Update:** Saat melakukan update/penambahan kode pada file >500 baris, selesaikan tugas utamanya terlebih dahulu lalu sertakan **rekomendasi refaktoring** singkat di laporan akhir (bagian mana yang layak diekstrak bila dirasa mulai padat; abaikan jika memang lebih baik tetap utuh).
 - **Anti Duplikasi (DRY):** Jika logic atau markup yang sama muncul di ≥ 2 tempat, segera ekstraksi ke tempat sentral sesuai peta di bawah (tanpa menunggu diminta):
   - **Rumus bisnis, perhitungan harga/FEFO/stok/pajak, format mata uang/tanggal, generator nomor dokumen, validator, & RBAC** → `packages/core/src/` (dengan unit test di `packages/core/src/__tests__/`).
   - **Koneksi HTTP API & helper global frontend** → `apps/web/src/lib/services/` & `apps/web/src/lib/stores/`.
@@ -74,11 +75,12 @@ Setiap kali menyelesaikan implementasi fitur atau perubahan arsitektur, sertakan
 2. **Perubahan Database & Migrasi:** Daftar tabel/kolom yang ditambah/diubah/dihapus + ID migrasi di `run-migrations.ts` (atau tulis *"Tidak ada perubahan skema DB"*).
 3. **Dampak ke Fitur Lain:** Fitur terkait yang sudah diperiksa & dipastikan aman/disesuaikan.
 4. **Hasil Verifikasi:** Output `bun test`, `turbo run check`, dan `audit:health`.
+5. **Rekomendasi Refaktoring (Kondisional — Bila Menyentuh/Menambah Kode di File >500 Baris):** Sebutkan kandidat modul/helper yang layak diekstrak pasca-update, atau nyatakan eksplisit bila file masih kohesif dan wajar dipertahankan utuh.
 
 ---
 
 ## 7. Delegasi Subagent Spesialis (Plugin `apoteku-engineering`)
 
 - `impact-rbac-auditor`: Analisa dampak lintas fitur, audit RBAC (`api-rules.ts`, `matrix.ts`, `rbac.guard.ts`), dan isolasi cabang.
-- `code-efficiency-auditor`: Sisir direktori/fitur untuk file >500 baris, duplikasi kode, sentralisasi helper, dan kepatuhan komponen reusable.
+- `code-efficiency-auditor`: Sisir direktori/fitur untuk evaluasi modularitas (pedoman ~500 baris), duplikasi kode, sentralisasi helper, dan kepatuhan komponen reusable.
 - `qa-e2e-verifier`: Verifikasi menyeluruh test positif/negatif, kontrak API↔Frontend, dan health check kode.

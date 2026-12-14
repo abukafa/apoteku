@@ -116,9 +116,14 @@
     } catch (_) {}
   }
 
-  async function loadStockLedger() {
+  async function loadStockLedger(productId?: string) {
     try {
-      const res = await api.inventory.getLedger({ branchId: selectedBranchId });
+      const targetProdId = productId || (activeTab === "kartu_stok" ? selectedProductIdForCard : undefined);
+      const res = await api.inventory.getLedger({
+        branchId: selectedBranchId,
+        productId: targetProdId || undefined,
+        limit: targetProdId ? 1000 : 500
+      });
       if (res?.success && Array.isArray(res.data)) {
         ledgerEntries = res.data;
       }
@@ -126,6 +131,12 @@
       console.error("Gagal memuat kartu stok ledger:", e);
     }
   }
+
+  $effect(() => {
+    if (activeTab === "kartu_stok" && selectedBranchId && selectedProductIdForCard) {
+      loadStockLedger(selectedProductIdForCard);
+    }
+  });
 
   async function loadOpnameHistory() {
     if (!canPerformOpname && !canAdjust) {

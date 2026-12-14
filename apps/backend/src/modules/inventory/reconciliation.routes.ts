@@ -3,6 +3,7 @@ import {
   listDeficitReconciliationItems,
   executeStockSwap
 } from "./reconciliation.service.js";
+import { emitPosCatalogStockChange } from "../pos/pos-realtime.js";
 
 export const reconciliationRoutes = new Elysia({ prefix: "/api/inventory" })
   // 1. DAFTAR REKONSILIASI STOK MINUS
@@ -48,6 +49,13 @@ export const reconciliationRoutes = new Elysia({ prefix: "/api/inventory" })
           qtyBase: body.qtyBase,
           notes: body.notes,
           operatorId
+        });
+
+        emitPosCatalogStockChange({
+          tenantId: result.tenantId || tenantIdHeader || null,
+          branchId: body.branchId,
+          productIds: [result.sourceProductId, result.targetProductId],
+          reason: "STOCK_SWAP"
         });
 
         return {

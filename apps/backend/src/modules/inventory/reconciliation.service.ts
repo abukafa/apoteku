@@ -594,6 +594,7 @@ export async function executeStockSwap(params: ExecuteStockSwapParams) {
       .where(inArray(schema.products.id, [sourceProductId, targetProductId]));
 
     return {
+      tenantId,
       swapId,
       swapNumber,
       sourceProductId,

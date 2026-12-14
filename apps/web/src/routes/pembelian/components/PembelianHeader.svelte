@@ -47,15 +47,6 @@
         {#if canReceiveInvoice}
           <button
             type="button"
-            onclick={onOpenDirectPurchase}
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
-          >
-            <Banknote class="w-4 h-4" />
-            <span>Pembelian Langsung</span>
-          </button>
-
-          <button
-            type="button"
             onclick={onOpenInputInvoice}
             class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
           >

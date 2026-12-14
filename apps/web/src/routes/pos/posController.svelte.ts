@@ -38,7 +38,10 @@ import {
   loadLocalProducts,
   syncBootstrapData,
   readCachedBranchShifts,
-  writeCachedBranchShifts
+  writeCachedBranchShifts,
+  applyDeltaToCatalog,
+  applyDeltaToLocalDb,
+  type DeltaSyncPayload
 } from "./catalogSync";
 import {
   buildNewCartItem,
@@ -139,6 +142,15 @@ export class PosState {
   cashPaidInputEl = $state<HTMLInputElement | null>(null);
 
   isSyncingCatalog = $state(false);
+  lastDeltaSyncAt = $state<string | null>(null);
+  pendingCatalogPatch = $state<{
+    allCatalogProducts: Product[];
+    productMap: Map<string, Product>;
+    changedProductIds: string[];
+  } | null>(null);
+  private pendingRealtimeProductIds = new Set<string>();
+  private deltaSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private isFetchingDelta = false;
   isFullscreen = $state(false);
   isAltDown = $state(false);
   altPressStartTime = $state(0);
@@ -771,6 +783,7 @@ export class PosState {
       this.currentTransactionId = generateUuid();
     } finally {
       this.isCompletingCheckout = false;
+      this.flushPendingCatalogPatch();
     }
   }
 
@@ -950,6 +963,7 @@ export class PosState {
 
   async syncBootstrap(targetBranchId: string) {
     this.isSyncingCatalog = true;
+    const syncStartedAt = new Date().toISOString();
     try {
       const d = await syncBootstrapData(targetBranchId);
       if (d) {
@@ -1000,11 +1014,148 @@ export class PosState {
           this.allCatalogProducts = refreshed.allCatalogProducts;
           this.productMap = refreshed.productMap;
         }
+        this.lastDeltaSyncAt = syncStartedAt;
+        this.pendingCatalogPatch = null;
       } else {
         this.applyBranchShifts(readCachedBranchShifts(this.selectedBranchId));
       }
     } finally {
       this.isSyncingCatalog = false;
+    }
+  }
+
+  /**
+   * Terima sinyal SSE perubahan stok/produk dari server, debounce 1 detik agar
+   * mutasi faktur multi-item tidak memicu fetch berulang.
+   */
+  queueRealtimeStockUpdate(event: { branchId?: string | null; productIds?: string[] }) {
+    if (event.branchId && this.selectedBranchId && event.branchId !== this.selectedBranchId) {
+      return;
+    }
+    for (const id of event.productIds || []) {
+      if (id) this.pendingRealtimeProductIds.add(id);
+    }
+    if (this.deltaSyncTimer) {
+      clearTimeout(this.deltaSyncTimer);
+    }
+    this.deltaSyncTimer = setTimeout(() => {
+      this.deltaSyncTimer = null;
+      const queuedIds = Array.from(this.pendingRealtimeProductIds);
+      this.pendingRealtimeProductIds.clear();
+      this.syncCatalogDelta({
+        productIds: queuedIds.length > 0 ? queuedIds : undefined,
+        forceSince: queuedIds.length === 0
+      });
+    }, 900);
+  }
+
+  async syncCatalogDelta(opts: { productIds?: string[]; forceSince?: boolean } = {}) {
+    if (!networkStore.effectiveOnline || !this.selectedBranchId) return;
+    if (this.isFetchingDelta) {
+      for (const id of opts.productIds || []) {
+        if (id) this.pendingRealtimeProductIds.add(id);
+      }
+      return;
+    }
+
+    this.isFetchingDelta = true;
+    try {
+      const targetIds = opts.productIds && opts.productIds.length > 0 ? opts.productIds : undefined;
+      if (!this.lastDeltaSyncAt && !targetIds) {
+        await this.syncBootstrap(this.selectedBranchId);
+        return;
+      }
+
+      const sinceParam = opts.forceSince || !targetIds ? (this.lastDeltaSyncAt || undefined) : undefined;
+      const res = await api.pos.getDelta(this.selectedBranchId, sinceParam, targetIds);
+      if (!res?.success) return;
+
+      const delta = res as DeltaSyncPayload;
+      if (delta.serverTimestamp) {
+        this.lastDeltaSyncAt = delta.serverTimestamp;
+      }
+
+      const affected = [
+        ...(delta.affectedProductIds || []),
+        ...(delta.deletedProductIds || []),
+        ...(delta.updatedProducts || []).map((p: any) => p?.id).filter(Boolean),
+        ...(delta.updatedStocks || []).map((s) => s.productId),
+        ...(delta.updatedBatches || []).map((b) => b.productId)
+      ];
+      if (affected.length === 0) return;
+
+      // Update IndexedDB di latar belakang tanpa mengganggu layar kasir
+      await applyDeltaToLocalDb(delta);
+
+      // Gunakan pendingCatalogPatch sebagai baseline bila ada patch sebelumnya agar patch beruntun tidak saling menimpa
+      const baseCatalog = this.pendingCatalogPatch?.allCatalogProducts ?? this.allCatalogProducts;
+      const merged = applyDeltaToCatalog(baseCatalog, this.selectedBranchId, delta);
+      const combinedChangedIds = Array.from(
+        new Set([...(this.pendingCatalogPatch?.changedProductIds || []), ...merged.changedProductIds])
+      );
+      const nextPatch = {
+        allCatalogProducts: merged.allCatalogProducts,
+        productMap: merged.productMap,
+        changedProductIds: combinedChangedIds
+      };
+      const isBusyTypingOrPaying =
+        this.fastSearchQuery.trim().length > 0 || this.isCompletingCheckout;
+
+      if (isBusyTypingOrPaying) {
+        // Tunda penerapan ke array UI sampai kasir selesai mengetik/checkout agar dropdown tidak melompat
+        this.pendingCatalogPatch = nextPatch;
+      } else {
+        this.pendingCatalogPatch = null;
+        this.applyCatalogPatch(nextPatch);
+      }
+    } catch (err) {
+      console.warn("[POS] Gagal sync delta realtime (diabaikan dengan aman):", err);
+    } finally {
+      this.isFetchingDelta = false;
+      if (this.pendingRealtimeProductIds.size > 0 && !this.deltaSyncTimer) {
+        const queued = Array.from(this.pendingRealtimeProductIds);
+        this.pendingRealtimeProductIds.clear();
+        this.syncCatalogDelta({ productIds: queued });
+      }
+    }
+  }
+
+  flushPendingCatalogPatch() {
+    if (!this.pendingCatalogPatch) return;
+    if (this.fastSearchQuery.trim().length > 0 || this.isCompletingCheckout) return;
+    const patch = this.pendingCatalogPatch;
+    this.pendingCatalogPatch = null;
+    this.applyCatalogPatch(patch);
+  }
+
+  private applyCatalogPatch(patch: {
+    allCatalogProducts: Product[];
+    productMap: Map<string, Product>;
+    changedProductIds: string[];
+  }) {
+    this.allCatalogProducts = patch.allCatalogProducts;
+    this.productMap = patch.productMap;
+
+    // Sinkronkan hanya alokasi batch item keranjang yang produknya berubah (jangan ubah qty/harga yang sedang dilayani)
+    const changedSet = new Set(patch.changedProductIds);
+    let cartBatchesTouched = false;
+    for (const item of this.cart) {
+      if (item.isVoided || !changedSet.has(item.productId)) continue;
+      const updatedProd = patch.productMap.get(item.productId);
+      if (updatedProd) {
+        syncCartItemBatches(item, updatedProd);
+        cartBatchesTouched = true;
+      }
+    }
+    if (cartBatchesTouched) {
+      this.saveWorkspace();
+    }
+  }
+
+  disposeRealtime() {
+    if (this.deltaSyncTimer) {
+      clearTimeout(this.deltaSyncTimer);
+      this.deltaSyncTimer = null;
     }
   }
 }

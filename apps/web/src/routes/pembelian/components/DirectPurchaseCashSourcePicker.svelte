@@ -105,22 +105,6 @@
         <AlertCircle class="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
         <span class="font-semibold">{cashValidation.reason}</span>
       </div>
-      <div class="flex items-center gap-1.5 shrink-0">
-        <button
-          type="button"
-          onclick={() => (paymentAccount = "KAS_BRANKAS")}
-          class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-800 hover:bg-amber-50 font-bold text-[10px] cursor-pointer"
-        >
-          Pakai Kas Brankas
-        </button>
-        <button
-          type="button"
-          onclick={() => (paymentAccount = "BANK_TRANSFER")}
-          class="px-2.5 py-1 rounded-lg bg-white border border-blue-300 text-brand-blue-700 hover:bg-blue-50 font-bold text-[10px] cursor-pointer"
-        >
-          Pakai Transfer Bank
-        </button>
-      </div>
     </div>
   {:else if paymentAccount === "KAS_LACI" && drawerInfo?.isShiftOpen && cashValidation.allowed}
     <div class="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-800 flex items-center gap-2 text-[11px]">

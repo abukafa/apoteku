@@ -15,6 +15,7 @@ export interface LocalProduct {
   sideEffects?: string | null;
   rackLocation?: string | null;
   drugClass: string;
+  productType?: string;
   baseUnit: string;
   defaultPurchaseUnit?: string | null;
   referenceBuyPriceBase?: number;

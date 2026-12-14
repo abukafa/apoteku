@@ -1,9 +1,11 @@
 import { Elysia } from "elysia";
 import { posService } from "./pos.service.js";
+import { posRealtimeHub } from "./pos-realtime.js";
 import {
   BootstrapQuerySchema,
   SyncSalesBodySchema,
   DeltaSyncQuerySchema,
+  EventsQuerySchema,
   OpenShiftBodySchema,
   CloseShiftBodySchema,
   ActiveShiftQuerySchema
@@ -62,13 +64,96 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
     }
   )
   .get(
+    "/events",
+    ({ tenant, query, request }) => {
+      const targetBranchId = query.branch_id || tenant.branchId;
+      const encoder = new TextEncoder();
+      let unsubscribe: (() => void) | null = null;
+      let pingTimer: ReturnType<typeof setInterval> | null = null;
+      let closed = false;
+
+      const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        if (pingTimer) {
+          clearInterval(pingTimer);
+          pingTimer = null;
+        }
+        if (unsubscribe) {
+          unsubscribe();
+          unsubscribe = null;
+        }
+      };
+
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const safeEnqueue = (chunk: string) => {
+            if (closed) return;
+            try {
+              controller.enqueue(encoder.encode(chunk));
+            } catch {
+              cleanup();
+            }
+          };
+
+          safeEnqueue(
+            `event: connected\ndata: ${JSON.stringify({
+              branchId: targetBranchId,
+              version: posRealtimeHub.currentVersion,
+              serverTimestamp: new Date().toISOString()
+            })}\n\n`
+          );
+
+          unsubscribe = posRealtimeHub.subscribe(tenant.tenantId, targetBranchId, (evt) => {
+            safeEnqueue(`event: stock_changed\ndata: ${JSON.stringify(evt)}\n\n`);
+          });
+
+          pingTimer = setInterval(() => {
+            safeEnqueue(`: ping ${Date.now()}\n\n`);
+          }, 25000);
+
+          if (request.signal) {
+            request.signal.addEventListener("abort", () => {
+              cleanup();
+              try {
+                controller.close();
+              } catch {}
+            });
+          }
+        },
+        cancel() {
+          cleanup();
+        }
+      });
+
+      return new Response(stream, {
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+          "X-Accel-Buffering": "no"
+        }
+      });
+    },
+    {
+      query: EventsQuerySchema,
+      detail: {
+        tags: ["POS"],
+        summary: "Stream SSE Perubahan Stok & Katalog Real-Time",
+        description:
+          "Mendorong notifikasi delta ringan ke terminal kasir (/pos) setiap kali ada perubahan stok atau harga produk di server"
+      }
+    }
+  )
+  .get(
     "/sync-delta",
     async ({ tenant, query }) => {
       const targetBranchId = query.branch_id || tenant.branchId;
       return await posService.getDeltaSync(
         tenant.tenantId,
         targetBranchId,
-        query.since
+        query.since,
+        query.product_ids
       );
     },
     {
@@ -77,7 +162,7 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
         tags: ["POS"],
         summary: "Down-Sync Perubahan Data Delta",
         description:
-          "Mengambil perubahan master obat dan inventori sejak sinkronisasi terakhir"
+          "Mengambil perubahan master obat dan inventori sejak sinkronisasi terakhir atau berdasarkan product_ids tertentu"
       }
     }
   )

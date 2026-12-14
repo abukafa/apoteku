@@ -800,6 +800,8 @@ export class ConsignmentService {
       return {
         receiptId,
         receiptNumber,
+        tenantId,
+        branchId,
         itemsCount: createdItems.length,
         items: createdItems
       };
@@ -1079,6 +1081,9 @@ export class ConsignmentService {
       return {
         settlementId,
         settlementNumber,
+        tenantId: receipt.tenantId,
+        branchId: receipt.branchId,
+        productId: item.productId,
         receiptNumber: receipt.receiptNumber,
         soldQtySettled: soldQtyToSettle,
         returnedQty,
@@ -1242,7 +1247,10 @@ export class ConsignmentService {
         .where(eq(schema.consignmentReceipts.id, receipt.id));
 
       return {
-        receiptNumber: receipt.receiptNumber
+        receiptNumber: receipt.receiptNumber,
+        tenantId: receipt.tenantId,
+        branchId: receipt.branchId,
+        productIds: items.map((i) => i.productId)
       };
     });
   }

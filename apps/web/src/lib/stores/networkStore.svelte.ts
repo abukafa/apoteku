@@ -489,6 +489,13 @@ export class NetworkState {
       } else {
         this.lastSyncTime = new Date().toLocaleTimeString("id-ID");
         this.syncMessage = `${syncedOkCount} transaksi offline berhasil disinkronkan!`;
+        if (syncedOkCount > 0 && typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("apoteku:pos-sales-synced", {
+              detail: { branchId, syncedOkCount }
+            })
+          );
+        }
         alertStore.toast({
           title: "Sinkronisasi Berhasil",
           message: `${syncedOkCount} transaksi offline disinkronkan ke server.`,

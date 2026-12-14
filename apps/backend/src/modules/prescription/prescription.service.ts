@@ -1,6 +1,7 @@
 import { db, schema } from "@apoteku/db";
 import { eq, and, desc, asc, sql, inArray, or } from "drizzle-orm";
 import { generatePrescriptionNumber, calculateCartTotals } from "@apoteku/core";
+import { emitPosCatalogStockChange } from "../pos/pos-realtime.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -557,6 +558,16 @@ class PrescriptionService {
         }
       }
     });
+
+    const affectedProductIds = Array.from(new Set(itemsToInsert.map((i) => i.productId).filter(Boolean)));
+    if (affectedProductIds.length > 0) {
+      emitPosCatalogStockChange({
+        tenantId,
+        branchId,
+        productIds: affectedProductIds,
+        reason: "PRESCRIPTION_DISPENSE"
+      });
+    }
 
     const createdRecord = await this.getPrescriptionById(transactionId);
     return {

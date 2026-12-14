@@ -4,6 +4,8 @@
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
+  import { api } from "$lib/services/api";
 
   import { POS_CACHED_BRANCH_KEY, loadLocalProducts } from "./catalogSync";
   import { loadStoredHeldCarts, saveStoredHeldCarts } from "./cartOperations";
@@ -26,11 +28,23 @@
   const handleFullscreenChange = () => {
     pos.isFullscreen = typeof document !== "undefined" && !!document.fullscreenElement;
   };
+  const handleVisibilityRefresh = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "visible" && networkStore.effectiveOnline) {
+      pos.syncCatalogDelta({ forceSince: true });
+    }
+  };
+  const handleSalesSynced = () => {
+    pos.syncCatalogDelta({ forceSince: true });
+  };
 
   onMount(async () => {
     if (typeof document !== "undefined") {
       pos.isFullscreen = !!document.fullscreenElement;
       document.addEventListener("fullscreenchange", handleFullscreenChange);
+      document.addEventListener("visibilitychange", handleVisibilityRefresh);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("apoteku:pos-sales-synced", handleSalesSynced);
     }
 
     clockInterval = setInterval(() => {
@@ -62,10 +76,72 @@
     }
   });
 
+  // Terapkan pembaruan katalog yang ditahan segera setelah kasir selesai mengetik / checkout
+  $effect(() => {
+    const q = pos.fastSearchQuery.trim();
+    const busy = pos.isCompletingCheckout;
+    if (!q && !busy && pos.pendingCatalogPatch) {
+      pos.flushPendingCatalogPatch();
+    }
+  });
+
+  // Stream SSE real-time per cabang untuk auto-update stok & katalog kasir secara senyap
+  $effect(() => {
+    const branchId = pos.selectedBranchId;
+    const online = networkStore.effectiveOnline;
+    const isValidBranch = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(branchId || "");
+    if (!online || !isValidBranch) return;
+
+    const ac = new AbortController();
+    let active = true;
+    let backoffMs = 2000;
+    let hasConnectedOnce = false;
+
+    (async () => {
+      while (active && !ac.signal.aborted) {
+        try {
+          await api.pos.subscribeStockEvents(
+            branchId,
+            {
+              onConnected: () => {
+                backoffMs = 2000;
+                if (hasConnectedOnce) {
+                  pos.syncCatalogDelta({ forceSince: true });
+                }
+                hasConnectedOnce = true;
+              },
+              onStockChanged: (evt) => {
+                pos.queueRealtimeStockUpdate(evt);
+              }
+            },
+            ac.signal
+          );
+          if (!active || ac.signal.aborted) break;
+          await new Promise((r) => setTimeout(r, backoffMs));
+          backoffMs = Math.min(30000, backoffMs * 2);
+        } catch {
+          if (!active || ac.signal.aborted) break;
+          await new Promise((r) => setTimeout(r, backoffMs));
+          backoffMs = Math.min(30000, backoffMs * 2);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+      ac.abort();
+    };
+  });
+
   onDestroy(() => {
+    pos.disposeRealtime();
     if (clockInterval) clearInterval(clockInterval);
     if (typeof document !== "undefined") {
       document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      document.removeEventListener("visibilitychange", handleVisibilityRefresh);
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("apoteku:pos-sales-synced", handleSalesSynced);
     }
   });
 

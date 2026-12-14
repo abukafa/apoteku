@@ -2,6 +2,8 @@ import { localDb } from "@apoteku/db/client-indexeddb";
 import { api } from "$lib/services/api";
 import { networkStore } from "$lib/stores/networkStore.svelte";
 import type { Product, Branch, Customer, CashierShift, BranchShiftOption } from "./types";
+import { formatCatalogProduct, type DeltaSyncPayload } from "./deltaCatalog";
+export { applyDeltaToCatalog, type DeltaSyncPayload } from "./deltaCatalog";
 
 export const POS_CACHED_BRANCH_KEY = "apoteku_pos_cached_branch_id";
 export const POS_BRANCH_SHIFTS_CACHE_PREFIX = "apoteku_pos_branch_shifts_";
@@ -40,14 +42,7 @@ export async function loadLocalProducts(selectedBranchId: string): Promise<LoadL
     const batchMap = new Map<string, any[]>();
     for (const b of allBatches) {
       const list = batchMap.get(b.productId) || [];
-      list.push({
-        id: b.batchId,
-        batchNumber: b.batchNo || "NON-BATCH",
-        branchId: selectedBranchId,
-        expiryDate: b.expiredDate || "",
-        stock: b.qtyBase,
-        buyPrice: b.buyPrice
-      });
+      list.push(b);
       batchMap.set(b.productId, list);
     }
 
@@ -62,92 +57,8 @@ export async function loadLocalProducts(selectedBranchId: string): Promise<LoadL
 
     const productMap = new Map<string, Product>();
     const allCatalogProducts: Product[] = localItems.map((lp) => {
-      let productBatches = batchMap.get(lp.id);
       const realStock = branchStockMap.get(lp.id) ?? 0;
-      if (!productBatches || productBatches.length === 0) {
-        if (realStock > 0) {
-          productBatches = [
-            {
-              id: "batch-local-01",
-              batchNumber: "REGULER",
-              branchId: selectedBranchId,
-              expiryDate: "2029-12-31",
-              stock: realStock,
-              buyPrice: 0
-            }
-          ];
-        } else if (realStock < 0) {
-          productBatches = [
-            {
-              id: `deficit-${lp.id}`,
-              batchNumber: "PENDING-RECON",
-              branchId: selectedBranchId,
-              expiryDate: "(Defisit / Rekon)",
-              stock: realStock,
-              buyPrice: 0
-            }
-          ];
-        } else {
-          productBatches = [];
-        }
-      } else if (realStock < 0 && !productBatches.some((b) => b.batchNumber === "PENDING-RECON")) {
-        productBatches = [
-          ...productBatches,
-          {
-            id: `deficit-${lp.id}`,
-            batchNumber: "PENDING-RECON",
-            branchId: selectedBranchId,
-            expiryDate: "(Defisit / Rekon)",
-            stock: realStock,
-            buyPrice: 0
-          }
-        ];
-      }
-
-      const item: Product = {
-        id: lp.id,
-        sku: lp.sku,
-        barcode: lp.barcode || "",
-        name: lp.name,
-        genericName: lp.activeSubstance || undefined,
-        imageUrl: lp.imageUrl || null,
-        composition: lp.composition || "",
-        dosageForm: lp.dosageForm || "",
-        sideEffects: lp.sideEffects || "",
-        categoryId: "cat-1",
-        categoryName: "Obat Bebas & Terbatas",
-        drugClass: (lp.drugClass as any) || "OTC",
-        requiresPrescription: lp.drugClass === "ETHICAL" || lp.drugClass === "KERAS",
-        isConsignment: Boolean(lp.isConsignment),
-        manufacturer: "Generik",
-        baseUnit: lp.baseUnit,
-        defaultPurchaseUnit: lp.defaultPurchaseUnit || undefined,
-        referenceBuyPriceBase: Number(lp.referenceBuyPriceBase || 0),
-        totalStock: realStock,
-        systemStock: realStock,
-        description: lp.description || "",
-        indication: lp.indications || "",
-        dosage: lp.defaultDosage || "",
-        units: (() => {
-          const sellableUnits = (lp.units || []).filter((u) => u.isSellable !== false);
-          const activeUnits = sellableUnits.length > 0 ? sellableUnits : lp.units || [];
-          return activeUnits.map((u) => ({
-            unit: u.unitName,
-            multiplier: u.conversionFactor,
-            buyPrice: Number(u.buyPrice || 0),
-            isSellable: u.isSellable !== false,
-            isPurchaseUnit: Boolean(u.isPurchaseUnit),
-            prices: {
-              general: Math.round(Number(u.salePriceGeneral || 0)),
-              prescription: Math.round(Number(u.salePriceResep || u.salePriceGeneral || 0)),
-              wholesale: Math.round(Number(u.salePriceGrosir || u.salePriceGeneral || 0)),
-              delivery: Math.round(Number(u.salePriceDelivery || u.salePriceGeneral || 0)),
-              member: Math.round(Number(u.salePriceMember || u.salePriceGeneral || 0))
-            }
-          }));
-        })(),
-        batches: productBatches
-      };
+      const item = formatCatalogProduct(lp, selectedBranchId, batchMap.get(lp.id), realStock);
       productMap.set(item.id, item);
       return item;
     });
@@ -185,6 +96,7 @@ export async function syncBootstrapData(
 
     if (typeof window !== "undefined") {
       if (d.products && d.products.length > 0) {
+        const nowIso = new Date().toISOString();
         const dexieProds = d.products.map((p: any) => ({
           id: p.id,
           sku: p.sku,
@@ -200,13 +112,14 @@ export async function syncBootstrapData(
           sideEffects: p.sideEffects || null,
           rackLocation: p.rackLocation || "RAK-01",
           drugClass: p.drugClass,
+          productType: p.productType || "REGULAR",
           baseUnit: p.baseUnit,
           defaultPurchaseUnit: p.defaultPurchaseUnit || null,
           referenceBuyPriceBase: Number(p.referenceBuyPriceBase || 0),
           isConsignment: Boolean(p.isConsignment),
-          isActive: p.isActive,
+          isActive: p.isActive !== false,
           units: p.units || [],
-          updatedAt: new Date().toISOString()
+          updatedAt: p.updatedAt || nowIso
         }));
         await localDb.products.clear();
         await localDb.products.bulkPut(dexieProds);
@@ -252,5 +165,93 @@ export async function syncBootstrapData(
   } catch (err) {
     console.warn("[POS] Gagal bootstrap dari server:", err);
     return null;
+  }
+}
+
+/**
+ * Sinkronkan hanya produk/stok yang berubah ke IndexedDB lokal tanpa clear() seluruh katalog.
+ */
+export async function applyDeltaToLocalDb(delta: DeltaSyncPayload): Promise<void> {
+  if (typeof window === "undefined") return;
+  const affectedIds = Array.from(
+    new Set([
+      ...(delta.affectedProductIds || []),
+      ...(delta.deletedProductIds || []),
+      ...(delta.updatedProducts || []).map((p) => p?.id).filter(Boolean),
+      ...(delta.updatedStocks || []).map((s) => s.productId),
+      ...(delta.updatedBatches || []).map((b) => b.productId)
+    ])
+  );
+  if (affectedIds.length === 0) return;
+
+  try {
+    const nowIso = delta.serverTimestamp || new Date().toISOString();
+    const deletedIds = delta.deletedProductIds || [];
+
+    await localDb.transaction("rw", localDb.products, localDb.branchStocks, localDb.batchStocks, async () => {
+      if (deletedIds.length > 0) {
+        await localDb.products.bulkDelete(deletedIds);
+      }
+
+      if (delta.updatedProducts && delta.updatedProducts.length > 0) {
+        const dexieProds = delta.updatedProducts.map((p: any) => ({
+          id: p.id,
+          sku: p.sku,
+          barcode: p.barcode || null,
+          name: p.name,
+          imageUrl: p.imageUrl || null,
+          description: p.description || null,
+          composition: p.composition || null,
+          activeSubstance: p.activeSubstance || null,
+          dosageForm: p.dosageForm || null,
+          defaultDosage: p.defaultDosage || null,
+          indications: p.indications || null,
+          sideEffects: p.sideEffects || null,
+          rackLocation: p.rackLocation || "RAK-01",
+          drugClass: p.drugClass,
+          productType: p.productType || "REGULAR",
+          baseUnit: p.baseUnit,
+          defaultPurchaseUnit: p.defaultPurchaseUnit || null,
+          referenceBuyPriceBase: Number(p.referenceBuyPriceBase || 0),
+          isConsignment: Boolean(p.isConsignment),
+          isActive: p.isActive !== false,
+          units: p.units || [],
+          updatedAt: p.updatedAt || nowIso
+        }));
+        await localDb.products.bulkPut(dexieProds);
+      }
+
+      await localDb.branchStocks.where("productId").anyOf(affectedIds).delete();
+      if (delta.updatedStocks && delta.updatedStocks.length > 0) {
+        await localDb.branchStocks.bulkPut(
+          delta.updatedStocks.map((s) => ({
+            productId: s.productId,
+            locationId: s.locationId,
+            totalQtyBase: Number(s.totalQtyBase || 0),
+            unbatchedQtyBase: Number(s.unbatchedQtyBase || 0),
+            updatedAt: s.updatedAt || nowIso
+          }))
+        );
+      }
+
+      await localDb.batchStocks.where("productId").anyOf(affectedIds).delete();
+      if (delta.updatedBatches && delta.updatedBatches.length > 0) {
+        await localDb.batchStocks.bulkPut(
+          delta.updatedBatches.map((b) => ({
+            id: `${b.locationId}_${b.productId}_${b.batchId}`,
+            productId: b.productId,
+            locationId: b.locationId,
+            batchId: b.batchId,
+            batchNo: b.batchNo || "BATCH-REG",
+            expiredDate: b.expiredDate || "2029-12-31",
+            qtyBase: Number(b.qtyBase || 0),
+            buyPrice: Number(b.buyPrice || 0),
+            updatedAt: b.updatedAt || nowIso
+          }))
+        );
+      }
+    });
+  } catch (err) {
+    console.warn("[POS] Gagal menerapkan sync-delta ke IndexedDB:", err);
   }
 }

@@ -67,7 +67,12 @@ export const SyncSalesBodySchema = t.Object({
 
 export const DeltaSyncQuerySchema = t.Object({
   branch_id: t.Optional(t.String()),
-  since: t.Optional(t.String())
+  since: t.Optional(t.String()),
+  product_ids: t.Optional(t.String({ description: "Daftar UUID produk terpisah koma untuk refresh delta terarah" }))
+});
+
+export const EventsQuerySchema = t.Object({
+  branch_id: t.Optional(t.String({ description: "Target Branch UUID untuk filter stream stok kasir" }))
 });
 
 export const OpenShiftBodySchema = t.Object({

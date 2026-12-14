@@ -3,6 +3,7 @@ import { db, schema } from "@apoteku/db";
 import { eq, ne, and, desc, asc, gt, sql, inArray, or, ilike, isNull } from "drizzle-orm";
 import { generateAdjustmentNumber, calculateStockDifference } from "@apoteku/core";
 import { resolveUnbatchedAfterPhysicalAdjust } from "./reconciliation.service.js";
+import { emitPosCatalogStockChange } from "../pos/pos-realtime.js";
 
 // Helper konversi branch identifier (UUID, "1", "HF1", dll) ke Branch UUID valid
 async function resolveBranchId(branchParam?: string): Promise<string | undefined> {
@@ -555,7 +556,8 @@ async function executeRecordOpname({
       return {
         adjustment: createdAdjustment,
         itemsCount: insertedItems.length,
-        supersededDocs
+        supersededDocs,
+        productIds: Array.from(new Set(insertedItems.map((i) => i.productId)))
       };
     });
 
@@ -570,6 +572,13 @@ async function executeRecordOpname({
         data: result
       };
     }
+
+    emitPosCatalogStockChange({
+      tenantId: result.adjustment.tenantId,
+      branchId: result.adjustment.branchId,
+      productIds: result.productIds,
+      reason: "OPNAME_ADJUST"
+    });
 
     return {
       success: true,
@@ -1406,6 +1415,13 @@ export const opnameRoutes = new Elysia({ prefix: "/api/inventory" })
         supersededDocs.length > 0
           ? ` ${supersededDocs.length} dokumen pending duplikat (${supersededDocs.join(", ")}) otomatis dibatalkan agar tidak terjadi pemotongan stok ganda.`
           : "";
+
+      emitPosCatalogStockChange({
+        tenantId: adjustment.tenantId,
+        branchId: adjustment.branchId,
+        productIds: items.map((i) => i.productId),
+        reason: "OPNAME_APPROVE"
+      });
 
       return {
         success: true,

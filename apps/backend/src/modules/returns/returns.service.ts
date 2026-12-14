@@ -2,6 +2,7 @@ import { db, schema } from "@apoteku/db";
 import { eq, and, desc, sql } from "drizzle-orm";
 import { generateSalesReturnNumber, generatePurchaseReturnNumber } from "@apoteku/core";
 import { applyStockInflowWithReconciliation } from "../inventory/reconciliation.service.js";
+import { emitPosCatalogStockChange } from "../pos/pos-realtime.js";
 
 export interface ReplacementItem {
   productId: string;
@@ -591,6 +592,19 @@ class ReturnsService {
       shiftNumber: activeShift?.shiftNumber || null
     };
 
+    const affectedProductIds = [
+      ...(validProductId ? [validProductId] : []),
+      ...((payload.replacementItems || []).map((it) => it.productId).filter(Boolean))
+    ];
+    if (affectedProductIds.length > 0) {
+      emitPosCatalogStockChange({
+        tenantId,
+        branchId: payload.branchId,
+        productIds: affectedProductIds,
+        reason: "CUSTOMER_RETURN"
+      });
+    }
+
     return {
       success: true,
       message: `Retur penjualan ${returnNumber} berhasil disimpan. ${
@@ -770,6 +784,15 @@ class ReturnsService {
       status: "SENT_TO_SUPPLIER" as const,
       pic: payload.pic || "apt. Hafidz Nurul"
     };
+
+    if (validProductId) {
+      emitPosCatalogStockChange({
+        tenantId,
+        branchId: payload.branchId,
+        productIds: [validProductId],
+        reason: "SUPPLIER_RETURN"
+      });
+    }
 
     return {
       success: true,
@@ -1043,6 +1066,13 @@ class ReturnsService {
           notes: `Penerimaan Barang Pengganti Retur PBF (${existing.returnNumber}): ${existing.qty} ${existing.unit} (${qtyBase} satuan dasar) - Tukar Batch Baru${reconNote}`,
           createdBy: crypto.randomUUID(),
           createdAt: now
+        });
+
+        emitPosCatalogStockChange({
+          tenantId: existing.tenantId,
+          branchId: existing.branchId,
+          productIds: [existing.productId],
+          reason: "SUPPLIER_RETURN_REPLACEMENT"
         });
       }
     }

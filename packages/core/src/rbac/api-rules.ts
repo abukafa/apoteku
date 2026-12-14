@@ -32,6 +32,8 @@ export const API_ACCESS_RULES: ApiRule[] = [
     ] as const,
     description: "Bootstrap data katalog produk, batch, dan stok cabang"
   },
+  { pathPrefix: "/pos/events", method: "GET", requiredPermission: ["pos:access", "pos:checkout", "inventory:read"] as const, description: "Stream SSE realtime perubahan stok dan produk POS" },
+  { pathPrefix: "/pos/sync-delta", method: "GET", requiredPermission: ["pos:access", "pos:checkout", "inventory:read"] as const, description: "Down-sync perubahan delta produk, batch, dan stok cabang" },
   { pathPrefix: "/pos/parked", requiredPermission: ["pos:access", "pos:checkout", "sales:read"] as const, description: "Ambil draft transaksi parkir" },
   { pathPrefix: "/pos/drafts", requiredPermission: ["pos:access", "pos:checkout", "sales:read"] as const, description: "Ambil daftar draft transaksi kasir" },
   { pathPrefix: "/pos/sync-sales", method: "POST", requiredPermission: "pos:checkout", description: "Sinkronisasi penjualan kasir" },

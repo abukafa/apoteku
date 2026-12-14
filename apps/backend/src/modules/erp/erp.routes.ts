@@ -9,6 +9,7 @@ import {
   resolveShiftName
 } from "@apoteku/core";
 import { consignmentService } from "./consignment.service.js";
+import { emitPosCatalogStockChange } from "../pos/pos-realtime.js";
 import { applyStockInflowWithReconciliation } from "../inventory/reconciliation.service.js";
 import { syncCatalogPricesFromPurchaseItem } from "./purchase-price-sync.service.js";
 import {
@@ -744,6 +745,13 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         return p;
       });
 
+      emitPosCatalogStockChange({
+        tenantId: created.tenantId,
+        branchId: null,
+        productIds: [created.id],
+        reason: "PRODUCT_CREATE"
+      });
+
       return {
         success: true,
         message: `Produk "${created.name}" berhasil ditambahkan ke database.`,
@@ -865,6 +873,13 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         return p;
       });
 
+      emitPosCatalogStockChange({
+        tenantId: existing.tenantId,
+        branchId: null,
+        productIds: [updated.id],
+        reason: "PRODUCT_UPDATE"
+      });
+
       return {
         success: true,
         message: `Produk "${updated.name}" berhasil diperbarui.`,
@@ -916,6 +931,13 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           .set({ isActive: false, updatedAt: new Date() })
           .where(eq(schema.products.id, params.id));
 
+        emitPosCatalogStockChange({
+          tenantId: existing.tenantId,
+          branchId: null,
+          productIds: [params.id],
+          reason: "PRODUCT_DELETE"
+        });
+
         return {
           success: true,
           action: "soft_deleted",
@@ -924,6 +946,12 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
       }
 
       await db.delete(schema.products).where(eq(schema.products.id, params.id));
+      emitPosCatalogStockChange({
+        tenantId: existing.tenantId,
+        branchId: null,
+        productIds: [params.id],
+        reason: "PRODUCT_DELETE"
+      });
       return {
         success: true,
         action: "hard_deleted",
@@ -1771,6 +1799,13 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           })
           .where(eq(schema.salesTransactions.id, transactionId));
 
+        emitPosCatalogStockChange({
+          tenantId: trx.tenantId,
+          branchId: trx.branchId,
+          productIds: items.map((it) => it.productId),
+          reason: "SALES_VOID"
+        });
+
         return {
           success: true,
           message: `Transaksi nota ${trx.invoiceNo} berhasil dibatalkan (VOID). Saldo stok telah dipulihkan ke batch apotek.`
@@ -2077,12 +2112,14 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
       const now = new Date();
       let restoredPoStatus: string | null = null;
       let restoredPoNumber: string | null = null;
+      let voidedProductIds: string[] = [];
 
       await db.transaction(async (tx) => {
         const items = await tx
           .select()
           .from(schema.purchaseInvoiceItems)
           .where(eq(schema.purchaseInvoiceItems.invoiceId, invoice.id));
+        voidedProductIds = items.map((it) => it.productId);
 
         // 1. Validasi stok batch mencukupi sebelum menarik stok (cegah void faktur yang sudah terjual)
         for (const item of items) {
@@ -2290,6 +2327,13 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
       const poSuffix = restoredPoNumber
         ? ` dan status ${restoredPoNumber} dikembalikan ke ${restoredPoStatus}.`
         : ".";
+
+      emitPosCatalogStockChange({
+        tenantId: invoice.tenantId,
+        branchId: invoice.branchId,
+        productIds: voidedProductIds,
+        reason: "PURCHASE_VOID"
+      });
 
       return {
         success: true,
@@ -2808,8 +2852,19 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
 
         return {
           invoice: createdInvoice,
-          itemsCount: insertedItems.length
+          itemsCount: insertedItems.length,
+          productIds: insertedItems.map((it) => it.productId)
         };
+      });
+
+      const hasCatalogPriceUpdate = Array.isArray(body.items)
+        ? body.items.some((it: any) => Boolean(it?.updateHna || it?.updateSellingPrices || it?.syncHnaCatalog))
+        : false;
+      emitPosCatalogStockChange({
+        tenantId,
+        branchId: hasCatalogPriceUpdate ? null : branchId,
+        productIds: result.productIds,
+        reason: "PURCHASE_IN"
       });
 
       return {
@@ -3216,6 +3271,12 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
   .post("/consignments", async ({ body }: { body: any }) => {
     try {
       const result = await consignmentService.createConsignment(body);
+      emitPosCatalogStockChange({
+        tenantId: result.tenantId,
+        branchId: result.branchId,
+        productIds: (result.items || []).map((i: any) => i.productId),
+        reason: "CONSIGNMENT_IN"
+      });
       return {
         success: true,
         message: `Penerimaan titipan konsinyasi ${result.receiptNumber} (${result.itemsCount} item) berhasil disimpan & stok jual langsung bertambah.`,
@@ -3230,6 +3291,12 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
   .post("/consignments/:id/settle", async ({ params, body }: { params: { id: string }; body: any }) => {
     try {
       const result = await consignmentService.settleConsignment(params.id, body || {});
+      emitPosCatalogStockChange({
+        tenantId: result.tenantId,
+        branchId: result.branchId,
+        productIds: [result.productId],
+        reason: "CONSIGNMENT_SETTLE"
+      });
       return {
         success: true,
         message: `Setoran konsinyasi ${result.settlementNumber} berhasil dicatat (${result.soldQtySettled} terjual dibayar${result.returnedQty > 0 ? `, ${result.returnedQty} diretur` : ""}).`,
@@ -3244,6 +3311,12 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
   .delete("/consignments/:id", async ({ params }: { params: { id: string } }) => {
     try {
       const result = await consignmentService.deleteConsignment(params.id);
+      emitPosCatalogStockChange({
+        tenantId: result.tenantId,
+        branchId: result.branchId,
+        productIds: result.productIds,
+        reason: "CONSIGNMENT_VOID"
+      });
       return {
         success: true,
         message: `Titipan konsinyasi ${result.receiptNumber} berhasil dibatalkan & saldo stok telah ditarik kembali.`
@@ -3542,6 +3615,13 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         return { id: bundleProductId, name, sku };
       });
 
+      emitPosCatalogStockChange({
+        tenantId: activeTenant,
+        branchId: null,
+        productIds: [result.id],
+        reason: "BUNDLE_UPDATE"
+      });
+
       return {
         success: true,
         message: `Paket produk "${result.name}" berhasil disimpan.`,
@@ -3553,9 +3633,18 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
   })
 
   // 9C. HAPUS PAKET BUNDLING
-  .delete("/bundles/:id", async ({ params }: { params: { id: string } }) => {
+  .delete("/bundles/:id", async ({ tenantId, params }: { tenantId?: string; params: { id: string } }) => {
     try {
-      await db.delete(schema.products).where(eq(schema.products.id, params.id));
+      const [deleted] = await db
+        .delete(schema.products)
+        .where(eq(schema.products.id, params.id))
+        .returning({ tenantId: schema.products.tenantId });
+      emitPosCatalogStockChange({
+        tenantId: deleted?.tenantId || tenantId || null,
+        branchId: null,
+        productIds: [params.id],
+        reason: "BUNDLE_UPDATE"
+      });
       return {
         success: true,
         message: "Paket berhasil dihapus."

@@ -495,5 +495,13 @@ describe("RBAC Engine - Navigation Menu Filtering", () => {
     expect(canAccessRoute("GUEST", "/stok").allowed).toBe(false);
     expect(canAccessRoute("GUEST", "/stok", ["inventory:read"]).allowed).toBe(true);
     expect(canAccessApi("GUEST", "/pos/bootstrap", "GET", ["inventory:read"]).allowed).toBe(true);
+
+    // 6. Realtime SSE POS Events & Sync Delta RBAC (positif & negatif)
+    expect(canAccessApi("CASHIER", "/pos/events", "GET").allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/pos/sync-delta", "GET").allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/pos/events", "GET").allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/pos/events", "GET").allowed).toBe(false);
+    expect(canAccessApi("GUEST", "/pos/events", "GET").allowed).toBe(false);
+    expect(canAccessApi("GUEST", "/pos/sync-delta", "GET").allowed).toBe(false);
   });
 });

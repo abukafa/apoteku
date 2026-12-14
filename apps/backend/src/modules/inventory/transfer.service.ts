@@ -2,6 +2,7 @@ import { db, schema } from "@apoteku/db";
 import { eq, and, desc, asc, sql, inArray } from "drizzle-orm";
 import { generateTransferNumber } from "@apoteku/core";
 import { applyStockInflowWithReconciliation } from "./reconciliation.service.js";
+import { emitPosCatalogStockChange } from "../pos/pos-realtime.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -1167,10 +1168,22 @@ class TransferService {
         transferId,
         transferNumber,
         status,
+        tenantId,
+        sourceBranchId: fromBranch.id,
+        productIds: itemsToInsert.map((it) => it.productId),
         fromBranchName: fromBranch.name,
         toBranchName: toBranch.name
       };
     });
+
+    if (resultId.status === "IN_TRANSIT" && resultId.productIds.length > 0) {
+      emitPosCatalogStockChange({
+        tenantId: resultId.tenantId,
+        branchId: resultId.sourceBranchId,
+        productIds: resultId.productIds,
+        reason: "TRANSFER_OUT"
+      });
+    }
 
     const formatted = await this.getTransferByIdFormatted(resultId.transferId);
 
@@ -1358,7 +1371,10 @@ class TransferService {
         alreadyReceived: false,
         anyDiff,
         rtbNo,
-        transferId: transfer.id
+        transferId: transfer.id,
+        tenantId: transfer.tenantId,
+        destBranchId: transfer.destBranchId,
+        productIds: Array.from(new Set(items.map((it) => it.productId)))
       };
     });
 
@@ -1369,6 +1385,13 @@ class TransferService {
         message: "Pengiriman ini sudah diverifikasi sebelumnya"
       };
     }
+
+    emitPosCatalogStockChange({
+      tenantId: txResult.tenantId,
+      branchId: txResult.destBranchId,
+      productIds: txResult.productIds || [],
+      reason: "TRANSFER_IN"
+    });
 
     const formatted = await this.getTransferByIdFormatted(txResult.transferId);
 
@@ -1512,14 +1535,24 @@ class TransferService {
         })
         .where(eq(schema.stockTransfers.id, transfer.id));
 
-      return transfer;
+      return {
+        transfer,
+        productIds: rebuiltItems.map((it) => it.productId)
+      };
     });
 
-    const formatted = await this.getTransferByIdFormatted(dispatched.id);
+    emitPosCatalogStockChange({
+      tenantId: dispatched.transfer.tenantId,
+      branchId: dispatched.transfer.sourceBranchId,
+      productIds: dispatched.productIds,
+      reason: "TRANSFER_OUT"
+    });
+
+    const formatted = await this.getTransferByIdFormatted(dispatched.transfer.id);
 
     return {
       success: true,
-      message: `Surat jalan ${dispatched.transferNumber} telah diberangkatkan & stok cabang pengirim dipotong`,
+      message: `Surat jalan ${dispatched.transfer.transferNumber} telah diberangkatkan & stok cabang pengirim dipotong`,
       data: formatted
     };
   }

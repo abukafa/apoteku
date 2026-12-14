@@ -147,10 +147,96 @@ export const api = {
         body: JSON.stringify(payload)
       });
     },
-    async getDelta(branchId: string, since?: string) {
+    async getDelta(branchId: string, since?: string, productIds?: string[]) {
       const params = new URLSearchParams({ branch_id: branchId });
       if (since) params.append("since", since);
+      if (productIds && productIds.length > 0) {
+        params.append("product_ids", productIds.join(","));
+      }
       return await apiFetch<any>(`/api/pos/sync-delta?${params.toString()}`, { branchId });
+    },
+    async subscribeStockEvents(
+      branchId: string,
+      handlers: {
+        onConnected?: (data: any) => void;
+        onStockChanged: (data: {
+          branchId?: string | null;
+          productIds?: string[];
+          reason?: string;
+          version?: number;
+          serverTimestamp?: string;
+        }) => void;
+        onError?: (err: unknown) => void;
+      },
+      signal?: AbortSignal
+    ): Promise<void> {
+      const reqHeaders: Record<string, string> = {
+        Accept: "text/event-stream",
+        ...getStoredAuthHeaders(),
+        "x-branch-id": branchId
+      };
+      const url = `${API_BASE_URL}/api/pos/events?branch_id=${encodeURIComponent(branchId)}`;
+      const res = await fetch(url, {
+        method: "GET",
+        headers: reqHeaders,
+        signal,
+        cache: "no-store"
+      });
+
+      if (!res.ok || !res.body) {
+        const errorText = await res.text().catch(() => res.statusText || "SSE connection failed");
+        throw humanizeApiError(res.status, res.statusText, errorText);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let eventName = "message";
+      let dataLines: string[] = [];
+
+      const flushEvent = () => {
+        if (dataLines.length === 0) {
+          eventName = "message";
+          return;
+        }
+        const raw = dataLines.join("\n");
+        dataLines = [];
+        try {
+          const parsed = JSON.parse(raw);
+          if (eventName === "connected") {
+            handlers.onConnected?.(parsed);
+          } else if (eventName === "stock_changed" || parsed?.type === "stock_changed") {
+            handlers.onStockChanged(parsed);
+          }
+        } catch (err) {
+          handlers.onError?.(err);
+        }
+        eventName = "message";
+      };
+
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop() ?? "";
+          for (const line of lines) {
+            if (line === "") {
+              flushEvent();
+            } else if (line.startsWith(":")) {
+              // Keep-alive heartbeat comment
+            } else if (line.startsWith("event:")) {
+              eventName = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              dataLines.push(line.slice(5).trimStart());
+            }
+          }
+        }
+        flushEvent();
+      } finally {
+        reader.releaseLock();
+      }
     },
     async getActiveShift(branchId?: string) {
       const query = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";

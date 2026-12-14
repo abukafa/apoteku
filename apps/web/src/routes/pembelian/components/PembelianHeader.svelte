@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ShoppingBag, Plus, FileText, Store } from "lucide-svelte";
+  import { ShoppingBag, Plus, FileText, Store, Banknote } from "lucide-svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
@@ -8,9 +8,10 @@
   let {
     branches = [],
     selectedBranchId = $bindable("1"),
-    canCreatePO = true,
-    canReceiveInvoice = true,
+    canCreatePO = false,
+    canReceiveInvoice = false,
     onOpenAddSp,
+    onOpenDirectPurchase,
     onOpenInputInvoice
   }: {
     branches: any[];
@@ -18,6 +19,7 @@
     canCreatePO?: boolean;
     canReceiveInvoice?: boolean;
     onOpenAddSp: () => void;
+    onOpenDirectPurchase: () => void;
     onOpenInputInvoice: () => void;
   } = $props();
 </script>
@@ -43,6 +45,15 @@
         {/if}
 
         {#if canReceiveInvoice}
+          <button
+            type="button"
+            onclick={onOpenDirectPurchase}
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+          >
+            <Banknote class="w-4 h-4" />
+            <span>Pembelian Langsung</span>
+          </button>
+
           <button
             type="button"
             onclick={onOpenInputInvoice}

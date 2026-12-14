@@ -573,11 +573,29 @@ class FinanceService {
       }
     }
 
-    const totalDebtPaidBank = recentDebtPayments.reduce((sum, p) => sum + p.amountPaid, 0);
+    let debtPaidLaci = 0;
+    let debtPaidBrankas = 0;
+    let debtPaidBank = 0;
+    for (const p of recentDebtPayments) {
+      const method = (p.paymentMethod || "").toUpperCase();
+      if (method.includes("BRANKAS")) {
+        debtPaidBrankas += p.amountPaid;
+      } else if (
+        method.includes("BCA") ||
+        method.includes("TRANSFER") ||
+        method.includes("BANK") ||
+        method.includes("BRI") ||
+        method.includes("MANDIRI")
+      ) {
+        debtPaidBank += p.amountPaid;
+      } else {
+        debtPaidLaci += p.amountPaid;
+      }
+    }
 
-    const kasLaci = Math.max(0, posCashTotal + cashInLaci - cashOutLaci);
-    const kasBrankas = Math.max(0, cashInBrankas - cashOutBrankas);
-    const bankBalance = Math.max(0, posOtherNonCash + cashInBank - totalDebtPaidBank - cashOutBank);
+    const kasLaci = Math.max(0, posCashTotal + cashInLaci - cashOutLaci - debtPaidLaci);
+    const kasBrankas = Math.max(0, cashInBrankas - cashOutBrankas - debtPaidBrankas);
+    const bankBalance = Math.max(0, posOtherNonCash + cashInBank - debtPaidBank - cashOutBank);
     const totalKasBank = kasLaci + kasBrankas + bankBalance;
 
     // 5. Susun Seluruh Entri Riwayat Kas (Entries)

@@ -1,7 +1,7 @@
 import { schema } from "@apoteku/db";
 import { eq } from "drizzle-orm";
 import {
-  calculatePriceGrowth,
+  calculatePriceGrowthFromCatalog,
   calculateProportionalSalePrices
 } from "@apoteku/core";
 
@@ -10,13 +10,15 @@ export interface SyncPurchaseItemCatalogPricesParams {
   invoiceUnitName: string;
   conversionFactor: number;
   buyPrice: number;
-  priceGrowthAmount: number;
+  discountPercent?: number;
+  discount2Percent?: number;
   updateCatalogHna: boolean;
   updateSalePriceByMargin: boolean;
   prodUnits: Array<typeof schema.productUnits.$inferSelect>;
 }
 
 export interface SyncPurchaseItemCatalogPricesResult {
+  oldCatalogBuyPrice: number;
   priceGrowthAmount: number;
   priceGrowthPercent: number;
   newCatalogBuyPrice: number;
@@ -25,11 +27,11 @@ export interface SyncPurchaseItemCatalogPricesResult {
 }
 
 /**
- * Menghitung Grow Harga / Grow (%) untuk item faktur pembelian dan — HANYA jika
- * updateCatalogHna === true — menyinkronkan HNA baru ke products.referenceBuyPriceBase
- * serta product_units.buyPrice (dan opsional menyesuaikan 5 tier HJA mempertahankan margin lama).
+ * Menghitung Grow Harga (Rp) dan Grow (%) secara authoritative dari perbandingan:
+ *   HNA Beli Netto (buyPrice faktur setelah diskon) vs HNA Katalog Lama (product_units / products.referenceBuyPriceBase).
  *
- * Nilai faktur / hutang PBF / HPP batch TIDAK disentuh fungsi ini agar akuntansi tetap akurat.
+ * Jika updateCatalogHna === true, langsung menyinkronkan HNA Katalog ke HNA Beli Netto faktur (TANPA double-counting)
+ * serta opsional menskalakan 5 tier Harga Jual (HJA) mempertahankan margin % lama.
  */
 export async function syncCatalogPricesFromPurchaseItem(
   tx: any,
@@ -40,16 +42,49 @@ export async function syncCatalogPricesFromPurchaseItem(
     invoiceUnitName,
     conversionFactor,
     buyPrice,
-    priceGrowthAmount,
+    discountPercent = 0,
+    discount2Percent = 0,
     updateCatalogHna,
     updateSalePriceByMargin,
     prodUnits
   } = params;
 
-  const growth = calculatePriceGrowth(buyPrice, priceGrowthAmount);
+  const safeFactor = Math.max(1, Number(conversionFactor) || 1);
+  const invoiceUnitUpper = String(invoiceUnitName || "").trim().toUpperCase();
+
+  // Resolusi HNA Katalog Lama secara authoritative dari DB sebelum pembaruan
+  const matchedUnit = prodUnits.find(
+    (pu) => String(pu.unitName || "").trim().toUpperCase() === invoiceUnitUpper
+  );
+  let oldCatalogBuyPrice = Number(matchedUnit?.buyPrice || 0);
+
+  if (oldCatalogBuyPrice <= 0) {
+    const baseUnitRow = prodUnits.find((pu) => pu.isBaseUnit && Number(pu.buyPrice || 0) > 0);
+    if (baseUnitRow) {
+      oldCatalogBuyPrice = Math.round(Number(baseUnitRow.buyPrice) * safeFactor);
+    } else {
+      const [prodRow] = await tx
+        .select({ referenceBuyPriceBase: schema.products.referenceBuyPriceBase })
+        .from(schema.products)
+        .where(eq(schema.products.id, productId))
+        .limit(1);
+      const refBase = Number(prodRow?.referenceBuyPriceBase || 0);
+      if (refBase > 0) {
+        oldCatalogBuyPrice = Math.round(refBase * safeFactor);
+      }
+    }
+  }
+
+  const growth = calculatePriceGrowthFromCatalog(
+    oldCatalogBuyPrice,
+    buyPrice,
+    discountPercent,
+    discount2Percent
+  );
 
   if (!updateCatalogHna || growth.newCatalogHna <= 0) {
     return {
+      oldCatalogBuyPrice,
       priceGrowthAmount: growth.growPrice,
       priceGrowthPercent: growth.growPercent,
       newCatalogBuyPrice: growth.newCatalogHna,
@@ -58,7 +93,6 @@ export async function syncCatalogPricesFromPurchaseItem(
     };
   }
 
-  const safeFactor = Math.max(1, Number(conversionFactor) || 1);
   const newCatalogCostPerBase = growth.newCatalogHna / safeFactor;
 
   await tx
@@ -69,7 +103,6 @@ export async function syncCatalogPricesFromPurchaseItem(
     })
     .where(eq(schema.products.id, productId));
 
-  const invoiceUnitUpper = String(invoiceUnitName || "").trim().toUpperCase();
   let anySalePriceUpdated = false;
 
   for (const pu of prodUnits) {
@@ -110,6 +143,7 @@ export async function syncCatalogPricesFromPurchaseItem(
   }
 
   return {
+    oldCatalogBuyPrice,
     priceGrowthAmount: growth.growPrice,
     priceGrowthPercent: growth.growPercent,
     newCatalogBuyPrice: growth.newCatalogHna,

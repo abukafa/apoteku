@@ -77,7 +77,7 @@
     </label>
 
     <span class="text-[10px] text-slate-500">
-      Tagihan &amp; hutang PBF tetap dari HNA Beli Faktur • HNA Baru = HNA Beli + Grow Harga
+      Grow = HNA Beli Netto (setelah diskon) − HNA Katalog • Katalog diperbarui sesuai HNA Beli Netto
     </span>
   </div>
 </div>

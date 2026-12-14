@@ -26,8 +26,15 @@
     <div class="bg-white/95 backdrop-blur-xl rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-white/80 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto max-h-[92vh] overflow-y-auto scrollbar-minimalist">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <div>
-          <div class="font-mono font-bold text-brand-blue text-xs">{invoice.invoiceNumber}</div>
-          <div class="font-bold text-slate-900 text-sm">{invoice.supplierName}</div>
+          <div class="flex items-center gap-2">
+            <span class="font-mono font-bold {invoice.isCredit === false ? 'text-emerald-700' : 'text-brand-blue'} text-xs">{invoice.invoiceNumber}</span>
+            {#if invoice.isCredit === false}
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                Pembelian Langsung (Lunas)
+              </span>
+            {/if}
+          </div>
+          <div class="font-bold text-slate-900 text-sm mt-0.5">{invoice.supplierName}</div>
         </div>
         <button
           onclick={() => (open = false)}
@@ -41,8 +48,21 @@
       <div class="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
         <div>Cabang: <strong>{invoice.branchName}</strong></div>
         <div>Petugas: <strong>{invoice.receivedByName || "Petugas Gudang"}</strong></div>
-        <div>Tgl Faktur: <strong class="font-mono">{invoice.invoiceDate}</strong></div>
-        <div>Jatuh Tempo: <strong class="font-mono text-brand-red-600">{invoice.dueDate}</strong></div>
+        <div>{invoice.isCredit === false ? "Tgl Pembelian" : "Tgl Faktur"}: <strong class="font-mono">{invoice.invoiceDate}</strong></div>
+        {#if invoice.isCredit === false}
+          <div>
+            Sumber Dana:
+            <strong class="text-emerald-700">
+              {invoice.paymentAccount === "KAS_BRANKAS"
+                ? "Tunai — Kas Brankas"
+                : invoice.paymentAccount === "BANK_TRANSFER"
+                  ? "Transfer Bank"
+                  : "Tunai — Kas Laci Kasir"}
+            </strong>
+          </div>
+        {:else}
+          <div>Jatuh Tempo: <strong class="font-mono text-brand-red-600">{invoice.dueDate}</strong></div>
+        {/if}
         <div>PPN: <strong>{invoice.taxPercent}% ({invoice.itemsCount} Item)</strong></div>
         <div>Catatan: <strong>{invoice.notes}</strong></div>
       </div>

@@ -7,6 +7,7 @@
   let {
     totalPurchases = 0,
     purchasesCount = 0,
+    directPurchasesCount = 0,
     totalUnpaidDebt = 0,
     unpaidInvoicesCount = 0,
     overdueOrDueInvoices = [],
@@ -15,6 +16,7 @@
   }: {
     totalPurchases?: number;
     purchasesCount?: number;
+    directPurchasesCount?: number;
     totalUnpaidDebt?: number;
     unpaidInvoicesCount?: number;
     overdueOrDueInvoices?: PurchaseInvoiceRecord[];
@@ -25,9 +27,9 @@
 
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
   <MetricCard
-    title="Pembelian Bulan Ini"
+    title="Total Pembelian"
     value={formatRupiah(totalPurchases)}
-    subtext={`${purchasesCount} Faktur PBF diterima`}
+    subtext={`${purchasesCount} Faktur PBF • ${directPurchasesCount} Langsung`}
     icon={ShoppingBag}
     variant="brand"
   />

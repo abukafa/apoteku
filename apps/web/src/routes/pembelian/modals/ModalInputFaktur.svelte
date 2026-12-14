@@ -6,7 +6,7 @@
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { api } from "$lib/services/api";
-  import { calculateInvoiceLineNet } from "@apoteku/core";
+  import { calculateInvoiceLineNet, calculatePriceGrowthFromCatalog } from "@apoteku/core";
   import type { InvoiceItemRow, PurchaseOrderRecord } from "../types";
   import { resolveInvoiceUnitMeta, calcRowSubtotal, prepareInvoiceItemsFromSp } from "../utils";
   import InvoiceItemsTable from "../components/InvoiceItemsTable.svelte";
@@ -227,6 +227,7 @@
           const meta = resolveItemUnitMeta(item.productId || item.productName, item.unit);
           const factor = Math.max(1, Number(item.conversionFactor || meta.factor || 1));
           const finalQty = item.isRejected ? 0 : Number(item.qty || 0);
+          const growth = calculatePriceGrowthFromCatalog(meta.buyPrice, item.hna || 0, item.disc1 || 0, item.disc2 || 0);
           return {
             poItemId: item.poItemId,
             productId: item.productId,
@@ -238,10 +239,11 @@
             qty: finalQty,
             qtyBase: finalQty * factor,
             buyPrice: item.hna,
-            growPrice: Number(item.growPrice || 0),
-            priceGrowthAmount: Number(item.growPrice || 0),
+            growPrice: growth.growPrice,
+            priceGrowthAmount: growth.growPrice,
             updateCatalogHna: Boolean(item.updateCatalogHna),
             discountPercent: item.disc1,
+            discount2Percent: item.disc2 || 0,
             discountAmount: calculateInvoiceLineNet(item.qty || 0, item.hna || 0, item.disc1 || 0, item.disc2 || 0).discountAmount,
             subtotal: calcRowSubtotal(item),
             qtyOrdered: item.qtyOrdered,

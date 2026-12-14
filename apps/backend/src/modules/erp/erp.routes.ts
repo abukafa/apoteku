@@ -11,6 +11,14 @@ import {
 import { consignmentService } from "./consignment.service.js";
 import { applyStockInflowWithReconciliation } from "../inventory/reconciliation.service.js";
 import { syncCatalogPricesFromPurchaseItem } from "./purchase-price-sync.service.js";
+import {
+  fetchDirectPurchaseMetaMap,
+  getBranchDrawerBalance,
+  normalizeDirectPurchaseAccount,
+  recordDirectPurchaseCashOutflow,
+  resolveDirectPurchaseSupplierId,
+  reverseDirectPurchaseCashOnVoid
+} from "./direct-purchase.service.js";
 
 class ProductUnitValidationError extends Error {}
 
@@ -1848,36 +1856,66 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         }
       }
 
+      const directMetaMap = await fetchDirectPurchaseMetaMap(purchases);
+
       return {
         success: true,
-        data: purchases.map((p) => ({
-          id: p.id,
-          invoiceNumber: p.invoiceNumber,
-          poNumber: p.poNumber || (p.purchaseOrderId ? `SP-${p.invoiceNumber.slice(0, 6)}` : undefined),
-          supplierId: p.supplierId,
-          supplierName: p.supplierName || "PBF",
-          branchId: p.branchId,
-          branchName: p.branchName || "Apotek Hafidz Farma",
-          invoiceDate: p.invoiceDate || p.receiveDate,
-          receiveDate: p.receiveDate,
-          dueDate: p.dueDate,
-          isCredit: p.isCredit,
-          subtotal: Number(p.subtotal),
-          discountAmount: Number(p.discountAmount),
-          taxAmount: Number(p.taxAmount),
-          grandTotal: Number(p.grandTotal),
-          totalAmount: Number(p.grandTotal),
-          paidAmount: Number(p.paidAmount),
-          isPaidOff: p.isPaidOff,
-          receivedBy: p.receivedBy,
-          receivedByName: p.receivedByName || "Petugas Gudang",
-          itemsCount: itemsCountMap.get(p.id) || 1,
-          taxPercent: 11,
-          notes: "Faktur Pembelian PBF Terverifikasi"
-        }))
+        data: purchases.map((p) => {
+          const directMeta = directMetaMap.get(`${p.branchId}::${p.invoiceNumber}`);
+          const displaySupplier =
+            p.isCredit === false && directMeta?.directVendorName
+              ? directMeta.directVendorName
+              : p.supplierName || (p.isCredit === false ? "Pembelian Langsung" : "PBF");
+          return {
+            id: p.id,
+            invoiceNumber: p.invoiceNumber,
+            poNumber: p.poNumber || (p.purchaseOrderId ? `SP-${p.invoiceNumber.slice(0, 6)}` : undefined),
+            supplierId: p.supplierId,
+            supplierName: displaySupplier,
+            directVendorName: directMeta?.directVendorName,
+            branchId: p.branchId,
+            branchName: p.branchName || "Apotek Hafidz Farma",
+            invoiceDate: p.invoiceDate || p.receiveDate,
+            receiveDate: p.receiveDate,
+            dueDate: p.dueDate,
+            isCredit: p.isCredit,
+            paymentMethod: directMeta?.paymentMethod,
+            paymentAccount: directMeta?.paymentAccount,
+            subtotal: Number(p.subtotal),
+            discountAmount: Number(p.discountAmount),
+            taxAmount: Number(p.taxAmount),
+            grandTotal: Number(p.grandTotal),
+            totalAmount: Number(p.grandTotal),
+            paidAmount: Number(p.paidAmount),
+            isPaidOff: p.isPaidOff,
+            receivedBy: p.receivedBy,
+            receivedByName: p.receivedByName || "Petugas Gudang",
+            itemsCount: itemsCountMap.get(p.id) || 1,
+            taxPercent: Number(p.taxAmount || 0) > 0 ? 11 : 0,
+            notes:
+              directMeta?.notes ||
+              (p.isCredit === false ? "Pembelian Langsung (Lunas)" : "Faktur Pembelian PBF Terverifikasi")
+          };
+        })
       };
     } catch (err: any) {
       return { success: false, error: err.message, data: [] };
+    }
+  })
+
+  // 5A-0. CEK SALDO KAS LACI SHIFT AKTIF CABANG (KHUSUS PEMBAYARAN PEMBELIAN LANGSUNG)
+  .get("/purchases/drawer-balance", async ({ query, headers }) => {
+    try {
+      const targetBranch = String(
+        (query as any)?.branch_id || (query as any)?.branchId || headers["x-branch-id"] || ""
+      ).trim();
+      if (!targetBranch) {
+        return { success: false, error: "branch_id wajib diisi" };
+      }
+      const data = await getBranchDrawerBalance(targetBranch);
+      return { success: true, data };
+    } catch (err: any) {
+      return { success: false, error: err.message };
     }
   })
 
@@ -1955,10 +1993,21 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         .where(eq(schema.debtPayments.purchaseInvoiceId, invoice.id))
         .orderBy(desc(schema.debtPayments.paymentDate));
 
+      const directMetaMap = await fetchDirectPurchaseMetaMap([invoice]);
+      const directMeta = directMetaMap.get(`${invoice.branchId}::${invoice.invoiceNumber}`);
+      const displaySupplier =
+        invoice.isCredit === false && directMeta?.directVendorName
+          ? directMeta.directVendorName
+          : invoice.supplierName || (invoice.isCredit === false ? "Pembelian Langsung" : "Distributor Farmasi");
+
       return {
         success: true,
         data: {
           ...invoice,
+          supplierName: displaySupplier,
+          directVendorName: directMeta?.directVendorName,
+          paymentMethod: directMeta?.paymentMethod,
+          paymentAccount: directMeta?.paymentAccount,
           subtotal: Number(invoice.subtotal),
           discountAmount: Number(invoice.discountAmount),
           taxAmount: Number(invoice.taxAmount),
@@ -1967,8 +2016,10 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           paidAmount: Number(invoice.paidAmount),
           receivedByName: invoice.receivedByName || "Petugas Gudang",
           itemsCount: items.length,
-          taxPercent: 11,
-          notes: "Faktur Pembelian PBF Terverifikasi",
+          taxPercent: Number(invoice.taxAmount || 0) > 0 ? 11 : 0,
+          notes:
+            directMeta?.notes ||
+            (invoice.isCredit === false ? "Pembelian Langsung (Lunas)" : "Faktur Pembelian PBF Terverifikasi"),
           items: items.map((it) => ({
             productId: it.productId,
             productName: it.productName || "Obat",
@@ -2016,7 +2067,7 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         .from(schema.debtPayments)
         .where(eq(schema.debtPayments.purchaseInvoiceId, invoice.id));
 
-      if (Number(invoice.paidAmount) > 0 || Number(paymentCount?.count || 0) > 0) {
+      if (invoice.isCredit !== false && (Number(invoice.paidAmount) > 0 || Number(paymentCount?.count || 0) > 0)) {
         return {
           success: false,
           error: "Faktur yang sudah memiliki riwayat pembayaran tidak dapat dihapus langsung. Batalkan pembayaran terlebih dahulu."
@@ -2151,7 +2202,10 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           }
         }
 
-        // 4. Hapus item faktur & header faktur
+        // 4. Balik mutasi kas jika Pembelian Langsung, lalu hapus item & header faktur
+        if (invoice.isCredit === false) {
+          await reverseDirectPurchaseCashOnVoid(tx, invoice);
+        }
         await tx.delete(schema.purchaseInvoiceItems).where(eq(schema.purchaseInvoiceItems.invoiceId, invoice.id));
         await tx.delete(schema.purchaseInvoices).where(eq(schema.purchaseInvoices.id, invoice.id));
 
@@ -2301,19 +2355,23 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         }
       }
 
-      // 4. Resolve Supplier
+      const isDirectPurchase = body.isCredit === false;
+
+      // 4. Resolve Supplier (untuk Pembelian Langsung ditangani di dalam transaksi agar fallback sistem aman)
       let supplierId = isUuid(body.supplierId) ? body.supplierId : undefined;
-      if (!supplierId && body.supplierName) {
-        const [s] = await db
-          .select({ id: schema.suppliers.id })
-          .from(schema.suppliers)
-          .where(sql`${schema.suppliers.name} ILIKE ${body.supplierName}`)
-          .limit(1);
-        if (s) supplierId = s.id;
-      }
-      if (!supplierId) {
-        const [anySup] = await db.select({ id: schema.suppliers.id }).from(schema.suppliers).limit(1);
-        supplierId = anySup ? anySup.id : crypto.randomUUID();
+      if (!isDirectPurchase) {
+        if (!supplierId && body.supplierName) {
+          const [s] = await db
+            .select({ id: schema.suppliers.id })
+            .from(schema.suppliers)
+            .where(sql`${schema.suppliers.name} ILIKE ${body.supplierName}`)
+            .limit(1);
+          if (s) supplierId = s.id;
+        }
+        if (!supplierId) {
+          const [anySup] = await db.select({ id: schema.suppliers.id }).from(schema.suppliers).limit(1);
+          supplierId = anySup ? anySup.id : crypto.randomUUID();
+        }
       }
 
       // 5. Resolve User (ReceivedBy)
@@ -2327,18 +2385,38 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
         receivedByCandidate = "3432e172-c93c-4bbf-b920-83235c2cad79";
       }
 
+      let operatorName = String(body.operatorName || "").trim();
       if (!receivedByCandidate) {
-        const [u] = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
+        const [u] = await db
+          .select({ id: schema.users.id, fullName: schema.users.fullName })
+          .from(schema.users)
+          .limit(1);
         receivedByCandidate = u ? u.id : crypto.randomUUID();
+        if (!operatorName && u?.fullName) operatorName = u.fullName;
+      } else if (!operatorName) {
+        const [u] = await db
+          .select({ fullName: schema.users.fullName })
+          .from(schema.users)
+          .where(eq(schema.users.id, receivedByCandidate))
+          .limit(1);
+        if (u?.fullName) operatorName = u.fullName;
       }
       const receivedBy = receivedByCandidate;
+      if (!operatorName) operatorName = "Petugas Gudang";
 
       const invoiceId = crypto.randomUUID();
-      const invoiceNumber = (body.invoiceNumber || `INV-${Date.now().toString().slice(-6)}`).trim().toUpperCase();
+      const invoiceNumber = (
+        body.invoiceNumber ||
+        `${isDirectPurchase ? "PL" : "INV"}-${Date.now().toString().slice(-6)}`
+      )
+        .trim()
+        .toUpperCase();
       const now = new Date();
       const receiveDate = body.receiveDate || now.toISOString().slice(0, 10);
       const invoiceDate = body.invoiceDate || receiveDate;
-      const dueDate = body.dueDate || new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const dueDate = isDirectPurchase
+        ? invoiceDate
+        : body.dueDate || new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
       const subtotal = Number(body.subtotal || 0);
       const discountAmount = Number(body.discountAmount || 0);
       const taxAmount = Number(body.taxAmount || 0);
@@ -2346,22 +2424,53 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
 
       // Jalankan transaksi database atomik
       const result = await db.transaction(async (tx) => {
+        if (isDirectPurchase) {
+          const resolvedSup = await resolveDirectPurchaseSupplierId(
+            tx,
+            tenantId,
+            body.supplierId,
+            body.supplierName
+          );
+          supplierId = resolvedSup.supplierId;
+
+          const paymentAccount = normalizeDirectPurchaseAccount(
+            body.paymentAccount || body.paymentMethod
+          );
+          const customVendorName =
+            String(body.directVendorName || "").trim() ||
+            (resolvedSup.isSystemFallback ? String(body.supplierName || "").trim() : "");
+
+          await recordDirectPurchaseCashOutflow(tx, {
+            tenantId,
+            branchId,
+            invoiceNumber,
+            grandTotal,
+            paymentAccount,
+            directVendorName: customVendorName || null,
+            notes: body.notes || null,
+            operatorName,
+            now
+          });
+        }
+
         // Resolve Surat Pesanan (PO) lebih awal agar purchaseOrderId pada faktur selalu terisi konsisten
         let targetPoId: string | null = null;
-        if (body.purchaseOrderId && isUuid(body.purchaseOrderId)) {
-          targetPoId = body.purchaseOrderId;
-        } else if (body.poNumber && body.poNumber !== "NONE") {
-          const [foundPo] = await tx
-            .select({ id: schema.purchaseOrders.id })
-            .from(schema.purchaseOrders)
-            .where(
-              and(
-                eq(schema.purchaseOrders.tenantId, tenantId),
-                eq(schema.purchaseOrders.poNumber, body.poNumber)
+        if (!isDirectPurchase) {
+          if (body.purchaseOrderId && isUuid(body.purchaseOrderId)) {
+            targetPoId = body.purchaseOrderId;
+          } else if (body.poNumber && body.poNumber !== "NONE") {
+            const [foundPo] = await tx
+              .select({ id: schema.purchaseOrders.id })
+              .from(schema.purchaseOrders)
+              .where(
+                and(
+                  eq(schema.purchaseOrders.tenantId, tenantId),
+                  eq(schema.purchaseOrders.poNumber, body.poNumber)
+                )
               )
-            )
-            .limit(1);
-          if (foundPo) targetPoId = foundPo.id;
+              .limit(1);
+            if (foundPo) targetPoId = foundPo.id;
+          }
         }
 
         // A. Insert ke purchase_invoices
@@ -2371,19 +2480,19 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             id: invoiceId,
             tenantId,
             branchId,
-            supplierId,
+            supplierId: supplierId!,
             purchaseOrderId: targetPoId,
             invoiceNumber,
             receiveDate,
             invoiceDate,
             dueDate,
-            isCredit: body.isCredit ?? true,
+            isCredit: !isDirectPurchase,
             subtotal: String(subtotal),
             discountAmount: String(discountAmount),
             taxAmount: String(taxAmount),
             grandTotal: String(grandTotal),
-            paidAmount: "0",
-            isPaidOff: false,
+            paidAmount: isDirectPurchase ? String(grandTotal) : "0",
+            isPaidOff: isDirectPurchase,
             receivedBy
           })
           .returning();
@@ -2475,21 +2584,22 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             });
           }
 
-          // C. Hitung Grow Harga & Sinkronkan HNA/HJA Katalog (hanya bila dicentang)
-          const rawGrowPrice = Number(item.priceGrowthAmount ?? item.growPrice ?? 0);
+          // C. Hitung Grow Harga (HNA Beli Netto setelah diskon vs HNA Katalog Lama) & Sinkronkan HNA/HJA Katalog bila dicentang
           const shouldUpdateCatalogHna = Boolean(
             item.updateCatalogHna ?? item.hnaUpdatedToCatalog ?? false
           );
           const shouldUpdateSalePrice =
             shouldUpdateCatalogHna &&
             Boolean(item.updateSalePriceByMargin ?? globalUpdateSalePrice);
+          const itemDiscount2Percent = Number(item.discount2Percent || item.disc2 || 0);
 
           const priceSync = await syncCatalogPricesFromPurchaseItem(tx, {
             productId,
             invoiceUnitName: unitName,
             conversionFactor,
             buyPrice,
-            priceGrowthAmount: rawGrowPrice,
+            discountPercent: itemDiscountPercent,
+            discount2Percent: itemDiscount2Percent,
             updateCatalogHna: shouldUpdateCatalogHna,
             updateSalePriceByMargin: shouldUpdateSalePrice,
             prodUnits

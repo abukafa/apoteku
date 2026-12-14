@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { FileText, Printer, Truck } from "lucide-svelte";
+  import { Banknote, FileText, Printer, Truck } from "lucide-svelte";
   import { api } from "$lib/services/api";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import { PembelianState } from "./pembelianController.svelte";
@@ -8,6 +8,7 @@
   import PembelianMetricCards from "./components/PembelianMetricCards.svelte";
   import PembelianModals from "./components/PembelianModals.svelte";
   import TabFakturPembelian from "./tabs/TabFakturPembelian.svelte";
+  import TabPembelianLangsung from "./tabs/TabPembelianLangsung.svelte";
   import TabSuratPesanan from "./tabs/TabSuratPesanan.svelte";
   import TabKonsinyasi from "./tabs/TabKonsinyasi.svelte";
 
@@ -40,6 +41,9 @@
     canCreatePO={ctrl.canCreatePO}
     canReceiveInvoice={ctrl.canReceiveInvoice}
     onOpenAddSp={() => ctrl.openAddSpModal()}
+    onOpenDirectPurchase={() => {
+      ctrl.isAddDirectPurchaseModalOpen = true;
+    }}
     onOpenInputInvoice={() => {
       ctrl.prefillSpForInvoice = null;
       ctrl.isAddInvoiceModalOpen = true;
@@ -49,7 +53,8 @@
   <!-- METRIC CARDS -->
   <PembelianMetricCards
     totalPurchases={ctrl.totalPurchases}
-    purchasesCount={ctrl.branchInvoices.length}
+    purchasesCount={ctrl.branchCreditInvoices.length}
+    directPurchasesCount={ctrl.branchDirectPurchases.length}
     totalUnpaidDebt={ctrl.totalUnpaidDebt}
     unpaidInvoicesCount={ctrl.unpaidInvoicesCount}
     overdueOrDueInvoices={ctrl.overdueOrDueInvoices}
@@ -62,17 +67,34 @@
     <button
       type="button"
       onclick={() => (ctrl.activeTab = "faktur")}
-      class="pb-3 px-3 transition-colors relative whitespace-nowrap {ctrl.activeTab === 'faktur' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
+      class="pb-3 px-3 transition-colors relative whitespace-nowrap cursor-pointer {ctrl.activeTab === 'faktur' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
       <div class="flex items-center gap-2">
         <FileText class="w-4 h-4" />
-        <span>Pembelian</span>
+        <span>Faktur PBF (Tempo)</span>
         <span class="px-2 py-0.5 rounded-full text-[10px] {ctrl.activeTab === 'faktur' ? 'bg-brand-blue-50 text-brand-blue-700' : 'bg-slate-100 text-slate-600'}">
-          {ctrl.branchInvoices.length}
+          {ctrl.branchCreditInvoices.length}
         </span>
       </div>
       {#if ctrl.activeTab === "faktur"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
+      {/if}
+    </button>
+
+    <button
+      type="button"
+      onclick={() => (ctrl.activeTab = "langsung")}
+      class="pb-3 px-3 transition-colors relative whitespace-nowrap cursor-pointer {ctrl.activeTab === 'langsung' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'}"
+    >
+      <div class="flex items-center gap-2">
+        <Banknote class="w-4 h-4" />
+        <span>Pembelian Langsung</span>
+        <span class="px-2 py-0.5 rounded-full text-[10px] {ctrl.activeTab === 'langsung' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}">
+          {ctrl.branchDirectPurchases.length}
+        </span>
+      </div>
+      {#if ctrl.activeTab === "langsung"}
+        <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-emerald-600 rounded-full"></div>
       {/if}
     </button>
 
@@ -114,12 +136,20 @@
   <!-- TAB TABLES -->
   {#if ctrl.activeTab === "faktur"}
     <TabFakturPembelian
-      invoices={ctrl.branchInvoices}
+      invoices={ctrl.branchCreditInvoices}
       canPayDebt={ctrl.canPayDebt}
       canReceiveInvoice={ctrl.canReceiveInvoice}
       onViewDetail={(inv) => ctrl.openInvoiceDetail(inv)}
       onPayDebt={(inv) => ctrl.openDebtPayment(inv)}
       onDeleteInvoice={(inv) => ctrl.handleDeleteInvoice(inv)}
+    />
+  {:else if ctrl.activeTab === "langsung"}
+    <TabPembelianLangsung
+      purchases={ctrl.branchDirectPurchases}
+      canReceiveInvoice={ctrl.canReceiveInvoice}
+      onOpenAddDirect={() => (ctrl.isAddDirectPurchaseModalOpen = true)}
+      onViewDetail={(inv) => ctrl.openInvoiceDetail(inv)}
+      onDeletePurchase={(inv) => ctrl.handleDeleteInvoice(inv)}
     />
   {:else if ctrl.activeTab === "sp"}
     <TabSuratPesanan
@@ -144,6 +174,7 @@
 <!-- MODALS -->
 <PembelianModals
   bind:isInputInvoiceOpen={ctrl.isAddInvoiceModalOpen}
+  bind:isDirectPurchaseOpen={ctrl.isAddDirectPurchaseModalOpen}
   bind:isInvoiceDetailOpen={ctrl.isInvoiceDetailModalOpen}
   bind:isPayDebtOpen={ctrl.isPayDebtModalOpen}
   bind:isCreateSpOpen={ctrl.isAddSpModalOpen}
@@ -167,7 +198,13 @@
   canCreatePO={ctrl.canCreatePO}
   canPayDebt={ctrl.canPayDebt}
   onInvoiceSaved={async () => {
-    await Promise.all([ctrl.reloadInvoices(), ctrl.reloadPurchaseOrders()]);
+    await Promise.all([
+      ctrl.reloadInvoices(),
+      ctrl.reloadPurchaseOrders(),
+      api.erp.getProducts().then((pRes) => {
+        if (pRes?.success && Array.isArray(pRes.data)) ctrl.products = pRes.data;
+      })
+    ]);
   }}
   onPurchaseOrderSaved={async () => {
     await ctrl.reloadPurchaseOrders();

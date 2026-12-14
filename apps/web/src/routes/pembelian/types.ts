@@ -25,16 +25,30 @@ export interface InvoiceItemRow {
   showDiscrepancyMenu?: boolean;
 }
 
+export interface DrawerBalanceInfo {
+  branchId: string;
+  isShiftOpen: boolean;
+  shiftId: string | null;
+  shiftName: string | null;
+  cashierName: string | null;
+  expectedCash: number;
+  startTime: string | null;
+}
+
 export interface PurchaseInvoiceRecord {
   id: string;
   invoiceNumber: string;
   poNumber?: string;
   supplierId: string;
   supplierName: string;
+  directVendorName?: string;
   branchId: string;
   branchName: string;
   invoiceDate: string;
   dueDate: string;
+  isCredit?: boolean;
+  paymentMethod?: string;
+  paymentAccount?: "KAS_LACI" | "KAS_BRANKAS" | "BANK_TRANSFER" | string;
   totalAmount: number;
   paidAmount: number;
   status: string;

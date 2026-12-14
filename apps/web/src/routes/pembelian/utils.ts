@@ -1,5 +1,6 @@
 import { api } from "$lib/services/api";
 import { generateUuid } from "$lib/utils/uuid";
+import { calculatePriceGrowthFromCatalog } from "@apoteku/core";
 import type { PurchaseInvoiceRecord, PurchaseOrderRecord } from "./types";
 
 export function getSpCandidateUnits(prod: any, includeAll = false): any[] {
@@ -258,6 +259,8 @@ export function prepareInvoiceItemsFromSp(
     const estHna = Number(it.estimatedHna || 0);
     const unitStr = it.unit || "BOX";
     const meta = resolveInvoiceUnitMeta(products, it.productId || it.productName, unitStr);
+    const initialHna = estHna > 0 ? estHna : meta.buyPrice;
+    const initGrowth = calculatePriceGrowthFromCatalog(meta.buyPrice, initialHna);
     return {
       poItemId: it.id,
       productId: it.productId,
@@ -271,9 +274,10 @@ export function prepareInvoiceItemsFromSp(
       qtyRemaining: remaining,
       qty: remaining > 0 ? remaining : 0,
       estimatedHna: estHna,
-      hna: estHna,
-      growPrice: 0,
-      updateCatalogHna: false,
+      hna: initialHna,
+      growPrice: initGrowth.growPrice,
+      growPercent: initGrowth.growPercent,
+      updateCatalogHna: initGrowth.growPrice !== 0,
       updateCatalogHnaTouched: false,
       disc1: 0,
       disc2: 0,
@@ -300,17 +304,21 @@ export function mapPurchaseRecord(p: any, defaultBranchName = "Apotek Hafidz Far
     invoiceNumber: p.invoiceNumber,
     poNumber: p.poNumber,
     supplierId: p.supplierId || "",
-    supplierName: p.supplierName || "Distributor Farmasi",
+    supplierName: p.supplierName || (p.isCredit === false ? "Pembelian Langsung" : "Distributor Farmasi"),
+    directVendorName: p.directVendorName,
     branchId: p.branchId || "1",
     branchName: p.branchName || defaultBranchName,
     invoiceDate: p.invoiceDate || p.receiveDate,
     dueDate: p.dueDate,
+    isCredit: p.isCredit !== false,
+    paymentMethod: p.paymentMethod,
+    paymentAccount: p.paymentAccount,
     totalAmount: Number(p.grandTotal ?? p.totalAmount ?? 0),
     paidAmount: Number(p.paidAmount ?? 0),
     status,
     itemsCount: Number(p.itemsCount ?? 1),
-    taxPercent: Number(p.taxPercent ?? 11),
-    notes: p.notes || "Faktur Pembelian PBF Terverifikasi",
+    taxPercent: Number(p.taxPercent ?? (Number(p.taxAmount || 0) > 0 ? 11 : 0)),
+    notes: p.notes || (p.isCredit === false ? "Pembelian Langsung (Lunas)" : "Faktur Pembelian PBF Terverifikasi"),
     items: p.items,
     payments: p.payments
   };

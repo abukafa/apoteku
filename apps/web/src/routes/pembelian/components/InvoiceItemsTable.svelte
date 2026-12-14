@@ -9,7 +9,13 @@
   import Select from "$lib/components/ui/Select.svelte";
   import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
   import NumberInput from "$lib/components/ui/NumberInput.svelte";
-  import { formatRupiah, calculateInvoiceLineNet, calculatePriceGrowth } from "@apoteku/core";
+  import {
+    formatRupiah,
+    calculateInvoiceLineNet,
+    calculatePriceGrowth,
+    calculatePriceGrowthFromCatalog,
+    calculateGrossBuyPriceFromNet
+  } from "@apoteku/core";
   import { getSpCandidateUnits, resolvePurchaseUnitMeta } from "../utils";
   import type { InvoiceItemRow } from "../types";
 
@@ -49,10 +55,39 @@
     }
   }
 
-  function handleGrowPriceInput(item: InvoiceItemRow, nextGrow: number) {
+  function handleHnaInput(item: InvoiceItemRow, nextHna: number, catalogHna: number) {
+    const safeHna = Math.max(0, Number(nextHna) || 0);
+    item.hna = safeHna;
+    const g = calculatePriceGrowthFromCatalog(catalogHna, safeHna, item.disc1 || 0, item.disc2 || 0);
+    item.growPrice = g.growPrice;
+    item.growPercent = g.growPercent;
+    if (!item.updateCatalogHnaTouched) {
+      item.updateCatalogHna = g.growPrice !== 0;
+    }
+  }
+
+  function handleDiscountInput(item: InvoiceItemRow, nextDisc1: number, catalogHna: number) {
+    const safeDisc = Math.max(0, Math.min(100, Number.isFinite(Number(nextDisc1)) ? Number(nextDisc1) : 0));
+    item.disc1 = safeDisc;
+    const g = calculatePriceGrowthFromCatalog(catalogHna, item.hna || 0, safeDisc, item.disc2 || 0);
+    item.growPrice = g.growPrice;
+    item.growPercent = g.growPercent;
+    if (!item.updateCatalogHnaTouched) {
+      item.updateCatalogHna = g.growPrice !== 0;
+    }
+  }
+
+  function handleGrowPriceInput(item: InvoiceItemRow, nextGrow: number, catalogHna: number) {
     item.growPrice = nextGrow;
-    if (nextGrow !== 0 && !item.updateCatalogHnaTouched) {
-      item.updateCatalogHna = true;
+    const g = calculatePriceGrowth(catalogHna, nextGrow);
+    item.growPercent = g.growPercent;
+    const d1 = Math.max(0, Math.min(100, Number(item.disc1 || 0)));
+    const d2 = Math.max(0, Math.min(100, Number(item.disc2 || 0)));
+    if ((1 - d1 / 100) * (1 - d2 / 100) > 0) {
+      item.hna = calculateGrossBuyPriceFromNet(g.newCatalogHna, d1, d2);
+    }
+    if (!item.updateCatalogHnaTouched) {
+      item.updateCatalogHna = nextGrow !== 0;
     }
   }
 
@@ -108,9 +143,9 @@
           <th class="py-2.5 px-3 w-28 text-center">HNA Beli</th>
           <th class="py-2.5 px-2 w-16 text-center">Disc%</th>
           <th class="py-2.5 px-2 w-24 text-right">Subtotal</th>
-          <th class="py-2.5 px-2 w-20 text-center" title="Persentase perubahan otomatis = (Grow Harga / HNA Beli) × 100%">Grow (%)</th>
-          <th class="py-2.5 px-2 w-32 text-center" title="Selisih/kenaikan atau penurunan nominal terhadap HNA Beli (boleh negatif)">Grow Harga</th>
-          <th class="py-2.5 px-2 w-16 text-center" title="Centang untuk memperbarui HNA Baru (HNA Beli + Grow Harga) ke Katalog Obat">Update</th>
+          <th class="py-2.5 px-2 w-20 text-center" title="Persentase perubahan otomatis = (HNA Beli Netto setelah diskon − HNA Katalog) ÷ HNA Katalog × 100%">Grow (%)</th>
+          <th class="py-2.5 px-2 w-32 text-center" title="Selisih otomatis = HNA Beli Netto setelah diskon − HNA Katalog (2-arah, boleh negatif)">Grow Harga</th>
+          <th class="py-2.5 px-2 w-16 text-center" title="Centang untuk memperbarui HNA Katalog Obat sesuai HNA Beli Netto setelah diskon">Update</th>
           <th class="py-2.5 px-2 w-20 text-center">Aksi</th>
         </tr>
       </thead>
@@ -133,7 +168,8 @@
               }))
             : [{ value: item.unit || "BOX", label: item.unit || "BOX" }]}
           {@const activeFactor = Math.max(1, Number(item.conversionFactor || rowMeta.factor || 1))}
-          {@const rowGrowth = calculatePriceGrowth(item.hna || 0, item.growPrice || 0)}
+          {@const catalogHna = Number(rowMeta.buyPrice || 0)}
+          {@const rowGrowth = calculatePriceGrowthFromCatalog(catalogHna, item.hna || 0, item.disc1 || 0, item.disc2 || 0)}
           <tr class="transition-colors {item.isRejected ? 'bg-red-50/50 text-slate-500' : (item.qtyRemaining !== undefined && item.qtyRemaining <= 0 ? 'bg-slate-50/70 text-slate-600' : 'hover:bg-slate-50/50')}">
             <td class="p-2">
               {#if item.isRejected}
@@ -166,6 +202,12 @@
                       item.conversionFactor = m.factor;
                       item.baseUnit = m.baseUnit;
                       item.hna = m.buyPrice;
+                      item.disc1 = 0;
+                      item.disc2 = 0;
+                      item.growPrice = 0;
+                      item.growPercent = 0;
+                      item.updateCatalogHna = false;
+                      item.updateCatalogHnaTouched = false;
                     }
                   }}
                   variant="default"
@@ -225,6 +267,11 @@
                       item.conversionFactor = m.factor;
                       item.baseUnit = m.baseUnit;
                       item.hna = m.buyPrice;
+                      const g = calculatePriceGrowthFromCatalog(m.buyPrice, m.buyPrice, item.disc1 || 0, item.disc2 || 0);
+                      item.growPrice = g.growPrice;
+                      item.growPercent = g.growPercent;
+                      item.updateCatalogHna = g.growPrice !== 0;
+                      item.updateCatalogHnaTouched = false;
                     }}
                     options={rowUnitOptions}
                   />
@@ -256,10 +303,22 @@
                 min={0}
                 step={500}
                 thousandSeparator="."
-                bind:value={item.hna}
+                value={item.hna}
+                oninput={(val) => handleHnaInput(item, val, catalogHna)}
                 class="w-full py-2 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 font-mono text-center text-xs disabled:opacity-40 disabled:bg-slate-100 {item.isRejected ? 'hidden' : ''}"
               />
-              {#if item.estimatedHna && item.hna !== item.estimatedHna}
+              {#if (item.disc1 || 0) > 0}
+                <div
+                  class="text-[9px] font-semibold text-center rounded-md mt-1 py-0.5 {rowGrowth.newCatalogHna > catalogHna ? 'text-amber-700 border border-amber-100 bg-amber-50' : rowGrowth.newCatalogHna < catalogHna ? 'text-emerald-700 border border-emerald-100 bg-emerald-50' : 'text-slate-600 border border-slate-200 bg-slate-50'} {item.isRejected ? 'hidden' : ''}"
+                  title="HNA Beli Netto setelah diskon {item.disc1}% (HNA Katalog lama: {formatRupiah(catalogHna, false)})"
+                >
+                  Net: {formatRupiah(rowGrowth.newCatalogHna, false)}
+                </div>
+              {:else if catalogHna > 0 && item.hna !== catalogHna}
+                <div class="text-[9px] font-semibold text-center rounded-md mt-1 py-0.5 {item.hna > catalogHna ? 'text-amber-700 border border-amber-100 bg-amber-50' : 'text-emerald-700 border border-emerald-100 bg-emerald-50'} {item.isRejected ? 'hidden' : ''}">
+                  {formatRupiah(catalogHna, false)}
+                </div>
+              {:else if item.estimatedHna && item.hna !== item.estimatedHna}
                 <div class="text-[9px] font-semibold text-center rounded-md mt-1 py-0.5 {item.hna > item.estimatedHna ? 'text-amber-700 border border-amber-100 bg-amber-50' : 'text-emerald-700 border border-emerald-100 bg-emerald-50'} {item.isRejected ? 'hidden' : ''}">
                   SP: {formatRupiah(item.estimatedHna, false)}
                 </div>
@@ -271,7 +330,8 @@
                 min="0"
                 max="100"
                 step="0.5"
-                bind:value={item.disc1}
+                value={item.disc1}
+                oninput={(e) => handleDiscountInput(item, Number(e.currentTarget.value), catalogHna)}
                 class="w-full py-2 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 font-mono text-center text-xs disabled:opacity-40 disabled:bg-slate-100 {item.isRejected ? 'hidden' : ''}"
               />
             </td>
@@ -282,7 +342,7 @@
               {#if !item.isRejected}
                 <span
                   class="inline-flex items-center justify-center min-w-[3.5rem] px-2 py-1 rounded-lg font-mono font-bold text-[11px] border {rowGrowth.growPercent > 0 ? 'bg-amber-50 text-amber-800 border-amber-200' : rowGrowth.growPercent < 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 text-slate-500 border-slate-200'}"
-                  title="Otomatis terhitung dari Grow Harga ÷ HNA Beli"
+                  title="Otomatis terhitung dari (HNA Beli Netto setelah diskon − HNA Katalog) ÷ HNA Katalog"
                 >
                   {rowGrowth.growPercent > 0 ? "+" : ""}{rowGrowth.growPercent}%
                 </span>
@@ -295,15 +355,10 @@
                   step={500}
                   thousandSeparator="."
                   placeholder="0"
-                  value={item.growPrice ?? 0}
-                  oninput={(val) => handleGrowPriceInput(item, val)}
-                  class="w-full py-2 bg-slate-50 border border-slate-200 focus:bg-white focus:border-indigo-500 rounded-xl px-2 py-1.5 font-mono text-center text-xs {Number(item.growPrice || 0) > 0 ? 'text-amber-800 font-bold' : Number(item.growPrice || 0) < 0 ? 'text-emerald-700 font-bold' : 'text-slate-700'}"
+                  value={item.growPrice ?? rowGrowth.growPrice}
+                  oninput={(val) => handleGrowPriceInput(item, val, catalogHna)}
+                  class="w-full py-2 bg-slate-50 border border-slate-200 focus:bg-white focus:border-indigo-500 rounded-xl px-2 py-1.5 font-mono text-center text-xs {rowGrowth.growPrice > 0 ? 'text-amber-800 font-bold' : rowGrowth.growPrice < 0 ? 'text-emerald-700 font-bold' : 'text-slate-700'}"
                 />
-                {#if (item.growPrice || 0) !== 0 || item.updateCatalogHna}
-                  <div class="text-[9px] font-semibold text-center rounded-md mt-1 py-0.5 font-mono {item.updateCatalogHna ? 'bg-indigo-50 border border-indigo-200 text-indigo-800' : 'bg-slate-50 border border-slate-200 text-slate-600'}">
-                    Baru: {formatRupiah(rowGrowth.newCatalogHna, false)}
-                  </div>
-                {/if}
               {/if}
             </td>
             <td class="p-2 text-center">

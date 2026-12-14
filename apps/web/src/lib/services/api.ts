@@ -283,6 +283,22 @@ export const api = {
     async getPurchaseById(id: string) {
       return await apiFetch<any>(`/api/purchases/${id}`);
     },
+    async getPurchaseDrawerBalance(branchId: string) {
+      const qs = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+      return await apiFetch<{
+        success: boolean;
+        data?: {
+          branchId: string;
+          isShiftOpen: boolean;
+          shiftId: string | null;
+          shiftName: string | null;
+          cashierName: string | null;
+          expectedCash: number;
+          startTime: string | null;
+        };
+        error?: string;
+      }>(`/api/purchases/drawer-balance${qs}`, { branchId });
+    },
     async deletePurchase(id: string) {
       return await apiFetch<any>(`/api/purchases/${id}`, {
         method: "DELETE"

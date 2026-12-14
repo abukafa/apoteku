@@ -1,5 +1,6 @@
 <script lang="ts">
   import ModalInputFaktur from "../modals/ModalInputFaktur.svelte";
+  import ModalPembelianLangsung from "../modals/ModalPembelianLangsung.svelte";
   import ModalDetailFaktur from "../modals/ModalDetailFaktur.svelte";
   import ModalPelunasanHutang from "../modals/ModalPelunasanHutang.svelte";
   import ModalBuatSp from "../modals/ModalBuatSp.svelte";
@@ -11,6 +12,7 @@
   let {
     // Open states (bindable)
     isInputInvoiceOpen = $bindable(false),
+    isDirectPurchaseOpen = $bindable(false),
     isInvoiceDetailOpen = $bindable(false),
     isPayDebtOpen = $bindable(false),
     isCreateSpOpen = $bindable(false),
@@ -47,6 +49,7 @@
     onReloadProducts
   }: {
     isInputInvoiceOpen?: boolean;
+    isDirectPurchaseOpen?: boolean;
     isInvoiceDetailOpen?: boolean;
     isPayDebtOpen?: boolean;
     isCreateSpOpen?: boolean;
@@ -89,6 +92,18 @@
   {pendingPurchaseOrders}
   {selectedBranchId}
   prefillSp={prefillSpForInvoice}
+  {canReceiveInvoice}
+  onSuccess={async () => {
+    await onInvoiceSaved();
+  }}
+/>
+
+<ModalPembelianLangsung
+  bind:open={isDirectPurchaseOpen}
+  {branches}
+  {suppliers}
+  {products}
+  {selectedBranchId}
   {canReceiveInvoice}
   onSuccess={async () => {
     await onInvoiceSaved();

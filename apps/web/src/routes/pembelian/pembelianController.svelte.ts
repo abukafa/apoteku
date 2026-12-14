@@ -26,10 +26,11 @@ export class PembelianState {
   canCreatePO = $derived(authStore.can("purchase:order:create"));
   canReceiveInvoice = $derived(authStore.can("purchase:invoice:receive"));
   canPayDebt = $derived(authStore.can("finance:debt:pay"));
-  activeTab = $state<"faktur" | "sp" | "konsinyasi">("faktur");
+  activeTab = $state<"faktur" | "langsung" | "sp" | "konsinyasi">("faktur");
 
   // Modals State
   isAddInvoiceModalOpen = $state(false);
+  isAddDirectPurchaseModalOpen = $state(false);
   prefillSpForInvoice = $state<PurchaseOrderRecord | null>(null);
 
   isInvoiceDetailModalOpen = $state(false);
@@ -52,6 +53,14 @@ export class PembelianState {
     this.invoices.filter(
       (inv) => this.selectedBranchId === "ALL" || inv.branchId === this.selectedBranchId
     )
+  );
+
+  branchCreditInvoices = $derived(
+    this.branchInvoices.filter((inv) => inv.isCredit !== false)
+  );
+
+  branchDirectPurchases = $derived(
+    this.branchInvoices.filter((inv) => inv.isCredit === false)
   );
 
   branchPurchaseOrders = $derived(
@@ -90,14 +99,17 @@ export class PembelianState {
   totalPurchases = $derived(
     this.branchInvoices.reduce((a, b) => a + b.totalAmount, 0)
   );
+  totalDirectPurchases = $derived(
+    this.branchDirectPurchases.reduce((a, b) => a + b.totalAmount, 0)
+  );
   totalUnpaidDebt = $derived(
-    this.branchInvoices.reduce((a, b) => a + (b.totalAmount - b.paidAmount), 0)
+    this.branchCreditInvoices.reduce((a, b) => a + Math.max(0, b.totalAmount - b.paidAmount), 0)
   );
   unpaidInvoicesCount = $derived(
-    this.branchInvoices.filter((inv) => inv.totalAmount > inv.paidAmount).length
+    this.branchCreditInvoices.filter((inv) => inv.totalAmount > inv.paidAmount).length
   );
   overdueOrDueInvoices = $derived(
-    this.branchInvoices.filter((inv) => inv.status === "OVERDUE" || inv.status === "UNPAID")
+    this.branchCreditInvoices.filter((inv) => inv.status === "OVERDUE" || inv.status === "UNPAID")
   );
   totalConsignmentUnsettled = $derived(
     this.branchConsignments.reduce((a, b) => a + b.unsettledAmount, 0)
@@ -219,19 +231,22 @@ export class PembelianState {
   // Invoice & Consignment Handlers
   async handleDeleteInvoice(inv: PurchaseInvoiceRecord) {
     if (!this.canReceiveInvoice) {
-      alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang membatalkan faktur (purchase:invoice:receive).");
+      alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang membatalkan pembelian (purchase:invoice:receive).");
       return;
     }
-    if (inv.paidAmount > 0) {
-      alertStore.warning("Tidak Dapat Dihapus", "Faktur yang sudah memiliki riwayat pembayaran tidak dapat dihapus.");
+    const isDirect = inv.isCredit === false;
+    if (!isDirect && inv.paidAmount > 0) {
+      alertStore.warning("Tidak Dapat Dihapus", "Faktur kredit yang sudah memiliki riwayat pembayaran tidak dapat dihapus.");
       return;
     }
 
     const confirmed = await alertStore.confirm({
       type: "danger",
-      title: "Batalkan / Void Faktur Pembelian",
-      message: `Apakah Anda yakin ingin membatalkan Faktur ${inv.invoiceNumber}?\n\nStok obat yang masuk dari faktur ini akan ditarik kembali dan status Surat Pesanan (SP) terkait akan dipulihkan otomatis.`,
-      confirmText: "Ya, Batalkan Faktur",
+      title: isDirect ? "Batalkan / Void Pembelian Langsung" : "Batalkan / Void Faktur Pembelian",
+      message: isDirect
+        ? `Apakah Anda yakin ingin membatalkan Pembelian Langsung ${inv.invoiceNumber}?\n\nStok obat yang masuk akan ditarik kembali dan mutasi kas keluar terkait akan dibatalkan otomatis (khusus Kas Laci hanya bisa dibatalkan selama shift kasir masih terbuka).`
+        : `Apakah Anda yakin ingin membatalkan Faktur ${inv.invoiceNumber}?\n\nStok obat yang masuk dari faktur ini akan ditarik kembali dan status Surat Pesanan (SP) terkait akan dipulihkan otomatis.`,
+      confirmText: isDirect ? "Ya, Batalkan Pembelian" : "Ya, Batalkan Faktur",
       cancelText: "Kembali"
     });
     if (!confirmed) return;
@@ -240,7 +255,10 @@ export class PembelianState {
       const res = await api.erp.deletePurchase(inv.id);
       if (res?.success) {
         await Promise.all([this.reloadInvoices(), this.reloadPurchaseOrders()]);
-        alertStore.success("Faktur Dibatalkan", res.message || `Faktur ${inv.invoiceNumber} berhasil dibatalkan.`);
+        alertStore.success(
+          isDirect ? "Pembelian Langsung Dibatalkan" : "Faktur Dibatalkan",
+          res.message || `${isDirect ? "Pembelian Langsung" : "Faktur"} ${inv.invoiceNumber} berhasil dibatalkan.`
+        );
       } else {
         alertStore.danger("Gagal Membatalkan", res?.error || "Terjadi kesalahan sistem.");
       }

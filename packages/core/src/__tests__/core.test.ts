@@ -12,7 +12,13 @@ import {
   calculateGrossMarginPercent,
   calculateGrowthPercentage,
   calculatePriceGrowth,
-  calculateProportionalSalePrices
+  calculatePriceGrowthFromCatalog,
+  calculateNetUnitBuyPrice,
+  calculateGrossBuyPriceFromNet,
+  calculateProportionalSalePrices,
+  validateDirectPurchaseCashSource,
+  formatDirectPurchaseDescription,
+  parseDirectPurchaseDescription
 } from "../calculations/pricing.js";
 import {
   calculateStockDifference,
@@ -236,6 +242,72 @@ describe("pricing & multi-unit calculations", () => {
     expect(zeroBase.newCatalogHna).toBe(2500);
   });
 
+  it("calculates price growth automatically from catalog HNA vs direct new buy price", () => {
+    // Katalog lama 10.000, user ketik HNA Beli baru 12.000 -> +2.000 (+20%), HNA baru tetap 12.000 (no double-count)
+    const rise = calculatePriceGrowthFromCatalog(10000, 12000);
+    expect(rise.growPrice).toBe(2000);
+    expect(rise.growPercent).toBe(20);
+    expect(rise.newCatalogHna).toBe(12000);
+
+    // Katalog lama 20.000, user ketik HNA Beli baru 17.000 -> -3.000 (-15%), HNA baru 17.000
+    const drop = calculatePriceGrowthFromCatalog(20000, 17000);
+    expect(drop.growPrice).toBe(-3000);
+    expect(drop.growPercent).toBe(-15);
+    expect(drop.newCatalogHna).toBe(17000);
+
+    // Harga sama -> 0 dan 0%
+    const same = calculatePriceGrowthFromCatalog(15000, 15000);
+    expect(same.growPrice).toBe(0);
+    expect(same.growPercent).toBe(0);
+    expect(same.newCatalogHna).toBe(15000);
+
+    // Produk baru (katalog lama = 0) -> tidak membagi 0, grow = 0, HNA baru = 10.000
+    const unpriced = calculatePriceGrowthFromCatalog(0, 10000);
+    expect(unpriced.growPrice).toBe(0);
+    expect(unpriced.growPercent).toBe(0);
+    expect(unpriced.newCatalogHna).toBe(10000);
+  });
+
+  it("calculates price growth accurately after factoring invoice discounts (disc1 & disc2)", () => {
+    // HNA sama (10.000) dengan diskon 10% -> HNA netto 9.000 -> grow -1.000 (-10%)
+    const sameWithDisc = calculatePriceGrowthFromCatalog(10000, 10000, 10);
+    expect(sameWithDisc.newCatalogHna).toBe(9000);
+    expect(sameWithDisc.growPrice).toBe(-1000);
+    expect(sameWithDisc.growPercent).toBe(-10);
+
+    // HNA naik 12.000 tapi diskon 10% -> HNA netto 10.800 -> grow +800 (+8%)
+    const riseWithDisc = calculatePriceGrowthFromCatalog(10000, 12000, 10);
+    expect(riseWithDisc.newCatalogHna).toBe(10800);
+    expect(riseWithDisc.growPrice).toBe(800);
+    expect(riseWithDisc.growPercent).toBe(8);
+
+    // HNA naik 12.000 dengan diskon besar 20% -> HNA netto 9.600 -> grow -400 (-4%)
+    const netDropWithDisc = calculatePriceGrowthFromCatalog(10000, 12000, 20);
+    expect(netDropWithDisc.newCatalogHna).toBe(9600);
+    expect(netDropWithDisc.growPrice).toBe(-400);
+    expect(netDropWithDisc.growPercent).toBe(-4);
+
+    // Diskon bertingkat (disc1 = 10%, disc2 = 5%) -> 12.000 * 0.9 * 0.95 = 10.260 (+260 / +2.6%)
+    const compoundDisc = calculatePriceGrowthFromCatalog(10000, 12000, 10, 5);
+    expect(compoundDisc.newCatalogHna).toBe(10260);
+    expect(compoundDisc.growPrice).toBe(260);
+    expect(compoundDisc.growPercent).toBe(2.6);
+
+    // Kasus negatif/ekstrem: diskon 100% (bonus/gratis) -> net 0, grow -100%
+    const freeBonus = calculatePriceGrowthFromCatalog(10000, 12000, 100);
+    expect(freeBonus.newCatalogHna).toBe(0);
+    expect(freeBonus.growPrice).toBe(-10000);
+    expect(freeBonus.growPercent).toBe(-100);
+
+    // Diskon di luar rentang (negatif / >100) di-clamp aman ke [0, 100]
+    expect(calculateNetUnitBuyPrice(10000, -15)).toBe(10000);
+    expect(calculateNetUnitBuyPrice(10000, 150)).toBe(0);
+
+    // Konversi balik 2-arah (target HNA netto 10.800 dengan disc1 10% -> HNA bruto 12.000)
+    expect(calculateGrossBuyPriceFromNet(10800, 10)).toBe(12000);
+    expect(calculateGrossBuyPriceFromNet(10800, 100)).toBe(0);
+  });
+
   it("scales 5-tier selling prices proportionally while preserving margin and skipping zero tiers", () => {
     // HNA naik 20% (10.000 -> 12.000), margin lama 25% (12.500 -> 15.000), tier delivery = 0 tetap 0
     const scaledUp = calculateProportionalSalePrices(10000, 12000, {
@@ -273,6 +345,74 @@ describe("pricing & multi-unit calculations", () => {
     });
     expect(noBase.changed).toBe(false);
     expect(noBase.prices.salePriceGeneral).toBe(15000);
+  });
+
+  it("validates direct purchase cash source rules (KAS_LACI vs KAS_BRANKAS vs BANK_TRANSFER)", () => {
+    const okLaci = validateDirectPurchaseCashSource({
+      paymentAccount: "KAS_LACI",
+      grandTotal: 150000,
+      isShiftOpen: true,
+      drawerExpectedCash: 500000
+    });
+    expect(okLaci.allowed).toBe(true);
+    expect(okLaci.remainingAfterPurchase).toBe(350000);
+
+    const closedShift = validateDirectPurchaseCashSource({
+      paymentAccount: "KAS_LACI",
+      grandTotal: 50000,
+      isShiftOpen: false,
+      drawerExpectedCash: 500000
+    });
+    expect(closedShift.allowed).toBe(false);
+    expect(closedShift.code).toBe("SHIFT_CLOSED");
+
+    const lowBalance = validateDirectPurchaseCashSource({
+      paymentAccount: "KAS_LACI",
+      grandTotal: 600000,
+      isShiftOpen: true,
+      drawerExpectedCash: 500000
+    });
+    expect(lowBalance.allowed).toBe(false);
+    expect(lowBalance.code).toBe("INSUFFICIENT_BALANCE");
+
+    expect(
+      validateDirectPurchaseCashSource({
+        paymentAccount: "KAS_BRANKAS",
+        grandTotal: 1200000,
+        isShiftOpen: false,
+        drawerExpectedCash: 0
+      }).allowed
+    ).toBe(true);
+    expect(
+      validateDirectPurchaseCashSource({
+        paymentAccount: "BANK_TRANSFER",
+        grandTotal: 5000000,
+        isShiftOpen: false,
+        drawerExpectedCash: 0
+      }).allowed
+    ).toBe(true);
+  });
+
+  it("formats and parses direct purchase cash_mutations descriptions losslessly", () => {
+    const both = formatDirectPurchaseDescription({ vendorName: "Apotek Sehat", notes: "CITO paracetamol" });
+    expect(both).toBe("[Toko: Apotek Sehat] CITO paracetamol");
+    expect(parseDirectPurchaseDescription(both)).toEqual({
+      vendorName: "Apotek Sehat",
+      notes: "CITO paracetamol"
+    });
+
+    const vendorOnly = formatDirectPurchaseDescription({ vendorName: "Toko Alkes Jaya" });
+    expect(parseDirectPurchaseDescription(vendorOnly)).toEqual({
+      vendorName: "Toko Alkes Jaya",
+      notes: undefined
+    });
+
+    const noteOnly = formatDirectPurchaseDescription({ notes: "Beli kapas darurat" });
+    expect(parseDirectPurchaseDescription(noteOnly)).toEqual({
+      notes: "Beli kapas darurat"
+    });
+
+    expect(parseDirectPurchaseDescription("Pembelian Langsung")).toEqual({});
   });
 });
 

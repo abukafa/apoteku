@@ -17,6 +17,12 @@
 
   const initialHostCtx =
     typeof window !== "undefined" ? parseHostContext(window.location.host) : null;
+  const initialHandoffCode =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("handoff")
+      : null;
+
+  let isExchangingHandoff = $state(Boolean(initialHandoffCode));
   let blockedDomain = $state<{
     blocked: boolean;
     subdomain: string | null;
@@ -67,11 +73,33 @@
       }
     }
 
-    tenantStore.fetchTenant();
-    if (authStore.user) {
-      authStore.syncUserSession();
-      notificationStore.fetchNotifications();
-      notificationStore.startPolling(60000);
+    const bootstrapStoreSession = () => {
+      tenantStore.fetchTenant(true);
+      if (authStore.user) {
+        authStore.syncUserSession();
+        notificationStore.fetchNotifications();
+        notificationStore.startPolling(60000);
+      }
+    };
+
+    if (initialHandoffCode) {
+      authStore
+        .exchangeHandoff(initialHandoffCode)
+        .then((res) => {
+          if (typeof window !== "undefined") {
+            const url = new URL(window.location.href);
+            url.searchParams.delete("handoff");
+            window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+          }
+          if (res.success) {
+            bootstrapStoreSession();
+          }
+        })
+        .finally(() => {
+          isExchangingHandoff = false;
+        });
+    } else {
+      bootstrapStoreSession();
     }
 
     const onFocus = () => {
@@ -99,6 +127,8 @@
   // - Evaluasi rute berdasarkan wewenang peran (canAccessRoute)
   $effect(() => {
     if (typeof window !== "undefined") {
+      if (isExchangingHandoff || blockedDomain.blocked) return;
+
       const pathname = $page.url.pathname;
 
       if (!authStore.user) {
@@ -118,7 +148,12 @@
   });
 </script>
 
-{#if blockedDomain.blocked}
+{#if isExchangingHandoff}
+  <div class="min-h-screen bg-slate-900 flex flex-col items-center justify-center p-6 text-white">
+    <div class="w-10 h-10 border-4 border-white/20 border-t-emerald-400 rounded-full animate-spin mb-3"></div>
+    <p class="text-xs font-medium text-slate-300">Menyiapkan sesi ruang kerja apotek...</p>
+  </div>
+{:else if blockedDomain.blocked}
   <BlockedSubdomainScreen
     subdomain={blockedDomain.subdomain}
     rootDomain={blockedDomain.rootDomain}

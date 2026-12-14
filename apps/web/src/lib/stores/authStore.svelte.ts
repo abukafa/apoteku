@@ -5,9 +5,11 @@ import { api } from "../services/api";
 import { alertStore } from "./alertStore.svelte";
 import { tenantStore } from "./tenantStore.svelte";
 import {
+  buildTenantSubdomainUrl,
   hasPermission,
   hasAnyPermission,
   canAccessRoute,
+  parseHostContext,
   resolveEffectivePermissions,
   ROLE_DEFAULT_ROUTES,
   type UserRole as CoreUserRole,
@@ -357,8 +359,35 @@ export class AuthState {
     }
   }
 
-  // Live Database Login via API (Username / Email Self-Domain + Password / PIN)
-  async loginWithApi(identifier: string, secret: string, branchId?: string): Promise<{ success: boolean; error?: string }> {
+  private buildActiveUser(u: any, fallbackPin?: string): ActiveUser {
+    const customPerms = (u.customPermissions || []) as string[];
+    const effectivePerms = u.permissions || resolveEffectivePermissions(toCoreRole(u.role), customPerms);
+    const isAll = !u.branchId || u.branchId === "ALL" || u.assignedBranchId === "ALL";
+    const assignedBranch = u.assignedBranchId || (isAll ? "ALL" : u.branchId);
+    return {
+      id: u.id,
+      username: u.username,
+      fullName: u.fullName,
+      email: u.email || `${u.username}@apoteku.local`,
+      role: u.role as UserRole,
+      tenantId: u.tenantId || "tenant-hafidz-farma",
+      branchId: u.branchId || (isAll ? "ALL" : "1"),
+      assignedBranchId: assignedBranch,
+      branchName: u.branchName || (isAll ? "Semua Cabang" : "Cabang Utama"),
+      pin: u.pin || fallbackPin,
+      avatarUrl: u.avatarUrl,
+      isActive: true,
+      customPermissions: customPerms,
+      permissions: effectivePerms
+    };
+  }
+
+  // Live Database Login via API (Email Wajib di Root Domain; Username / Email di Subdomain)
+  async loginWithApi(
+    identifier: string,
+    secret: string,
+    branchId?: string
+  ): Promise<{ success: boolean; error?: string; redirectUrl?: string; fullName?: string }> {
     try {
       const res = await api.auth.login({
         identifier: identifier.trim(),
@@ -368,39 +397,38 @@ export class AuthState {
       });
       if (res?.success && res.data?.user) {
         const u = res.data.user;
-        const customPerms = (u.customPermissions || []) as string[];
-        const effectivePerms = u.permissions || resolveEffectivePermissions(toCoreRole(u.role), customPerms);
-        const isAll = !u.branchId || u.branchId === "ALL" || u.assignedBranchId === "ALL";
-        const assignedBranch = u.assignedBranchId || (isAll ? "ALL" : u.branchId);
-        const activeUser: ActiveUser = {
-          id: u.id,
-          username: u.username,
-          fullName: u.fullName,
-          email: u.email || `${u.username}@hafidzfarma.com`,
-          role: u.role as UserRole,
-          tenantId: u.tenantId || "tenant-hafidz-farma",
-          branchId: u.branchId || branchId || (isAll ? "ALL" : "1"),
-          assignedBranchId: assignedBranch,
-          branchName: u.branchName || (isAll ? "Semua Cabang" : "Apotek Hafidz Farma Pusat"),
-          pin: u.pin || (secret.length <= 6 && /^\d+$/.test(secret) ? secret : "123456"),
-          avatarUrl: u.avatarUrl,
-          isActive: true,
-          customPermissions: customPerms,
-          permissions: effectivePerms
-        };
+        const secretPin = secret.length <= 6 && /^\d+$/.test(secret) ? secret : "123456";
+        const activeUser = this.buildActiveUser(u, secretPin);
+        const defaultRoute = ROLE_DEFAULT_ROUTES[toCoreRole(u.role)] || "/store";
+
+        // Jika login dilakukan dari root domain (mis. apoteku.id/login atau localhost:5173/login),
+        // alihkan otomatis ke sub.domain/store/* menggunakan one-time handoff code
+        if (browser && res.data.redirectSubdomain && res.data.handoffCode) {
+          const hostCtx = parseHostContext(window.location.host);
+          if (hostCtx.isRootDomain && !hostCtx.isLocalIp && !hostCtx.isTunnelHost) {
+            const targetPath = `${defaultRoute}?handoff=${encodeURIComponent(res.data.handoffCode)}`;
+            const redirectUrl = buildTenantSubdomainUrl(
+              res.data.redirectSubdomain,
+              targetPath,
+              hostCtx
+            );
+            return { success: true, redirectUrl, fullName: u.fullName };
+          }
+        }
 
         this.setUserSession(activeUser, {
           access: res.data.token || `token-${u.id}`,
           refresh: `refresh-${u.id}`
         });
 
-        return { success: true };
+        return { success: true, fullName: u.fullName };
       }
       return { success: false, error: res?.error || "Gagal masuk" };
     } catch (err: any) {
+      const httpStatus = Number(err?.status || 0);
       const rawMsg = String(err?.message || "");
       // Jika error berasal dari respons HTTP 4xx server, jangan fallback ke offline
-      if (rawMsg.startsWith("API 4")) {
+      if ((httpStatus >= 400 && httpStatus < 500) || rawMsg.startsWith("API 4")) {
         const jsonStart = rawMsg.indexOf("{");
         if (jsonStart !== -1) {
           try {
@@ -409,10 +437,13 @@ export class AuthState {
               return { success: false, error: parsedErr.error };
             }
           } catch {
-            // Gunakan pesan fallback di bawah
+            // Gunakan pesan error di bawah
           }
         }
-        return { success: false, error: "Username atau Password yang dimasukkan salah" };
+        return {
+          success: false,
+          error: rawMsg && !rawMsg.startsWith("API 4") ? rawMsg : "Username atau Password yang dimasukkan salah"
+        };
       }
 
       console.warn("API login unreachable, checking offline credentials", err);
@@ -420,6 +451,25 @@ export class AuthState {
       const isSuccess = this.loginWithCredentials(identifier, secret, branchId);
       if (isSuccess) return { success: true };
       return { success: false, error: err.message || "Terjadi kesalahan saat masuk" };
+    }
+  }
+
+  // Tukar one-time handoff code dari root domain menjadi sesi aktif di subdomain tenant
+  async exchangeHandoff(code: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      const res = await api.auth.exchangeHandoff(code);
+      if (res?.success && res.data?.user) {
+        const u = res.data.user;
+        const activeUser = this.buildActiveUser(u);
+        this.setUserSession(activeUser, {
+          access: res.data.token || `token-${u.id}`,
+          refresh: `refresh-${u.id}`
+        });
+        return { success: true };
+      }
+      return { success: false, error: res?.error || "Sesi pengalihan tidak valid" };
+    } catch (err: any) {
+      return { success: false, error: err?.message || "Gagal menukar sesi pengalihan" };
     }
   }
 

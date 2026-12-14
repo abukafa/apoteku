@@ -42,6 +42,12 @@ function getStoredAuthHeaders(): Record<string, string> {
   return authHeaders;
 }
 
+function makeApiError(message: string, status: number): Error {
+  const err = new Error(message) as Error & { status?: number };
+  err.status = status;
+  return err;
+}
+
 function humanizeApiError(status: number, statusText: string, errorText: string): Error {
   try {
     const parsed = JSON.parse(errorText);
@@ -55,19 +61,19 @@ function humanizeApiError(status: number, statusText: string, errorText: string)
       const perm = parsed.requiredPermission || (permMatch ? permMatch[1] : null);
 
       if (perm) {
-        return new Error(`Dibutuhkan akses "${perm}" untuk bisa melakukan aksi ini`);
+        return makeApiError(`Dibutuhkan akses "${perm}" untuk bisa melakukan aksi ini`, status);
       }
       if (parsed.message) {
-        return new Error(parsed.message);
+        return makeApiError(parsed.message, status);
       }
     }
 
     // 2. Tangani pesan error standar dari response JSON backend
     if (parsed.message && typeof parsed.message === "string") {
-      return new Error(parsed.message);
+      return makeApiError(parsed.message, status);
     }
     if (parsed.error && typeof parsed.error === "string") {
-      return new Error(parsed.error);
+      return makeApiError(parsed.error, status);
     }
   } catch (_) {}
 
@@ -591,6 +597,12 @@ export const api = {
       return await apiFetch<any>("/api/auth/login", {
         method: "POST",
         body: JSON.stringify(payload)
+      });
+    },
+    async exchangeHandoff(code: string) {
+      return await apiFetch<any>("/api/auth/handoff", {
+        method: "POST",
+        body: JSON.stringify({ code })
       });
     },
     async register(payload: {

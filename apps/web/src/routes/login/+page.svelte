@@ -178,7 +178,13 @@
     const secret = inputPassword.trim();
 
     if (!identifier) {
-      errorMessage = "Username atau email resmi wajib diisi";
+      errorMessage = domainInfo.isRootDomain
+        ? "Email resmi apotek wajib diisi"
+        : "Username atau email resmi wajib diisi";
+      return;
+    }
+    if (domainInfo.isRootDomain && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
+      errorMessage = `Di domain utama, login wajib menggunakan email resmi lengkap (contoh: abukafa@namatoko.${domainInfo.rootDomain}).`;
       return;
     }
     if (!secret) {
@@ -191,10 +197,17 @@
       const res = await authStore.loginWithApi(identifier, secret);
 
       if (res.success) {
-        successMessage = `Berhasil masuk! Selamat bertugas, ${authStore.user?.fullName || identifier}`;
-        setTimeout(() => {
-          goto(authStore.getDefaultRoute(), { replaceState: true });
-        }, 300);
+        if (res.redirectUrl) {
+          successMessage = `Berhasil masuk! Mengalihkan ke portal ${res.fullName || "apotek"}...`;
+          setTimeout(() => {
+            window.location.href = res.redirectUrl!;
+          }, 250);
+        } else {
+          successMessage = `Berhasil masuk! Selamat bertugas, ${res.fullName || authStore.user?.fullName || identifier}`;
+          setTimeout(() => {
+            goto(authStore.getDefaultRoute(), { replaceState: true });
+          }, 300);
+        }
       } else {
         isSubmitting = false;
         errorMessage = res.error || "Username atau password salah. Silakan periksa kembali.";
@@ -345,20 +358,27 @@
       <form onsubmit={handleLogin} class="space-y-4">
         <div>
           <label for="login-identifier" class="block text-xs font-semibold text-slate-700 mb-1.5">
-            Username atau Email Apotek
+            {domainInfo.isRootDomain ? "Email Resmi Apotek" : "Username atau Email Apotek"}
           </label>
           <div class="relative">
             <User class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               id="login-identifier"
-              type="text"
+              type={domainInfo.isRootDomain ? "email" : "text"}
               bind:value={inputIdentifier}
-              placeholder={`Contoh: abukafa@${domainInfo.domain}`}
+              placeholder={domainInfo.isRootDomain
+                ? `Contoh: abukafa@namatoko.${domainInfo.rootDomain}`
+                : `Contoh: abukafa atau abukafa@${domainInfo.domain}`}
               required
               autocomplete="username"
               class="w-full pl-10 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1d63d8]/20 focus:border-[#1d63d8] transition-all"
             />
           </div>
+          {#if domainInfo.isRootDomain}
+            <p class="text-[11px] text-slate-400 mt-1">
+              Login dari domain utama wajib menggunakan <strong>email lengkap</strong>.
+            </p>
+          {/if}
         </div>
 
         <div>

@@ -123,3 +123,81 @@ export async function resolveRequestTenantContext(
     tenant: matchedTenant
   };
 }
+
+import { randomBytes } from "node:crypto";
+
+export function resolveTenantSubdomainSlug(
+  tenant: { subdomain?: string | null; website?: string | null; code?: string | null } | null | undefined,
+  userEmail?: string | null,
+  rootDomains = getConfiguredRootDomains()
+): string | null {
+  const explicitSub = normalizeSubdomainSlug(tenant?.subdomain);
+  if (explicitSub && VALID_SUBDOMAIN_LABEL_RE.test(explicitSub)) {
+    return explicitSub;
+  }
+
+  const fromWebsite = extractSubdomainFromUrlOrHost(tenant?.website, rootDomains);
+  if (fromWebsite && VALID_SUBDOMAIN_LABEL_RE.test(fromWebsite)) {
+    return fromWebsite;
+  }
+
+  const emailDomain = userEmail && userEmail.includes("@") ? userEmail.split("@")[1]?.trim() : "";
+  if (emailDomain) {
+    const fromEmail = extractSubdomainFromUrlOrHost(emailDomain, rootDomains);
+    if (fromEmail && VALID_SUBDOMAIN_LABEL_RE.test(fromEmail)) {
+      return fromEmail;
+    }
+  }
+
+  return null;
+}
+
+export interface AuthHandoffPayload {
+  userId: string;
+  tenantId: string;
+  targetSubdomain: string;
+  activeBranchId: string | null;
+  expiresAt: number;
+}
+
+const HANDOFF_TTL_MS = 60_000;
+const authHandoffStore = new Map<string, AuthHandoffPayload>();
+
+function pruneExpiredHandoffs(now = Date.now()) {
+  for (const [k, v] of authHandoffStore.entries()) {
+    if (v.expiresAt <= now) {
+      authHandoffStore.delete(k);
+    }
+  }
+}
+
+/**
+ * Membuat kode handoff sekali pakai (TTL 60 detik) untuk meneruskan sesi login
+ * dari root domain ke subdomain tenant tujuan tanpa membocorkan sesi di localStorage root.
+ */
+export function createAuthHandoffToken(
+  payload: Omit<AuthHandoffPayload, "expiresAt">
+): string {
+  const now = Date.now();
+  pruneExpiredHandoffs(now);
+  const code = randomBytes(24).toString("hex");
+  authHandoffStore.set(code, {
+    ...payload,
+    expiresAt: now + HANDOFF_TTL_MS
+  });
+  return code;
+}
+
+/**
+ * Mengambil sekaligus menghapus kode handoff (single-use). Mengembalikan null bila kedaluwarsa/tidak valid.
+ */
+export function consumeAuthHandoffToken(code?: string | null): AuthHandoffPayload | null {
+  const cleanCode = String(code || "").trim();
+  if (!cleanCode) return null;
+  const entry = authHandoffStore.get(cleanCode);
+  authHandoffStore.delete(cleanCode);
+  if (!entry || entry.expiresAt <= Date.now()) {
+    return null;
+  }
+  return entry;
+}

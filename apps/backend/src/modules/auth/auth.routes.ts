@@ -1,5 +1,10 @@
 import { Elysia, t } from "elysia";
-import { resolveRequestTenantContext } from "./tenant-host";
+import {
+  consumeAuthHandoffToken,
+  createAuthHandoffToken,
+  resolveRequestTenantContext,
+  resolveTenantSubdomainSlug
+} from "./tenant-host";
 import { db, schema } from "@apoteku/db";
 import { eq, or, and, sql, asc } from "drizzle-orm";
 import {
@@ -90,22 +95,36 @@ export const authRoutes = new Elysia({ prefix: "/api" })
 
         const identifier = (body.identifier || "").trim().toLowerCase();
         const secret = (body.password || body.pin || "").trim();
+        const isEmailInput = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier);
 
         if (!identifier || !secret) {
           set.status = 400;
           return { success: false, error: "Username/Email dan Password/PIN wajib diisi" };
         }
 
-        const identityCondition = or(
-          eq(sql`LOWER(${schema.users.username})`, identifier),
-          eq(sql`LOWER(${schema.users.email})`, identifier)
-        );
+        // Di root domain (tanpa subdomain), login WAJIB menggunakan email resmi lengkap
+        if (tenantCtx.status === "root_domain" && !isEmailInput) {
+          set.status = 400;
+          return {
+            success: false,
+            error: "Di domain utama, login wajib menggunakan email resmi lengkap (contoh: nama@apotek.apoteku.id)."
+          };
+        }
+
+        const identityCondition =
+          tenantCtx.status === "root_domain"
+            ? eq(sql`LOWER(${schema.users.email})`, identifier)
+            : or(
+                eq(sql`LOWER(${schema.users.username})`, identifier),
+                eq(sql`LOWER(${schema.users.email})`, identifier)
+              );
+
         const loginCondition =
           tenantCtx.status === "tenant_subdomain" && tenantCtx.tenant
             ? and(eq(schema.users.tenantId, tenantCtx.tenant.id), identityCondition)
             : identityCondition;
 
-        // Query user with branch
+        // Query user with branch + tenant info
         const [user] = await db
           .select({
             id: schema.users.id,
@@ -122,14 +141,19 @@ export const authRoutes = new Elysia({ prefix: "/api" })
             avatarUrl: schema.users.avatarUrl,
             isActive: schema.users.isActive,
             branchName: schema.branches.name,
-            branchCode: schema.branches.code
+            branchCode: schema.branches.code,
+            tenantSubdomain: schema.tenants.subdomain,
+            tenantWebsite: schema.tenants.website,
+            tenantCode: schema.tenants.code,
+            tenantIsActive: schema.tenants.isActive
           })
           .from(schema.users)
+          .innerJoin(schema.tenants, eq(schema.users.tenantId, schema.tenants.id))
           .leftJoin(schema.branches, eq(schema.users.branchId, schema.branches.id))
           .where(loginCondition)
           .limit(1);
 
-        if (!user || !user.isActive) {
+        if (!user || !user.isActive || !user.tenantIsActive) {
           set.status = 401;
           return { success: false, error: "Pengguna tidak ditemukan atau tidak aktif" };
         }
@@ -196,6 +220,158 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         const customUserPerms = ((user.customPermissions as string[]) || []);
         const permissions = resolveEffectivePermissions(user.role as UserRole, customUserPerms);
 
+        // Jika login dari root domain, siapkan pengalihan ke subdomain tenant tujuan dengan handoff token
+        let redirectSubdomain: string | null = null;
+        let handoffCode: string | null = null;
+        if (tenantCtx.status === "root_domain") {
+          redirectSubdomain = resolveTenantSubdomainSlug(
+            {
+              subdomain: user.tenantSubdomain,
+              website: user.tenantWebsite,
+              code: user.tenantCode
+            },
+            user.email
+          );
+          if (redirectSubdomain) {
+            handoffCode = createAuthHandoffToken({
+              userId: user.id,
+              tenantId: user.tenantId,
+              targetSubdomain: redirectSubdomain,
+              activeBranchId
+            });
+          }
+        }
+
+        return {
+          success: true,
+          message: `Selamat datang, ${user.fullName}`,
+          data: {
+            user: {
+              id: user.id,
+              tenantId: user.tenantId,
+              branchId: activeBranchId,
+              assignedBranchId: isAllAssigned ? "ALL" : user.branchId,
+              branchName: activeBranchName,
+              branchCode: activeBranchCode,
+              username: user.username,
+              fullName: user.fullName,
+              email: user.email,
+              phone: user.phone,
+              role: user.role,
+              avatarUrl: user.avatarUrl,
+              customPermissions: customUserPerms,
+              permissions
+            },
+            token: `token-${user.id}-${Date.now()}`,
+            redirectSubdomain,
+            handoffCode
+          }
+        };
+      } catch (err: any) {
+        set.status = 500;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Object({
+        identifier: t.String(),
+        password: t.Optional(t.String()),
+        pin: t.Optional(t.String()),
+        branchId: t.Optional(t.Nullable(t.String()))
+      }),
+      detail: {
+        tags: ["Auth & Users"],
+        summary: "Login Pegawai Menggunakan Email Lengkap (Root) atau Username/Email (Subdomain)"
+      }
+    }
+  )
+
+  // 1a-2. AUTH HANDOFF EXCHANGE (Tukar kode handoff sekali pakai menjadi sesi pada subdomain tenant)
+  .post(
+    "/auth/handoff",
+    async ({ body, headers, set }) => {
+      try {
+        const tenantCtx = await resolveRequestTenantContext(
+          headers as Record<string, string | undefined>
+        );
+        if (tenantCtx.status === "blocked_unknown_subdomain") {
+          set.status = 403;
+          return {
+            success: false,
+            error: `Subdomain "${tenantCtx.subdomain}" tidak terdaftar atau tidak aktif.`
+          };
+        }
+
+        const tokenData = consumeAuthHandoffToken(body.code);
+        if (!tokenData) {
+          set.status = 401;
+          return {
+            success: false,
+            error: "Kode sesi pengalihan tidak valid atau sudah kedaluwarsa. Silakan login kembali."
+          };
+        }
+
+        if (
+          tenantCtx.status === "tenant_subdomain" &&
+          tenantCtx.tenant &&
+          tenantCtx.tenant.id !== tokenData.tenantId
+        ) {
+          set.status = 403;
+          return {
+            success: false,
+            error: "Sesi pengalihan tidak cocok dengan subdomain apotek ini."
+          };
+        }
+
+        const [user] = await db
+          .select({
+            id: schema.users.id,
+            tenantId: schema.users.tenantId,
+            branchId: schema.users.branchId,
+            username: schema.users.username,
+            fullName: schema.users.fullName,
+            email: schema.users.email,
+            phone: schema.users.phone,
+            role: schema.users.role,
+            customPermissions: schema.users.customPermissions,
+            avatarUrl: schema.users.avatarUrl,
+            isActive: schema.users.isActive,
+            branchName: schema.branches.name,
+            branchCode: schema.branches.code,
+            tenantIsActive: schema.tenants.isActive
+          })
+          .from(schema.users)
+          .innerJoin(schema.tenants, eq(schema.users.tenantId, schema.tenants.id))
+          .leftJoin(schema.branches, eq(schema.users.branchId, schema.branches.id))
+          .where(eq(schema.users.id, tokenData.userId))
+          .limit(1);
+
+        if (!user || !user.isActive || !user.tenantIsActive) {
+          set.status = 401;
+          return { success: false, error: "Pengguna tidak ditemukan atau tidak aktif" };
+        }
+
+        const isAllAssigned = !user.branchId || user.branchId === "ALL";
+        let activeBranchId = tokenData.activeBranchId || (isAllAssigned ? "ALL" : user.branchId);
+        let activeBranchName = isAllAssigned ? "Semua Cabang" : (user.branchName || "Cabang Utama");
+        let activeBranchCode = isAllAssigned ? "ALL" : (user.branchCode || "PUSAT");
+
+        if (activeBranchId && activeBranchId !== "ALL" && activeBranchId !== user.branchId) {
+          const [br] = await db
+            .select({ id: schema.branches.id, name: schema.branches.name, code: schema.branches.code })
+            .from(schema.branches)
+            .where(and(eq(schema.branches.id, activeBranchId), eq(schema.branches.tenantId, user.tenantId)))
+            .limit(1);
+          if (br) {
+            activeBranchId = br.id;
+            activeBranchName = br.name;
+            activeBranchCode = br.code;
+          }
+        }
+
+        const customUserPerms = ((user.customPermissions as string[]) || []);
+        const permissions = resolveEffectivePermissions(user.role as UserRole, customUserPerms);
+
         return {
           success: true,
           message: `Selamat datang, ${user.fullName}`,
@@ -226,14 +402,11 @@ export const authRoutes = new Elysia({ prefix: "/api" })
     },
     {
       body: t.Object({
-        identifier: t.String(),
-        password: t.Optional(t.String()),
-        pin: t.Optional(t.String()),
-        branchId: t.Optional(t.Nullable(t.String()))
+        code: t.String()
       }),
       detail: {
         tags: ["Auth & Users"],
-        summary: "Login Pegawai Menggunakan Username / Email Self-Domain dan Password/PIN"
+        summary: "Tukar Kode Handoff Sekali Pakai Menjadi Sesi Aktif Subdomain"
       }
     }
   )

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
+  import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import { FinanceState } from "./financeController.svelte";
   import FinanceHeader from "./components/FinanceHeader.svelte";
   import FinanceMetricCards from "./components/FinanceMetricCards.svelte";
@@ -13,6 +14,19 @@
   import ModalQrisPayout from "./modals/ModalQrisPayout.svelte";
 
   const finance = new FinanceState();
+
+  bindUrlTab<"buku_kas" | "rekonsiliasi_shift">({
+    allowedTabs: ["buku_kas", "rekonsiliasi_shift"],
+    defaultTab: "buku_kas",
+    slugs: {
+      buku_kas: "kas",
+      rekonsiliasi_shift: "rekonsiliasi"
+    },
+    getTab: () => finance.activeTab,
+    setTab: (tab) => {
+      finance.activeTab = tab;
+    }
+  });
 
   onMount(() => {
     finance.init();

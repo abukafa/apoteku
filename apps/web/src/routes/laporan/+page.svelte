@@ -30,6 +30,7 @@
   import { authStore } from "$lib/stores/authStore.svelte";
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
+  import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import { formatRupiah, calculateGrossMarginPercent } from "@apoteku/core";
 
   interface SalesShiftReportRow {
@@ -101,7 +102,17 @@
   let branches = $state<any[]>([]);
   let selectedBranchId = $state(authStore.getInitialBranchId({ allowAll: true, fallback: "ALL" }));
   let selectedPeriod = $state(periodOptions[0].value);
-  let activeTab = $state<"penjualan" | "pembelian" | "sipnap" | "pareto">("penjualan");
+  type LaporanTab = "penjualan" | "pembelian" | "sipnap" | "pareto";
+  let activeTab = $state<LaporanTab>("penjualan");
+
+  bindUrlTab<LaporanTab>({
+    allowedTabs: ["penjualan", "pembelian", "sipnap", "pareto"],
+    defaultTab: "penjualan",
+    getTab: () => activeTab,
+    setTab: (tab) => {
+      activeTab = tab;
+    }
+  });
 
   // RBAC Permission Derivations
   let canSalesReport = $derived(authStore.can("reports:sales:view"));

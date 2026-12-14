@@ -41,6 +41,7 @@
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import { networkStore } from "$lib/stores/networkStore.svelte";
+  import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import { formatRupiah } from "@apoteku/core";
 
   // Interfaces
@@ -177,7 +178,17 @@
   let branches = $state<any[]>([]);
   let selectedBranchId = $state(authStore.getInitialBranchId({ allowAll: true, fallback: "ALL" }));
 
-  let activeTab = $state<"CASH" | "STOCK" | "FRAUD" | "VOID" | "FINANCE">("FRAUD");
+  type AuditTab = "CASH" | "STOCK" | "FRAUD" | "VOID" | "FINANCE";
+  let activeTab = $state<AuditTab>("FRAUD");
+
+  bindUrlTab<AuditTab>({
+    allowedTabs: ["FRAUD", "CASH", "STOCK", "VOID", "FINANCE"],
+    defaultTab: "FRAUD",
+    getTab: () => activeTab,
+    setTab: (tab) => {
+      activeTab = tab;
+    }
+  });
   let searchQuery = $state("");
   let stockFilterStatus = $state<"ALL" | "DIFF" | "DEFICIT" | "SURPLUS" | "MATCHED">("ALL");
   let currentPage = $state(1);

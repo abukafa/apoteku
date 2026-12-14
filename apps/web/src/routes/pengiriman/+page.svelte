@@ -26,6 +26,7 @@
   import { authStore } from "$lib/stores/authStore.svelte";
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
+  import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import { portal } from "$lib/actions/portal";
   import { api } from "$lib/services/api";
   import { selectFefoBatches, formatPackHint, formatRupiah } from "@apoteku/core";
@@ -146,7 +147,20 @@
   let dispatchingId = $state<string | null>(null);
 
   let selectedBranchFilter = $state<string>(authStore.getInitialBranchId({ allowAll: true, fallback: "ALL" }));
-  let activeTab = $state<"semua" | "in_transit" | "requested" | "received">("semua");
+  type PengirimanTab = "semua" | "in_transit" | "requested" | "received";
+  let activeTab = $state<PengirimanTab>("semua");
+
+  bindUrlTab<PengirimanTab>({
+    allowedTabs: ["semua", "in_transit", "requested", "received"],
+    defaultTab: "semua",
+    slugs: {
+      in_transit: "transit"
+    },
+    getTab: () => activeTab,
+    setTab: (tab) => {
+      activeTab = tab;
+    }
+  });
   let searchQuery = $state("");
 
   // Notification Banner

@@ -338,7 +338,7 @@
           </a>
           {#if authStore.can("settings:tenant:edit") || authStore.can("settings:users:manage") || authStore.user?.role === "SUPERADMIN" || authStore.user?.role === "OWNER"}
             <a
-              href="/pengaturan"
+              href="/pengaturan?tab=apotek"
               onclick={() => (showProfileMenu = false)}
               class="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 text-slate-700 transition-colors"
             >

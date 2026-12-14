@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import CustomerReturnExchangeModal from "$lib/components/retur/CustomerReturnExchangeModal.svelte";
+  import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import { ReturnState } from "./returnController.svelte";
   import ReturnHeader from "./components/ReturnHeader.svelte";
   import ReturnMetricCards from "./components/ReturnMetricCards.svelte";
@@ -12,6 +13,15 @@
   import ModalReturnDetailPrint from "./modals/ModalReturnDetailPrint.svelte";
 
   const ctrl = new ReturnState();
+
+  bindUrlTab<"penjualan" | "pembelian">({
+    allowedTabs: ["penjualan", "pembelian"],
+    defaultTab: "penjualan",
+    getTab: () => ctrl.activeTab,
+    setTab: (tab) => {
+      ctrl.activeTab = tab;
+    }
+  });
 
   $effect(() => {
     if (!ctrl.canCustomerReturn && ctrl.canSupplierReturn && ctrl.activeTab === "penjualan") {

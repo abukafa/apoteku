@@ -12,6 +12,7 @@
   import { mockApi } from "$lib/services/mock-api";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { alertStore } from "$lib/stores/alertStore.svelte";
+  import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import { evaluateExpiryStatus } from "@apoteku/core";
 
   import type { LedgerEntry, OpnameAdjustmentRecord } from "./types";
@@ -44,7 +45,23 @@
   let opnameHistory = $state<OpnameAdjustmentRecord[]>([]);
   let pendingOpnameDocs = $state<any[]>([]);
 
-  let activeTab = $state<"katalog" | "kartu_stok" | "riwayat_opname" | "ed_defekta" | "paket" | "rekonsiliasi_minus">("katalog");
+  type StokTab = "katalog" | "kartu_stok" | "riwayat_opname" | "ed_defekta" | "paket" | "rekonsiliasi_minus";
+  let activeTab = $state<StokTab>("katalog");
+
+  bindUrlTab<StokTab>({
+    allowedTabs: ["katalog", "kartu_stok", "riwayat_opname", "ed_defekta", "paket", "rekonsiliasi_minus"],
+    defaultTab: "katalog",
+    slugs: {
+      kartu_stok: "kartu",
+      riwayat_opname: "opname",
+      ed_defekta: "defekta",
+      rekonsiliasi_minus: "minus"
+    },
+    getTab: () => activeTab,
+    setTab: (tab) => {
+      activeTab = tab;
+    }
+  });
   let selectedBranchId = $state(authStore.getInitialBranchId({ allowAll: false, fallback: "1" }));
   let selectedProductIdForCard = $state<string>("");
   let expiryWarningDays = $state<number>(90);

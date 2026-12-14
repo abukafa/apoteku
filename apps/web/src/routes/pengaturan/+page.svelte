@@ -16,7 +16,8 @@
   import ThermalReceiptSheet from "$lib/components/ui/ThermalReceiptSheet.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
-  import { PengaturanState } from "./pengaturanController.svelte";
+  import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
+  import { PengaturanState, type PengaturanTab } from "./pengaturanController.svelte";
 
   import TabAkunSaya from "./tabs/TabAkunSaya.svelte";
   import TabProfilApotek from "./tabs/TabProfilApotek.svelte";
@@ -33,6 +34,16 @@
   import ModalServiceCourier from "./modals/ModalServiceCourier.svelte";
 
   const ctrl = new PengaturanState();
+
+  bindUrlTab<PengaturanTab>({
+    allowedTabs: ["profil", "apotek", "cabang", "pengguna", "printer", "layanan_kurir", "diagnostik"],
+    defaultTab: "profil",
+    slugs: { layanan_kurir: "layanan" },
+    getTab: () => ctrl.activeTab,
+    setTab: (tab) => {
+      ctrl.activeTab = tab;
+    }
+  });
 
   $effect(() => {
     ctrl.syncGuardsAndUser();

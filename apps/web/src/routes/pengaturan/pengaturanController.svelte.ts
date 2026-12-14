@@ -14,6 +14,7 @@ import {
 import type { SortDirection, SortState } from "$lib/components/ui/DataTable.types";
 import { compareTableValues } from "$lib/components/ui/DataTable.types";
 import type { BranchShiftItem } from "./components/BranchShiftsSection.svelte";
+import { resolveUrlTab } from "$lib/utils/urlTab";
 
 export type PengaturanTab =
   | "profil"
@@ -470,7 +471,12 @@ export class PengaturanState {
     let requestedBranchId: string | null = null;
     if (typeof window !== "undefined") {
       const urlParams = new URLSearchParams(window.location.search);
-      const tabParam = urlParams.get("tab") as PengaturanTab | null;
+      const tabParam = resolveUrlTab<PengaturanTab>(
+        urlParams.get("tab"),
+        ["profil", "apotek", "cabang", "pengguna", "printer", "layanan_kurir", "diagnostik"],
+        this.activeTab,
+        { layanan_kurir: "layanan" }
+      );
       requestedBranchId = urlParams.get("branch_id");
       if (authStore.user?.role === "GUEST") {
         this.activeTab = "profil";
@@ -484,10 +490,7 @@ export class PengaturanState {
         this.activeTab = "profil";
       } else if (tabParam === "printer" && !this.canManageDevices) {
         this.activeTab = "profil";
-      } else if (
-        tabParam &&
-        ["profil", "apotek", "cabang", "pengguna", "printer", "layanan_kurir", "diagnostik"].includes(tabParam)
-      ) {
+      } else {
         this.activeTab = tabParam;
       }
     }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
+  import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import { CustomerState } from "./customerController.svelte";
   import CustomerHeader from "./components/CustomerHeader.svelte";
   import CustomerMetricCards from "./components/CustomerMetricCards.svelte";
@@ -11,6 +12,15 @@
   import ModalCustomerPayment from "./modals/ModalCustomerPayment.svelte";
 
   const ctrl = new CustomerState();
+
+  bindUrlTab<"semua" | "piutang">({
+    allowedTabs: ["semua", "piutang"],
+    defaultTab: "semua",
+    getTab: () => ctrl.activeTab,
+    setTab: (tab) => {
+      ctrl.activeTab = tab;
+    }
+  });
 
   onMount(() => {
     ctrl.init();

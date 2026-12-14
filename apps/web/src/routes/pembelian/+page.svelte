@@ -3,6 +3,7 @@
   import { Banknote, FileText, Printer, Truck } from "lucide-svelte";
   import { api } from "$lib/services/api";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
+  import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import { PembelianState } from "./pembelianController.svelte";
   import PembelianHeader from "./components/PembelianHeader.svelte";
   import PembelianMetricCards from "./components/PembelianMetricCards.svelte";
@@ -13,6 +14,15 @@
   import TabKonsinyasi from "./tabs/TabKonsinyasi.svelte";
 
   const ctrl = new PembelianState();
+
+  bindUrlTab<"faktur" | "langsung" | "sp" | "konsinyasi">({
+    allowedTabs: ["faktur", "langsung", "sp", "konsinyasi"],
+    defaultTab: "faktur",
+    getTab: () => ctrl.activeTab,
+    setTab: (tab) => {
+      ctrl.activeTab = tab;
+    }
+  });
 
   onMount(() => {
     ctrl.init();

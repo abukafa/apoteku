@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import { SupplierState } from "./supplierController.svelte";
   import SupplierHeader from "./components/SupplierHeader.svelte";
   import SupplierMetricCards from "./components/SupplierMetricCards.svelte";
@@ -11,6 +12,15 @@
   import ModalPayPbfDebt from "./modals/ModalPayPbfDebt.svelte";
 
   const ctrl = new SupplierState();
+
+  bindUrlTab<"semua" | "hutang" | "riwayat">({
+    allowedTabs: ["semua", "hutang", "riwayat"],
+    defaultTab: "semua",
+    getTab: () => ctrl.activeTab,
+    setTab: (tab) => {
+      ctrl.activeTab = tab;
+    }
+  });
 
   onMount(() => {
     ctrl.init();

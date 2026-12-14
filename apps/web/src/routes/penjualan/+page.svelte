@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
+  import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import ThermalReceiptSheet from "$lib/components/ui/ThermalReceiptSheet.svelte";
   import { SalesState } from "./salesController.svelte";
+  import type { SalesTabType } from "./types";
   import SalesHeader from "./components/SalesHeader.svelte";
   import SalesMetricCards from "./components/SalesMetricCards.svelte";
   import SalesTabs from "./components/SalesTabs.svelte";
@@ -14,6 +16,18 @@
   import ModalSalesHeldDetail from "./modals/ModalSalesHeldDetail.svelte";
 
   const sales = new SalesState();
+
+  bindUrlTab<SalesTabType>({
+    allowedTabs: ["SEMUA", "VOID", "HOLD", "VOID_ITEMS"],
+    defaultTab: "SEMUA",
+    slugs: {
+      VOID_ITEMS: "nol"
+    },
+    getTab: () => sales.activeTab,
+    setTab: (tab) => {
+      sales.handleTabChange(tab);
+    }
+  });
 
   onMount(() => {
     sales.init();

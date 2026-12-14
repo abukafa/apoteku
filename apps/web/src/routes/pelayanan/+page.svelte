@@ -28,6 +28,7 @@
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
+  import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import { formatRupiah, calculateCartTotals } from "@apoteku/core";
     import NumberInput from "$lib/components/ui/NumberInput.svelte";
 
@@ -171,7 +172,17 @@
 
   // Filter & Navigation State
   let selectedBranchId = $state(authStore.getInitialBranchId({ allowAll: true, fallback: "ALL" }));
-  let activeTab = $state<"resep" | "etiket" | "konseling">("resep");
+  type PelayananTab = "resep" | "etiket" | "konseling";
+  let activeTab = $state<PelayananTab>("resep");
+
+  bindUrlTab<PelayananTab>({
+    allowedTabs: ["resep", "etiket", "konseling"],
+    defaultTab: "resep",
+    getTab: () => activeTab,
+    setTab: (tab) => {
+      activeTab = tab;
+    }
+  });
   let statusFilter = $state<"ALL" | "DRAFT" | "VERIFIED" | "DISPENSED">("ALL");
   let searchQuery = $state("");
   let pioSearchQuery = $state("");

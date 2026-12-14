@@ -67,11 +67,11 @@ describe("urlTab helpers & slugs", () => {
   });
 
   it("buildUrlWithTab harus menulis ?tab= sambil mempertahankan parameter query lain seperti branch_id", () => {
-    const url = new URL("https://apoteku.local/pengaturan?tab=cabang&branch_id=br-123#top");
-    expect(buildUrlWithTab(url, "apotek")).toBe("/pengaturan?tab=apotek&branch_id=br-123#top");
+    const url = new URL("https://apoteku.local/store/pengaturan?tab=cabang&branch_id=br-123#top");
+    expect(buildUrlWithTab(url, "apotek")).toBe("/store/pengaturan?tab=apotek&branch_id=br-123#top");
 
-    const cleanUrl = new URL("https://apoteku.local/stok");
-    expect(buildUrlWithTab(cleanUrl, "kartu")).toBe("/stok?tab=kartu");
+    const cleanUrl = new URL("https://apoteku.local/store/stok");
+    expect(buildUrlWithTab(cleanUrl, "kartu")).toBe("/store/stok?tab=kartu");
   });
 });
 
@@ -93,7 +93,7 @@ describe("decideUrlTabTransition", () => {
     expect(res.nextLastAppliedTab).toBe("profil");
   });
 
-  it("klik link /pengaturan?tab=profil saat user sudah berada di /pengaturan?tab=cabang harus langsung memindahkan tab", () => {
+  it("klik link /store/pengaturan?tab=profil saat user sudah berada di /store/pengaturan?tab=cabang harus langsung memindahkan tab", () => {
     const res = decideUrlTabTransition({
       urlRaw: "profil",
       currentTab: "cabang",
@@ -110,7 +110,7 @@ describe("decideUrlTabTransition", () => {
     expect(res.nextLastAppliedTab).toBe("profil");
   });
 
-  it("klik link polos /pengaturan (urlRaw menjadi null) saat berada di tab lain harus kembali ke defaultTab", () => {
+  it("klik link polos /store/pengaturan (urlRaw menjadi null) saat berada di tab lain harus kembali ke defaultTab", () => {
     const res = decideUrlTabTransition({
       urlRaw: null,
       currentTab: "cabang",

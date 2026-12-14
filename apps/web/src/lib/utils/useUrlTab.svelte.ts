@@ -15,7 +15,7 @@ export interface BindUrlTabOptions<T extends string> {
 
 /**
  * Mengikat state `activeTab` halaman/controller dengan parameter query `?tab=...` secara dua arah:
- * - Mendukung deep-link (`/pengaturan?tab=profil`) baik saat load awal maupun klik link saat sudah berada di route yang sama.
+ * - Mendukung deep-link (`/store/pengaturan?tab=profil`) baik saat load awal maupun klik link saat sudah berada di route yang sama.
  * - Memakai `goto(..., { replaceState: true, keepFocus: true, noScroll: true })` agar `$page.url` dan address bar
  *   selalu sinkron tanpa shallow-routing URL lama dan tanpa menumpuk history tombol Back.
  * - Mendukung mapping slug URL pendek huruf kecil tanpa `_` via opsi `slugs`.

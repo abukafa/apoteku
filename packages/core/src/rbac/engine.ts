@@ -90,10 +90,22 @@ export function canAccessRoute(
 ): RouteAccessResult {
   if (role === "SUPERADMIN") return { allowed: true };
 
-  // Khusus Guest tanpa customPermissions: hanya diizinkan di /pengaturan
+  // Normalisasi trailing slash sebelum query string (contoh: /store/ -> /store, /login/ -> /login)
+  const qIdx = pathname.indexOf("?");
+  const rawPathPart = qIdx >= 0 ? pathname.slice(0, qIdx) : pathname;
+  const queryPart = qIdx >= 0 ? pathname.slice(qIdx) : "";
+  const cleanPathPart = rawPathPart.length > 1 ? rawPathPart.replace(/\/+$/, "") || "/" : rawPathPart;
+  const normalizedPathname = `${cleanPathPart}${queryPart}`;
+
+  // Halaman publik (Welcome / Manual & Login) dapat diakses oleh seluruh peran
+  if (cleanPathPart === "/" || cleanPathPart === "/login") {
+    return { allowed: true };
+  }
+
+  // Khusus Guest tanpa customPermissions: hanya diizinkan di /store/pengaturan
   const hasCustomGrants = Boolean(customPermissions && Array.isArray(customPermissions) && customPermissions.length > 0);
   if (role === "GUEST" && !hasCustomGrants) {
-    if (pathname.startsWith("/pengaturan")) {
+    if (normalizedPathname.startsWith("/store/pengaturan")) {
       return { allowed: true };
     }
     return {
@@ -108,8 +120,10 @@ export function canAccessRoute(
 
   for (const rule of sortedRules) {
     const isMatch = rule.exact
-      ? pathname === rule.pathPrefix
-      : pathname === rule.pathPrefix || pathname.startsWith(rule.pathPrefix + "/") || pathname.startsWith(rule.pathPrefix + "?");
+      ? cleanPathPart === rule.pathPrefix
+      : normalizedPathname === rule.pathPrefix ||
+        normalizedPathname.startsWith(rule.pathPrefix + "/") ||
+        normalizedPathname.startsWith(rule.pathPrefix + "?");
 
     if (isMatch) {
       const allowed = Array.isArray(rule.requiredPermission)
@@ -126,7 +140,7 @@ export function canAccessRoute(
           : rule.requiredPermission;
         return {
           allowed: false,
-          redirectTo: ROLE_DEFAULT_ROUTES[role] || "/",
+          redirectTo: ROLE_DEFAULT_ROUTES[role] || "/store",
           requiredPermission: primaryPerm,
           reason: `Dibutuhkan akses "${permLabel}" untuk bisa melakukan aksi ini`
         };

@@ -6,6 +6,7 @@ import {
   canAccessApi,
   resolveEffectivePermissions,
   filterNavigationGroups,
+  normalizeStoreActionUrl,
   type UserRole,
   type PermissionKey
 } from "../rbac/index.js";
@@ -115,7 +116,7 @@ describe("RBAC Engine - Core Permission Checks", () => {
 
     // Cashier granted prescription:read
     expect(hasPermission("CASHIER", "prescription:read", ["prescription:read"])).toBe(true);
-    expect(canAccessRoute("CASHIER", "/pelayanan", ["prescription:read"]).allowed).toBe(true);
+    expect(canAccessRoute("CASHIER", "/store/pelayanan", ["prescription:read"]).allowed).toBe(true);
     expect(canAccessApi("CASHIER", "/api/prescriptions", "GET", ["prescription:read"]).allowed).toBe(true);
   });
 
@@ -132,61 +133,78 @@ describe("RBAC Engine - Core Permission Checks", () => {
 });
 
 describe("RBAC Engine - Web Route Access Control", () => {
-  it("allows CASHIER to access /pos, /penjualan, /retur, and /pengaturan for profile, plus /stok/opname for physical count", () => {
-    expect(canAccessRoute("CASHIER", "/pos").allowed).toBe(true);
-    expect(canAccessRoute("CASHIER", "/penjualan").allowed).toBe(true);
-    expect(canAccessRoute("CASHIER", "/retur").allowed).toBe(true);
-    expect(canAccessRoute("CASHIER", "/pengaturan").allowed).toBe(true);
-    expect(canAccessRoute("CASHIER", "/stok/opname").allowed).toBe(true);
-    expect(canAccessRoute("CASHIER", "/stok").allowed).toBe(false);
-  });
-
-  it("redirects CASHIER away from managerial routes to /pos", () => {
-    const dashCheck = canAccessRoute("CASHIER", "/");
-    expect(dashCheck.allowed).toBe(false);
-    expect(dashCheck.redirectTo).toBe("/pos");
-
-    const financeCheck = canAccessRoute("CASHIER", "/keuangan");
-    expect(financeCheck.allowed).toBe(false);
-    expect(financeCheck.redirectTo).toBe("/pos");
-
-    const reportCheck = canAccessRoute("CASHIER", "/laporan");
-    expect(reportCheck.allowed).toBe(false);
-    expect(reportCheck.redirectTo).toBe("/pos");
-
-    const supplierCheck = canAccessRoute("CASHIER", "/supplier");
-    expect(supplierCheck.allowed).toBe(false);
-    expect(supplierCheck.redirectTo).toBe("/pos");
-  });
-
-  it("allows PHARMACIST to access /pelayanan, /stok, /laporan, but not /keuangan", () => {
-    expect(canAccessRoute("PHARMACIST", "/pelayanan").allowed).toBe(true);
-    expect(canAccessRoute("PHARMACIST", "/stok").allowed).toBe(true);
-    expect(canAccessRoute("PHARMACIST", "/laporan").allowed).toBe(true);
+  it("allows public access to Welcome page (/) and /login for all roles including GUEST and CASHIER", () => {
+    expect(canAccessRoute("GUEST", "/").allowed).toBe(true);
+    expect(canAccessRoute("CASHIER", "/").allowed).toBe(true);
     expect(canAccessRoute("PHARMACIST", "/").allowed).toBe(true);
+    expect(canAccessRoute("GUEST", "/login").allowed).toBe(true);
+    expect(canAccessRoute("CASHIER", "/login?mode=register").allowed).toBe(true);
+  });
 
-    const finCheck = canAccessRoute("PHARMACIST", "/keuangan");
+  it("normalizes trailing slashes on /store/ exact and prefix routes", () => {
+    const cashierTrailing = canAccessRoute("CASHIER", "/store/");
+    expect(cashierTrailing.allowed).toBe(false);
+    expect(cashierTrailing.redirectTo).toBe("/store/pos");
+
+    expect(canAccessRoute("PHARMACIST", "/store/").allowed).toBe(true);
+    expect(canAccessRoute("GUEST", "/store/").allowed).toBe(false);
+  });
+
+  it("allows CASHIER to access /store/pos, /store/penjualan, /store/retur, and /store/pengaturan for profile, plus /store/stok/opname for physical count", () => {
+    expect(canAccessRoute("CASHIER", "/store/pos").allowed).toBe(true);
+    expect(canAccessRoute("CASHIER", "/store/penjualan").allowed).toBe(true);
+    expect(canAccessRoute("CASHIER", "/store/retur").allowed).toBe(true);
+    expect(canAccessRoute("CASHIER", "/store/pengaturan").allowed).toBe(true);
+    expect(canAccessRoute("CASHIER", "/store/stok/opname").allowed).toBe(true);
+    expect(canAccessRoute("CASHIER", "/store/stok").allowed).toBe(false);
+  });
+
+  it("redirects CASHIER away from managerial routes to /store/pos", () => {
+    const dashCheck = canAccessRoute("CASHIER", "/store");
+    expect(dashCheck.allowed).toBe(false);
+    expect(dashCheck.redirectTo).toBe("/store/pos");
+
+    const financeCheck = canAccessRoute("CASHIER", "/store/keuangan");
+    expect(financeCheck.allowed).toBe(false);
+    expect(financeCheck.redirectTo).toBe("/store/pos");
+
+    const reportCheck = canAccessRoute("CASHIER", "/store/laporan");
+    expect(reportCheck.allowed).toBe(false);
+    expect(reportCheck.redirectTo).toBe("/store/pos");
+
+    const supplierCheck = canAccessRoute("CASHIER", "/store/supplier");
+    expect(supplierCheck.allowed).toBe(false);
+    expect(supplierCheck.redirectTo).toBe("/store/pos");
+  });
+
+  it("allows PHARMACIST to access /store/pelayanan, /store/stok, /store/laporan, but not /store/keuangan", () => {
+    expect(canAccessRoute("PHARMACIST", "/store/pelayanan").allowed).toBe(true);
+    expect(canAccessRoute("PHARMACIST", "/store/stok").allowed).toBe(true);
+    expect(canAccessRoute("PHARMACIST", "/store/laporan").allowed).toBe(true);
+    expect(canAccessRoute("PHARMACIST", "/store").allowed).toBe(true);
+
+    const finCheck = canAccessRoute("PHARMACIST", "/store/keuangan");
     expect(finCheck.allowed).toBe(false);
-    expect(finCheck.redirectTo).toBe("/");
+    expect(finCheck.redirectTo).toBe("/store");
   });
 
-  it("allows FINANCE to access /keuangan and /pelanggan, but redirects from /pos", () => {
-    expect(canAccessRoute("FINANCE", "/keuangan").allowed).toBe(true);
-    expect(canAccessRoute("FINANCE", "/pelanggan").allowed).toBe(true);
+  it("allows FINANCE to access /store/keuangan and /store/pelanggan, but redirects from /store/pos", () => {
+    expect(canAccessRoute("FINANCE", "/store/keuangan").allowed).toBe(true);
+    expect(canAccessRoute("FINANCE", "/store/pelanggan").allowed).toBe(true);
 
-    const posCheck = canAccessRoute("FINANCE", "/pos");
+    const posCheck = canAccessRoute("FINANCE", "/store/pos");
     expect(posCheck.allowed).toBe(false);
-    expect(posCheck.redirectTo).toBe("/keuangan");
+    expect(posCheck.redirectTo).toBe("/store/keuangan");
   });
 
-  it("restricts GUEST strictly to /pengaturan (blocks /stok/opname)", () => {
-    expect(canAccessRoute("GUEST", "/pengaturan?tab=profil").allowed).toBe(true);
-    expect(canAccessRoute("GUEST", "/stok/opname").allowed).toBe(false);
-    expect(canAccessRoute("GUEST", "/stok/opname").redirectTo).toBe("/pengaturan?tab=profil");
-    expect(canAccessRoute("GUEST", "/pos").allowed).toBe(false);
-    expect(canAccessRoute("GUEST", "/stok").allowed).toBe(false);
-    expect(canAccessRoute("GUEST", "/").allowed).toBe(false);
-    expect(canAccessRoute("GUEST", "/").redirectTo).toBe("/pengaturan?tab=profil");
+  it("restricts GUEST strictly to /store/pengaturan inside /store (blocks /store/stok/opname)", () => {
+    expect(canAccessRoute("GUEST", "/store/pengaturan?tab=profil").allowed).toBe(true);
+    expect(canAccessRoute("GUEST", "/store/stok/opname").allowed).toBe(false);
+    expect(canAccessRoute("GUEST", "/store/stok/opname").redirectTo).toBe("/store/pengaturan?tab=profil");
+    expect(canAccessRoute("GUEST", "/store/pos").allowed).toBe(false);
+    expect(canAccessRoute("GUEST", "/store/stok").allowed).toBe(false);
+    expect(canAccessRoute("GUEST", "/store").allowed).toBe(false);
+    expect(canAccessRoute("GUEST", "/store").redirectTo).toBe("/store/pengaturan?tab=profil");
   });
 });
 
@@ -237,7 +255,7 @@ describe("RBAC Engine - API Access Control", () => {
 
   it("handles custom delegation for stock, opname, and strict explicit-grant adjust accurately", () => {
     // CASHIER dengan custom izin inventory:read saja
-    const cashierRead = canAccessRoute("CASHIER", "/stok", ["inventory:read"]);
+    const cashierRead = canAccessRoute("CASHIER", "/store/stok", ["inventory:read"]);
     expect(cashierRead.allowed).toBe(true);
 
     // POST /inventory/opname (Adjust Stok Langsung) DITOLAK untuk SEMUA role tanpa ceklis custom inventory:adjust
@@ -388,19 +406,19 @@ describe("RBAC Engine - Navigation Menu Filtering", () => {
     {
       title: "OPERASIONAL",
       items: [
-        { name: "Kasir POS", href: "/pos", permission: "pos:access" as PermissionKey },
-        { name: "Riwayat Penjualan", href: "/penjualan", permission: "sales:read" as PermissionKey },
-        { name: "Pelayanan Resep", href: "/pelayanan", permission: "prescription:read" as PermissionKey },
-        { name: "Stok Obat", href: "/stok", permission: "inventory:read" as PermissionKey }
+        { name: "Kasir POS", href: "/store/pos", permission: "pos:access" as PermissionKey },
+        { name: "Riwayat Penjualan", href: "/store/penjualan", permission: "sales:read" as PermissionKey },
+        { name: "Pelayanan Resep", href: "/store/pelayanan", permission: "prescription:read" as PermissionKey },
+        { name: "Stok Obat", href: "/store/stok", permission: "inventory:read" as PermissionKey }
       ]
     },
     {
       title: "MANAJEMEN",
       items: [
-        { name: "Dashboard", href: "/", permission: "dashboard:view" as PermissionKey },
-        { name: "Keuangan", href: "/keuangan", permission: "finance:read" as PermissionKey },
-        { name: "Laporan", href: "/laporan", permission: "reports:view" as PermissionKey },
-        { name: "Pengaturan Sistem", href: "/pengaturan", permission: "settings:tenant:edit" as PermissionKey }
+        { name: "Dashboard", href: "/store", permission: "dashboard:view" as PermissionKey },
+        { name: "Keuangan", href: "/store/keuangan", permission: "finance:read" as PermissionKey },
+        { name: "Laporan", href: "/store/laporan", permission: "reports:view" as PermissionKey },
+        { name: "Pengaturan Sistem", href: "/store/pengaturan", permission: "settings:tenant:edit" as PermissionKey }
       ]
     }
   ];
@@ -437,33 +455,33 @@ describe("RBAC Engine - Navigation Menu Filtering", () => {
 
   it("supports cross-role custom permission delegation (FINANCE <-> INVENTORY, CASHIER, GUEST)", () => {
     // 1. FINANCE diberi tugas INVENTORY (tanpa harus centang inventory:read terpisah)
-    expect(canAccessRoute("FINANCE", "/stok", ["inventory:opname"]).allowed).toBe(true);
+    expect(canAccessRoute("FINANCE", "/store/stok", ["inventory:opname"]).allowed).toBe(true);
     expect(canAccessApi("FINANCE", "/pos/bootstrap", "GET", ["inventory:opname"]).allowed).toBe(true);
     expect(canAccessApi("FINANCE", "/inventory/ledger", "GET", ["inventory:opname"]).allowed).toBe(true);
     expect(canAccessApi("FINANCE", "/inventory/opname/doc-1/approve", "POST", ["inventory:opname"]).allowed).toBe(true);
     expect(canAccessApi("FINANCE", "/inventory/opname", "POST", ["inventory:opname"]).allowed).toBe(false);
 
-    expect(canAccessRoute("FINANCE", "/pengiriman", ["inventory:transfer"]).allowed).toBe(true);
+    expect(canAccessRoute("FINANCE", "/store/pengiriman", ["inventory:transfer"]).allowed).toBe(true);
     expect(canAccessApi("FINANCE", "/inventory/transfers", "GET", ["inventory:transfer"]).allowed).toBe(true);
     expect(canAccessApi("FINANCE", "/inventory/transfers/branch-products", "GET", ["inventory:transfer"]).allowed).toBe(true);
     expect(canAccessApi("FINANCE", "/inventory/transfers", "POST", ["inventory:transfer"]).allowed).toBe(true);
 
-    // FINANCE default buka /pembelian termasuk konsinyasi tidak boleh 403
+    // FINANCE default buka /store/pembelian termasuk konsinyasi tidak boleh 403
     expect(canAccessApi("FINANCE", "/consignments", "GET").allowed).toBe(true);
     expect(canAccessApi("FINANCE", "/purchases", "POST", ["purchase:invoice:receive"]).allowed).toBe(true);
     expect(canAccessApi("FINANCE", "/purchase-orders", "POST", ["purchase:order:create"]).allowed).toBe(true);
 
     // FINANCE diberi retur supplier
-    expect(canAccessRoute("FINANCE", "/retur", ["returns:supplier:process"]).allowed).toBe(true);
+    expect(canAccessRoute("FINANCE", "/store/retur", ["returns:supplier:process"]).allowed).toBe(true);
     expect(canAccessApi("FINANCE", "/returns", "GET", ["returns:supplier:process"]).allowed).toBe(true);
     expect(canAccessApi("FINANCE", "/returns/supplier", "POST", ["returns:supplier:process"]).allowed).toBe(true);
 
     // 2. INVENTORY diberi tugas FINANCE (buku kas, shift rekonsiliasi, bayar hutang, tagih piutang, laporan keuangan)
-    expect(canAccessRoute("INVENTORY", "/keuangan", ["finance:read"]).allowed).toBe(true);
+    expect(canAccessRoute("INVENTORY", "/store/keuangan", ["finance:read"]).allowed).toBe(true);
     expect(canAccessApi("INVENTORY", "/finance/cashflow", "GET", ["finance:read"]).allowed).toBe(true);
     expect(canAccessApi("INVENTORY", "/shifts", "GET", ["finance:read"]).allowed).toBe(true);
 
-    expect(canAccessRoute("INVENTORY", "/keuangan", ["finance:cashflow:manage"]).allowed).toBe(true);
+    expect(canAccessRoute("INVENTORY", "/store/keuangan", ["finance:cashflow:manage"]).allowed).toBe(true);
     expect(canAccessApi("INVENTORY", "/finance/cash-mutations", "POST", ["finance:cashflow:manage"]).allowed).toBe(true);
     expect(canAccessApi("INVENTORY", "/finance/cash-mutations/123", "DELETE", ["finance:cashflow:manage"]).allowed).toBe(true);
     expect(canAccessApi("INVENTORY", "/finance/qris-payout", "POST", ["finance:cashflow:manage"]).allowed).toBe(true);
@@ -473,27 +491,27 @@ describe("RBAC Engine - Navigation Menu Filtering", () => {
     expect(canAccessApi("INVENTORY", "/finance/debt-payments/123", "DELETE", ["finance:debt:pay"]).allowed).toBe(true);
     expect(canAccessApi("INVENTORY", "/finance/debt-payments", "GET", ["finance:debt:pay"]).allowed).toBe(true);
 
-    expect(canAccessRoute("INVENTORY", "/pelanggan", ["finance:receivable:collect"]).allowed).toBe(true);
+    expect(canAccessRoute("INVENTORY", "/store/pelanggan", ["finance:receivable:collect"]).allowed).toBe(true);
     expect(canAccessApi("INVENTORY", "/customers", "GET", ["finance:receivable:collect"]).allowed).toBe(true);
     expect(canAccessApi("INVENTORY", "/customers/receivables", "GET", ["finance:receivable:collect"]).allowed).toBe(true);
     expect(canAccessApi("INVENTORY", "/customers/receivables/pay", "POST", ["finance:receivable:collect"]).allowed).toBe(true);
 
-    expect(canAccessRoute("INVENTORY", "/laporan", ["reports:financial:view"]).allowed).toBe(true);
+    expect(canAccessRoute("INVENTORY", "/store/laporan", ["reports:financial:view"]).allowed).toBe(true);
     expect(canAccessApi("INVENTORY", "/reports/financial", "GET", ["reports:financial:view"]).allowed).toBe(true);
 
-    // 3. INVENTORY default buka /stok -> /pos/bootstrap tidak boleh 403
+    // 3. INVENTORY default buka /store/stok -> /pos/bootstrap tidak boleh 403
     expect(canAccessApi("INVENTORY", "/pos/bootstrap", "GET").allowed).toBe(true);
 
     // 4. CASHIER default akses /notifications & delegasi resep
     expect(canAccessApi("CASHIER", "/notifications", "GET").allowed).toBe(true);
-    expect(canAccessRoute("CASHIER", "/pelayanan", ["prescription:verify"]).allowed).toBe(true);
+    expect(canAccessRoute("CASHIER", "/store/pelayanan", ["prescription:verify"]).allowed).toBe(true);
     expect(canAccessApi("CASHIER", "/prescriptions", "GET", ["prescription:verify"]).allowed).toBe(true);
     expect(canAccessApi("CASHIER", "/prescriptions/rx-1/verify", "PATCH", ["prescription:verify"]).allowed).toBe(true);
     expect(canAccessApi("CASHIER", "/prescriptions/rx-1/dispense", "POST", ["prescription:verify"]).allowed).toBe(true);
 
     // 5. GUEST dengan customPermissions dapat membuka rute yang didelegasikan
-    expect(canAccessRoute("GUEST", "/stok").allowed).toBe(false);
-    expect(canAccessRoute("GUEST", "/stok", ["inventory:read"]).allowed).toBe(true);
+    expect(canAccessRoute("GUEST", "/store/stok").allowed).toBe(false);
+    expect(canAccessRoute("GUEST", "/store/stok", ["inventory:read"]).allowed).toBe(true);
     expect(canAccessApi("GUEST", "/pos/bootstrap", "GET", ["inventory:read"]).allowed).toBe(true);
 
     // 6. Realtime SSE POS Events & Sync Delta RBAC (positif & negatif)
@@ -503,5 +521,18 @@ describe("RBAC Engine - Navigation Menu Filtering", () => {
     expect(canAccessApi("FINANCE", "/pos/events", "GET").allowed).toBe(false);
     expect(canAccessApi("GUEST", "/pos/events", "GET").allowed).toBe(false);
     expect(canAccessApi("GUEST", "/pos/sync-delta", "GET").allowed).toBe(false);
+  });
+
+  it("normalizes legacy store actionUrl values to /store prefix", () => {
+    expect(normalizeStoreActionUrl(null)).toBe("/store");
+    expect(normalizeStoreActionUrl("/")).toBe("/store");
+    expect(normalizeStoreActionUrl("/#notifikasi")).toBe("/store#notifikasi");
+    expect(normalizeStoreActionUrl("/stok")).toBe("/store/stok");
+    expect(normalizeStoreActionUrl("/stok/opname?branch_id=1")).toBe("/store/stok/opname?branch_id=1");
+    expect(normalizeStoreActionUrl("/pembelian?tab=faktur")).toBe("/store/pembelian?tab=faktur");
+    expect(normalizeStoreActionUrl("/pengiriman")).toBe("/store/pengiriman");
+    expect(normalizeStoreActionUrl("/store/stok")).toBe("/store/stok");
+    expect(normalizeStoreActionUrl("/login")).toBe("/login");
+    expect(normalizeStoreActionUrl("https://apoteku.com")).toBe("https://apoteku.com");
   });
 });

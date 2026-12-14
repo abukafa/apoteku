@@ -1,5 +1,6 @@
 import { db, schema } from "@apoteku/db/client";
 import { eq, and, or, sql, desc, inArray, isNull, count } from "drizzle-orm";
+import { normalizeStoreActionUrl } from "@apoteku/core";
 
 export interface ListNotificationsParams {
   tenantId?: string;
@@ -129,7 +130,7 @@ export const notificationService = {
         category: r.category,
         type: r.type,
         severity: r.severity,
-        actionUrl: r.actionUrl || "/",
+        actionUrl: normalizeStoreActionUrl(r.actionUrl),
         metadata: r.metadata,
         unread: !isRead,
         readAt: readAt ? new Date(readAt).toISOString() : null,
@@ -502,7 +503,7 @@ export const notificationService = {
             category: "INVENTORY",
             type: "LOW_STOCK",
             severity: isZero ? "DANGER" : "WARNING",
-            actionUrl: "/stok",
+            actionUrl: "/store/stok",
             metadata: { productId: p.id, stock: qtyNum, minStock: minNum }
           });
           createdCount++;
@@ -574,7 +575,7 @@ export const notificationService = {
             category: "INVENTORY",
             type: "EXPIRY_ALERT",
             severity: "WARNING",
-            actionUrl: "/stok",
+            actionUrl: "/store/stok",
             metadata: { productId: b.productId, batchNo: batchIdentifier, expiredDate: b.expiredDate }
           });
           createdCount++;
@@ -641,7 +642,7 @@ export const notificationService = {
             category: "PROCUREMENT",
             type: "PURCHASE_DUE",
             severity: isOverdue ? "DANGER" : "WARNING",
-            actionUrl: "/pembelian",
+            actionUrl: "/store/pembelian",
             metadata: { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, dueDate: inv.dueDate }
           });
           createdCount++;
@@ -696,7 +697,7 @@ export const notificationService = {
             category: "INVENTORY",
             type: "TRANSFER_IN",
             severity: "INFO",
-            actionUrl: "/pengiriman",
+            actionUrl: "/store/pengiriman",
             metadata: { transferId: tr.id, transferNumber: tr.transferNumber }
           });
           createdCount++;

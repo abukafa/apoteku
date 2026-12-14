@@ -12,6 +12,7 @@
     title: string;
     subtitle?: string;
     icon?: any;
+    homeHref?: string;
     breadcrumbs?: BreadcrumbItem[];
     actions?: Snippet;
   }
@@ -20,6 +21,7 @@
     title,
     subtitle,
     icon: IconComponent,
+    homeHref = "/store",
     breadcrumbs = [],
     actions
   }: Props = $props();
@@ -29,7 +31,7 @@
   <div>
     <!-- Breadcrumbs -->
     <nav class="flex items-center gap-1.5 text-xs text-slate-400 mb-1.5 font-medium">
-      <a href="/" class="hover:text-brand-blue flex items-center gap-1 transition-colors">
+      <a href={homeHref} class="hover:text-brand-blue flex items-center gap-1 transition-colors">
         <Home class="w-3.5 h-3.5" />
         <span>Beranda</span>
       </a>

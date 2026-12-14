@@ -61,8 +61,8 @@ export interface UrlTabTransitionResult<T extends string> {
 
 /**
  * Resolves two-way sync between `?tab=` in URL and local component/controller `activeTab`:
- * - Initial mount or external URL change (`<a href="/pengaturan?tab=profil">`, Back/Forward,
- *   or `<a href="/pengaturan">` stripping `?tab=`) updates `activeTab` from URL without goto.
+ * - Initial mount or external URL change (`<a href="/store/pengaturan?tab=profil">`, Back/Forward,
+ *   or `<a href="/store/pengaturan">` stripping `?tab=`) updates `activeTab` from URL without goto.
  * - Direct UI/RBAC tab changes (`activeTab = "..."`) update URL via `goto(..., { replaceState: true })`
  *   using clean lowercase slugs while keeping other query params (such as `branch_id`).
  */

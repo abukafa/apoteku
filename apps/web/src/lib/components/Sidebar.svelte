@@ -64,13 +64,13 @@
       items: [
         {
           name: "Dashboard Utama",
-          href: "/",
+          href: "/store",
           permission: "dashboard:view",
           icon: LayoutDashboard
         },
         {
           name: "Audit & Selisih",
-          href: "/audit",
+          href: "/store/audit",
           permission: ["reports:view", "reports:inventory:view", "reports:financial:view"] as const,
           icon: ShieldAlert,
           badgeVariant: "cloud"
@@ -84,7 +84,7 @@
       items: [
         {
           name: "Terminal Kasir",
-          href: "/pos",
+          href: "/store/pos",
           permission: ["pos:access", "pos:checkout", "pos:shift:open", "pos:shift:close"] as const,
           icon: Monitor,
           badge: "POS",
@@ -92,19 +92,19 @@
         },
         {
           name: "Riwayat Penjualan",
-          href: "/penjualan",
+          href: "/store/penjualan",
           permission: ["sales:read", "sales:refund", "sales:void"] as const,
           icon: Receipt
         },
         {
           name: "Pelayanan & Resep",
-          href: "/pelayanan",
+          href: "/store/pelayanan",
           permission: ["prescription:read", "prescription:create", "prescription:verify", "prescription:compound"] as const,
           icon: FileText
         },
         {
           name: "Stok Obat Depo",
-          href: "/stok",
+          href: "/store/stok",
           permission: ["inventory:read", "inventory:opname", "inventory:adjust", "inventory:fefo"] as const,
           icon: Package
         }
@@ -117,25 +117,25 @@
       items: [
         {
           name: "Pembelian & PBF",
-          href: "/pembelian",
+          href: "/store/pembelian",
           permission: ["purchase:read", "purchase:order:create", "purchase:invoice:receive"] as const,
           icon: ShoppingBag
         },
         {
           name: "Mutasi Antar Cabang",
-          href: "/pengiriman",
+          href: "/store/pengiriman",
           permission: ["inventory:transfer", "inventory:fefo"] as const,
           icon: ArrowLeftRight
         },
         {
           name: "Retur Barang",
-          href: "/retur",
+          href: "/store/retur",
           permission: ["returns:read", "returns:customer:process", "returns:supplier:process"] as const,
           icon: RotateCcw
         },
         {
           name: "Distributor / PBF",
-          href: "/supplier",
+          href: "/store/supplier",
           permission: "supplier:manage",
           icon: Building2
         }
@@ -148,25 +148,25 @@
       items: [
         {
           name: "Pelanggan & Piutang",
-          href: "/pelanggan",
+          href: "/store/pelanggan",
           permission: ["customer:read", "customer:manage", "finance:receivable:collect"] as const,
           icon: Users
         },
         {
           name: "Keuangan & Kas",
-          href: "/keuangan",
+          href: "/store/keuangan",
           permission: ["finance:read", "finance:cashflow:manage", "finance:debt:pay"] as const,
           icon: CircleDollarSign
         },
         {
           name: "Laporan & SIPNAP",
-          href: "/laporan",
+          href: "/store/laporan",
           permission: ["reports:view", "reports:sales:view", "reports:inventory:view", "reports:financial:view", "reports:sipnap:export"] as const,
           icon: BarChart3
         },
         {
           name: "Pengaturan",
-          href: "/pengaturan",
+          href: "/store/pengaturan",
           permission: "settings:view",
           icon: Settings
         }
@@ -188,8 +188,8 @@
   );
 
   function isActive(href: string) {
-    if (href === "/") return $page.url.pathname === "/";
-    return $page.url.pathname.startsWith(href) && href !== "/";
+    if (href === "/store") return $page.url.pathname === "/store";
+    return ($page.url.pathname === href || $page.url.pathname.startsWith(href + "/")) && href !== "/store";
   }
 </script>
 
@@ -236,7 +236,7 @@
     {#if authStore.user?.role === "GUEST" && totalActiveMenuItems <= 1}
       <div class="px-2 py-3 space-y-3">
         <a
-          href="/pengaturan?tab=profil"
+          href="/store/pengaturan?tab=profil"
           onclick={() => (isMobileOpen = false)}
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#df1c2d] to-[#073e92] text-white text-xs font-bold shadow-md cursor-pointer"
         >

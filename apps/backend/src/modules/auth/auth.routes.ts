@@ -391,13 +391,23 @@ export const authRoutes = new Elysia({ prefix: "/api" })
         const isFirstUser = totalUsers === 0;
         const assignedRole = isFirstUser ? "SUPERADMIN" : (body.role || "GUEST");
 
-        // Tentukan cabang default
+        // Tentukan cabang default (validasi UUID agar input non-UUID seperti "1" tidak memicu error DB)
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         let targetBranchId: string | null = null;
-        if (!isFirstUser && body.branchId && body.branchId !== "ALL") {
-          targetBranchId = body.branchId;
-        } else if (!isFirstUser && !body.branchId) {
-          const [firstBranch] = await db.select({ id: schema.branches.id }).from(schema.branches).limit(1);
-          targetBranchId = firstBranch?.id ?? null;
+        if (!isFirstUser) {
+          const requestedBranch = typeof body.branchId === "string" ? body.branchId.trim() : "";
+          if (requestedBranch && requestedBranch !== "ALL" && uuidRegex.test(requestedBranch)) {
+            const [matchedBranch] = await db
+              .select({ id: schema.branches.id })
+              .from(schema.branches)
+              .where(eq(schema.branches.id, requestedBranch))
+              .limit(1);
+            targetBranchId = matchedBranch?.id ?? null;
+          }
+          if (!targetBranchId) {
+            const [firstBranch] = await db.select({ id: schema.branches.id }).from(schema.branches).limit(1);
+            targetBranchId = firstBranch?.id ?? null;
+          }
         }
 
         // Hash password dengan Argon2id native Bun

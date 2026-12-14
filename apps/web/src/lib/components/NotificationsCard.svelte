@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Bell, ArrowRight, AlertTriangle, FileText, CalendarClock, Store, X } from "lucide-svelte";
   import { notificationStore } from "$lib/stores/notificationStore.svelte";
+  import { normalizeStoreActionUrl } from "@apoteku/core";
 
   interface NotificationItem {
     id: string;
@@ -27,7 +28,7 @@
       desc: n.message,
       time: formatRelativeTime(n.createdAt),
       type: n.type,
-      actionUrl: n.actionUrl || "/"
+      actionUrl: normalizeStoreActionUrl(n.actionUrl)
     }));
   });
 
@@ -116,7 +117,7 @@
         {@const IconComp = getIcon(item.type)}
         <div class="relative group">
           <a
-            href={item.actionUrl || "/"}
+            href={normalizeStoreActionUrl(item.actionUrl)}
             onclick={() => notificationStore.markAsRead(item.id)}
             class="flex items-start gap-3 p-2.5 rounded-xl hover:bg-slate-50 transition-colors block pr-8"
           >

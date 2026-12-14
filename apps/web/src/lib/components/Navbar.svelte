@@ -239,7 +239,7 @@
                 {@const IconComp = getNotificationIcon(item.type)}
                 {@const colors = getNotificationColors(item.severity)}
                 <a
-                  href={item.actionUrl || "/"}
+                  href={item.actionUrl || "/store"}
                   onclick={() => handleNotificationClick(item.id)}
                   class="flex items-start gap-3 px-4 py-3 hover:bg-slate-50 transition-colors {item.unread ? 'bg-blue-50/30' : ''}"
                 >
@@ -268,7 +268,7 @@
           <!-- Dropdown Footer -->
           <div class="px-4 pt-2 pb-1 border-t border-slate-100 text-center">
             <a
-              href="/#notifikasi"
+              href="/store#notifikasi"
               onclick={() => (showNotificationMenu = false)}
               class="block py-1 text-xs font-semibold text-[#1d63d8] hover:underline"
             >
@@ -329,7 +329,7 @@
             </div>
           </div>
           <a
-            href="/pengaturan?tab=profil"
+            href="/store/pengaturan?tab=profil"
             onclick={() => (showProfileMenu = false)}
             class="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 text-slate-700 transition-colors"
           >
@@ -338,7 +338,7 @@
           </a>
           {#if authStore.can("settings:tenant:edit") || authStore.can("settings:users:manage") || authStore.user?.role === "SUPERADMIN" || authStore.user?.role === "OWNER"}
             <a
-              href="/pengaturan?tab=apotek"
+              href="/store/pengaturan?tab=apotek"
               onclick={() => (showProfileMenu = false)}
               class="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 text-slate-700 transition-colors"
             >

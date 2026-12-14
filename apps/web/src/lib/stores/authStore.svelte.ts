@@ -240,7 +240,7 @@ export class AuthState {
       this.isLockedOffline = false;
       this.loadPreferredBranchFromStorage(newUser.id);
       alertStore.toast(`Terhubung otomatis sebagai ${newUser.fullName} (${newUser.role}) dari tab lain.`, "success", "Sesi Aktif Terdeteksi");
-      if (typeof window !== "undefined" && (window.location.pathname.startsWith("/login") || window.location.pathname.startsWith("/register"))) {
+      if (typeof window !== "undefined" && window.location.pathname.startsWith("/login")) {
         goto(this.getDefaultRoute(), { replaceState: true });
       }
       return;
@@ -294,7 +294,7 @@ export class AuthState {
     this.isLockedOffline = false;
 
     alertStore.toast("Sesi telah berakhir karena akun keluar di tab lain.", "info", "Logout Lintas Tab");
-    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+    if (typeof window !== "undefined" && window.location.pathname.startsWith("/store")) {
       goto("/login", { replaceState: true });
     }
   }
@@ -856,7 +856,7 @@ export class AuthState {
   getDefaultRoute(): string {
     if (!this.user) return "/login";
     const role = (this.user.role === "INVENTORY_STAFF" ? "INVENTORY" : this.user.role) as CoreUserRole;
-    return ROLE_DEFAULT_ROUTES[role] || "/";
+    return ROLE_DEFAULT_ROUTES[role] || "/store";
   }
 }
 

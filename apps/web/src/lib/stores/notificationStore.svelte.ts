@@ -1,4 +1,5 @@
 import { api } from "$lib/services/api";
+import { normalizeStoreActionUrl } from "@apoteku/core";
 
 export interface AppNotification {
   id: string;
@@ -37,7 +38,10 @@ class NotificationStore {
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed)) {
-          this.items = parsed;
+          this.items = parsed.map((n) => ({
+            ...n,
+            actionUrl: normalizeStoreActionUrl(n.actionUrl)
+          }));
         }
       }
     } catch {
@@ -70,7 +74,10 @@ class NotificationStore {
 
       const res = await api.notifications.list({ limit: 30 });
       if (res?.success && Array.isArray(res.data)) {
-        this.items = res.data;
+        this.items = res.data.map((n: AppNotification) => ({
+          ...n,
+          actionUrl: normalizeStoreActionUrl(n.actionUrl)
+        }));
         this.saveToCache();
       }
     } catch (err) {

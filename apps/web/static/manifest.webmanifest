@@ -2,7 +2,7 @@
   "name": "Apoteku by Semangkamedia",
   "short_name": "Apoteku",
   "description": "Sistem Apotek Tersentralisasi",
-  "start_url": "/",
+  "start_url": "/store",
   "display": "standalone",
   "background_color": "#f8fafc",
   "theme_color": "#0d9488",

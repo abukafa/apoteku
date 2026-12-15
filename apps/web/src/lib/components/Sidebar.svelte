@@ -334,7 +334,7 @@
       <div class="flex items-center gap-2">
         <span class="w-2 h-2 rounded-full {networkStore.effectiveOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}"></span>
         <span class="font-medium text-slate-200">
-          {networkStore.effectiveOnline ? "Online • Sync Siap" : "Mode Offline (Dexie)"}
+          {networkStore.effectiveOnline ? "Online • Sync" : "Mode Offline"}
         </span>
       </div>
       {#if networkStore.pendingCount > 0}

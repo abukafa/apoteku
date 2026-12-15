@@ -33,7 +33,7 @@
       </div>
     </div>
     <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
-      <span class="text-slate-400 font-bold uppercase text-[10px]">Status Database Dexie</span>
+      <span class="text-slate-400 font-bold uppercase text-[10px]">Status Database Lokal</span>
       <div class="text-base font-black text-emerald-600 flex items-center gap-1.5">
         <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
         <span>Tersambung (v4.0.10)</span>
@@ -51,7 +51,7 @@
       {:else}
         <div class="text-base font-black text-amber-600 flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-amber-500"></span>
-          <span>Mode Offline (Dexie)</span>
+          <span>Mode Offline</span>
         </div>
         <div class="text-[11px] text-slate-500">Transaksi POS ditampung lokal</div>
       {/if}

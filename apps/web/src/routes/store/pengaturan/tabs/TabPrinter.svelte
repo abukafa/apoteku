@@ -97,20 +97,19 @@
       </div>
       <div class="flex items-center gap-2">
         {#if ctrl.branches.length > 1}
-          <select
-            aria-label="Pilih Cabang Preview Struk"
-            value={ctrl.selectedBranch?.id || ""}
-            onchange={(e) => {
-              const id = (e.currentTarget as HTMLSelectElement).value;
-              const found = ctrl.branches.find((b) => b.id === id);
-              if (found) ctrl.selectedBranch = found;
-            }}
-            class="bg-white border border-slate-200 rounded-lg px-2 py-1 text-[10px] font-bold text-slate-700 max-w-[140px] truncate"
-          >
-            {#each ctrl.branches as b}
-              <option value={b.id}>{b.code} - {b.name}</option>
-            {/each}
-          </select>
+          <div class="w-40">
+            <Select
+              value={ctrl.selectedBranch?.id || ""}
+              onchange={(val) => {
+                const found = ctrl.branches.find((b) => b.id === String(val));
+                if (found) ctrl.selectedBranch = found;
+              }}
+              options={ctrl.branches.map((b) => ({
+                value: b.id,
+                label: `${b.code} - ${b.name}`
+              }))}
+            />
+          </div>
         {/if}
         <div class="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-slate-200 text-[10px] font-bold">
           <button

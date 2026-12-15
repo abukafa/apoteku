@@ -12,37 +12,7 @@ import {
 } from "$lib/components/ui/ThermalReceiptSheet.svelte";
 import type { SalesTabType, UnifiedHeldCart, VoidedItemAuditRecord, SalesSummary } from "./types";
 import { buildUnifiedHeldList, buildVoidedItems, mapPendingSaleToSalesRow } from "./auditHelpers";
-
-function parseDateSafe(value?: string | Date | null): Date | null {
-  if (!value) return null;
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
-  const trimmed = String(value).trim();
-  if (!trimmed) return null;
-  const ymdMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
-  if (ymdMatch) {
-    const [, y, m, d, hh = "0", mm = "0", ss = "0"] = ymdMatch;
-    return new Date(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), Number(ss));
-  }
-  const parsed = new Date(trimmed);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
-function isSameLocalDay(date: Date | null, ref: Date): boolean {
-  if (!date) return false;
-  return (
-    date.getFullYear() === ref.getFullYear() &&
-    date.getMonth() === ref.getMonth() &&
-    date.getDate() === ref.getDate()
-  );
-}
-
-function isSameLocalMonth(date: Date | null, ref: Date): boolean {
-  if (!date) return false;
-  return (
-    date.getFullYear() === ref.getFullYear() &&
-    date.getMonth() === ref.getMonth()
-  );
-}
+import { computeSalesSummary, mergeOfflineSalesWithSnapshot } from "./salesSummary";
 
 export class SalesState {
   // Branch & Access
@@ -306,40 +276,10 @@ export class SalesState {
         loadReadSnapshot<any>(authStore.user?.tenantId, targetBranch || "ALL", "sales")
       ]);
 
-      const pendingInvoices = new Set(localMappedRaw.map((x) => x.invoiceNo || x.invoiceNumber));
-      const mergedSales = [
-        ...localMappedRaw,
-        ...snap.data.filter((s: any) => !pendingInvoices.has(s.invoiceNo || s.invoiceNumber))
-      ].sort((a, b) =>
-        String(b.transactionTime || b.createdAt || "").localeCompare(String(a.transactionTime || a.createdAt || ""))
-      );
-
+      const mergedSales = mergeOfflineSalesWithSnapshot(localMappedRaw, snap.data);
       this.lastSnapshotAt = snap.syncedAt;
       this.sales = mergedSales;
-      const now = new Date();
-      const validMerged = mergedSales.filter(
-        (s) => s.status !== "VOID" && s.status !== "HOLD" && s.status !== "DRAFT"
-      );
-      const todaySales = validMerged.filter((s) =>
-        isSameLocalDay(parseDateSafe(s.transactionTime || s.createdAt), now)
-      );
-      const totalToday = todaySales.reduce((acc, c) => acc + (Number(c.grandTotal) || 0), 0);
-      this.summary = {
-        totalSalesToday: totalToday,
-        transactionsToday: todaySales.length,
-        totalPrescriptions: todaySales.filter((s) => s.transactionType === "RESEP").length,
-        unpaidReceivables: validMerged
-          .filter((s) => s.paymentMethod === "TEMPO" || s.paymentStatus !== "PAID")
-          .reduce((acc, c) => acc + Math.max(0, (Number(c.grandTotal) || 0) - (Number(c.paidAmount) || 0)), 0),
-        totalSalesMonth: validMerged.reduce((acc, c) => acc + (Number(c.grandTotal) || 0), 0),
-        averageBasketSize:
-          validMerged.length > 0
-            ? Math.round(validMerged.reduce((acc, c) => acc + (Number(c.grandTotal) || 0), 0) / validMerged.length)
-            : 0,
-        cashInDrawer: todaySales
-          .filter((s) => s.paymentMethod === "CASH")
-          .reduce((acc, c) => acc + Math.max(0, (Number(c.paidAmount) || 0) - (Number(c.changeAmount) || 0)), 0)
-      };
+      this.summary = computeSalesSummary(mergedSales, { isOffline: true });
       this.isLoading = false;
       return;
     }
@@ -354,73 +294,14 @@ export class SalesState {
         void saveReadSnapshot(authStore.user?.tenantId, targetBranch || "ALL", "sales", res.data, 250);
         this.lastSnapshotAt = new Date().toISOString();
       }
+      const serverCash =
+        cfRes?.success && cfRes.data?.kasLaci !== undefined ? Number(cfRes.data.kasLaci) : undefined;
       if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
         this.sales = res.data;
-
-        const now = new Date();
-        const validSales = this.sales.filter(
-          (s) => s.status !== "VOID" && s.status !== "HOLD" && s.status !== "DRAFT"
-        );
-        const todaySales = validSales.filter((s) =>
-          isSameLocalDay(parseDateSafe(s.transactionTime || s.createdAt), now)
-        );
-        const monthSales = validSales.filter((s) =>
-          isSameLocalMonth(parseDateSafe(s.transactionTime || s.createdAt), now)
-        );
-
-        const totalRevToday = todaySales.reduce(
-          (acc, cur) => acc + (Number(cur.grandTotal) || 0),
-          0
-        );
-        const totalRevMonth = monthSales.reduce(
-          (acc, cur) => acc + (Number(cur.grandTotal) || 0),
-          0
-        );
-        const resepTodayCount = todaySales.filter(
-          (s) => s.transactionType === "RESEP"
-        ).length;
-        const unpaidTempo = validSales
-          .filter((s) => s.paymentMethod === "TEMPO" || s.paymentStatus !== "PAID")
-          .reduce(
-            (acc, cur) =>
-              acc + Math.max(0, (Number(cur.grandTotal) || 0) - (Number(cur.paidAmount) || 0)),
-            0
-          );
-
-        const netCashSalesToday = todaySales.reduce((acc, cur) => {
-          if (cur.paymentMethod === "QRIS" || cur.paymentMethod === "TRANSFER" || cur.paymentMethod === "DEBIT") {
-            return acc;
-          }
-          const paid = Number(cur.paidAmount) || 0;
-          const change = Number(cur.changeAmount) || 0;
-          return acc + Math.max(0, paid - change);
-        }, 0);
-
-        const realKasLaci =
-          cfRes?.success && cfRes.data?.kasLaci !== undefined
-            ? Number(cfRes.data.kasLaci)
-            : netCashSalesToday;
-
-        this.summary.totalSalesToday = totalRevToday;
-        this.summary.transactionsToday = todaySales.length;
-        this.summary.totalPrescriptions = resepTodayCount;
-        this.summary.unpaidReceivables = unpaidTempo;
-        this.summary.totalSalesMonth = totalRevMonth;
-        this.summary.averageBasketSize =
-          monthSales.length > 0 ? Math.round(totalRevMonth / monthSales.length) : 0;
-        this.summary.cashInDrawer = realKasLaci;
+        this.summary = computeSalesSummary(this.sales, { serverCashInDrawer: serverCash });
       } else {
         this.sales = [];
-        this.summary.totalSalesToday = 0;
-        this.summary.transactionsToday = 0;
-        this.summary.totalPrescriptions = 0;
-        this.summary.unpaidReceivables = 0;
-        this.summary.totalSalesMonth = 0;
-        this.summary.averageBasketSize = 0;
-        this.summary.cashInDrawer =
-          cfRes?.success && cfRes.data?.kasLaci !== undefined
-            ? Number(cfRes.data.kasLaci)
-            : 0;
+        this.summary = computeSalesSummary([], { serverCashInDrawer: serverCash ?? 0 });
       }
     } catch (e) {
       console.warn("[Penjualan] Gagal memuat data penjualan dari API:", e);

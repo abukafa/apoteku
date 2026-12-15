@@ -111,7 +111,7 @@
       type="button"
       onclick={() => networkStore.toggleOfflineSimulation()}
       class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer {!networkStore.effectiveOnline ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-emerald-50 text-emerald-800 border-emerald-300'}"
-      title="Simulasi Mode Offline (Dexie.js) / Cloud Online"
+      title="Simulasi Mode Offline / Cloud Online"
     >
       {#if !networkStore.effectiveOnline}
         <WifiOff class="w-3.5 h-3.5 text-amber-600" />

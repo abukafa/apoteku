@@ -1,15 +1,5 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import {
-    Layers,
-    ArrowUpDown,
-    Package,
-    AlertTriangle,
-    ClipboardCheck,
-    Boxes,
-    Lock,
-    WifiOff
-  } from "lucide-svelte";
   import { api } from "$lib/services/api";
   import { mockApi } from "$lib/services/mock-api";
   import { authStore } from "$lib/stores/authStore.svelte";
@@ -19,19 +9,25 @@
   import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import {
     calculateTotalInventoryValuation,
-    evaluateExpiryStatus,
     getOfflineRoutePolicy,
     isOfflineTabAllowed
   } from "@apoteku/core";
 
   import type { LedgerEntry, OpnameAdjustmentRecord } from "./types";
-  import { getProductTotalStock, parseOpnameHistoryDocs, calcOpnameSummary } from "./utils";
+  import {
+    DEFAULT_STOK_CATEGORIES,
+    buildExpiringBatches,
+    getProductTotalStock,
+    parseOpnameHistoryDocs,
+    calcOpnameSummary
+  } from "./utils";
 
   import OfflineRestrictedScreen from "$lib/components/ui/OfflineRestrictedScreen.svelte";
   import OfflineSnapshotBanner from "$lib/components/ui/OfflineSnapshotBanner.svelte";
   import StokHeader from "./components/StokHeader.svelte";
   import StokFeedbackBanner from "./components/StokFeedbackBanner.svelte";
   import StokMetricCards from "./components/StokMetricCards.svelte";
+  import StokTabsBar, { type StokTabKey } from "./components/StokTabsBar.svelte";
   import StokModals from "./components/StokModals.svelte";
 
   import TabKatalogObat from "./tabs/TabKatalogObat.svelte";
@@ -42,14 +38,7 @@
   import TabRekonsiliasiStokMinus from "./tabs/TabRekonsiliasiStokMinus.svelte";
 
   let products = $state<any[]>([]);
-  let categories = $state<any[]>([
-    { id: "ALL", name: "Semua Kategori" },
-    { id: "cat-1", name: "Obat Bebas & Alkes" },
-    { id: "cat-2", name: "Obat Bebas Terbatas" },
-    { id: "cat-3", name: "Obat Keras" },
-    { id: "cat-4", name: "Narkotika & Psikotropika" },
-    { id: "cat-5", name: "Herbal & Suplemen" }
-  ]);
+  let categories = $state<any[]>([...DEFAULT_STOK_CATEGORIES]);
   let branches = $state<any[]>([]);
   let bundles = $state<any[]>([]);
   let bundlesSyncedAt = $state<string | null>(null);
@@ -57,7 +46,7 @@
   let opnameHistory = $state<OpnameAdjustmentRecord[]>([]);
   let pendingOpnameDocs = $state<any[]>([]);
 
-  type StokTab = "katalog" | "kartu_stok" | "riwayat_opname" | "ed_defekta" | "paket" | "rekonsiliasi_minus";
+  type StokTab = StokTabKey;
   let activeTab = $state<StokTab>("katalog");
 
   bindUrlTab<StokTab>({
@@ -270,21 +259,7 @@
   // Derived Metrics & Alert Statuses
   let normalizedExpiryDays = $derived(Math.max(1, Math.round(Number(expiryWarningDays) || 90)));
 
-  let expiringBatches = $derived(
-    products
-      .flatMap((p: any) =>
-        (p.batches || []).map((b: any) => ({
-          ...b,
-          productId: p.id,
-          productName: p.name,
-          drugClass: p.drugClass,
-          baseUnit: p.baseUnit,
-          expiryMeta: evaluateExpiryStatus(b.expiryDate, normalizedExpiryDays)
-        }))
-      )
-      .filter((b) => b.batchNumber !== "STOK-AKTIF" && Number(b.stock) > 0 && b.expiryMeta.sisaHari <= normalizedExpiryDays)
-      .sort((a, b) => a.expiryMeta.sisaHari - b.expiryMeta.sisaHari)
-  );
+  let expiringBatches = $derived(buildExpiringBatches(products, normalizedExpiryDays));
 
   let lowStockProducts = $derived(products.filter((p) => getProductTotalStock(p) < 50));
   let branchOpnameHistory = $derived(opnameHistory.filter((item) => item.branchId === selectedBranchId));
@@ -436,164 +411,19 @@
     onAlertClick={() => (activeTab = "ed_defekta")}
   />
 
-  <!-- BANNER PERINGATAN GUDANG: REKONSILIASI STOK MINUS -->
-  {#if deficitReconItems.length > 0}
-    <div class="p-3.5 sm:p-4 bg-rose-50/80 border-2 border-rose-300 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
-      <div class="flex items-start gap-3">
-        <div class="p-2 bg-rose-100 rounded-xl text-rose-700 shrink-0 mt-0.5">
-          <AlertTriangle class="w-5 h-5 animate-pulse text-rose-600" />
-        </div>
-        <div>
-          <h4 class="text-xs font-black uppercase tracking-wide text-rose-900 flex items-center gap-2 flex-wrap">
-            <span>Perhatian: Terdapat {deficitReconItems.length} Obat dengan Saldo Minus</span>
-            <span class="px-2 py-0.5 rounded-full text-[9px] bg-rose-200 text-rose-900 font-black border border-rose-300">
-              REKONSILIASI STOK MINUS
-            </span>
-          </h4>
-          <p class="text-xs text-rose-800 mt-0.5 leading-relaxed">
-            Barang terjual saat saldo sistem 0. Segera <strong>Input Faktur PBF</strong>, atau <strong>Adjust / Opname</strong>, atau <strong>Tukar Stok (Salah SKU)</strong>, <strong>Retur / Transfer Masuk</strong>.
-          </p>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto">
-        <button
-          type="button"
-          onclick={() => (activeTab = "rekonsiliasi_minus")}
-          class="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors shadow-xs cursor-pointer"
-        >
-          Rekonsiliasi ({deficitReconItems.length})
-        </button>
-      </div>
-    </div>
-  {/if}
-
-  <!-- TAB NAVIGATION -->
-  <div class="flex items-center gap-2 border-b border-slate-200 text-xs font-bold overflow-x-auto no-scrollbar">
-    <button
-      type="button"
-      onclick={() => (activeTab = "katalog")}
-      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'katalog' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
-    >
-      <div class="flex items-center gap-2">
-        <Layers class="w-4 h-4" />
-        <span>Katalog</span>
-        <span class="px-2 py-0.5 rounded-full text-[10px] {activeTab === 'katalog' ? 'bg-brand-blue-50 text-brand-blue-700' : 'bg-slate-100 text-slate-500'}">
-          {products.length}
-        </span>
-      </div>
-      {#if activeTab === "katalog"}
-        <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
-      {/if}
-    </button>
-
-    <button
-      type="button"
-      onclick={() => (activeTab = "kartu_stok")}
-      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'kartu_stok' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/stok', 'kartu_stok', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
-    >
-      <div class="flex items-center gap-2">
-        <ArrowUpDown class="w-4 h-4" />
-        <span>Kartu Stok</span>
-        {#if !isOfflineTabAllowed('/store/stok', 'kartu_stok', networkStore.effectiveOnline)}
-          <Lock class="w-3 h-3 text-amber-500" />
-        {/if}
-      </div>
-      {#if activeTab === "kartu_stok"}
-        <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
-      {/if}
-    </button>
-
-    <button
-      type="button"
-      onclick={() => (activeTab = "paket")}
-      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'paket' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/stok', 'paket', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
-    >
-      <div class="flex items-center gap-2">
-        <Package class="w-4 h-4 text-purple-600" />
-        <span>Bundling</span>
-        {#if !isOfflineTabAllowed('/store/stok', 'paket', networkStore.effectiveOnline)}
-          <Lock class="w-3 h-3 text-amber-500" />
-        {:else}
-          <span class="px-2 py-0.5 rounded-full text-[10px] {activeTab === 'paket' ? 'bg-purple-100 text-purple-800' : 'bg-slate-100 text-slate-500'}">
-            {bundles.length}
-          </span>
-        {/if}
-      </div>
-      {#if activeTab === "paket"}
-        <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
-      {/if}
-    </button>
-
-    <button
-      type="button"
-      onclick={() => (activeTab = "ed_defekta")}
-      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'ed_defekta' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
-    >
-      <div class="flex items-center gap-2">
-        <AlertTriangle class="w-4 h-4 text-amber-500" />
-        <span>ED & Defekta</span>
-        <span class="px-2 py-0.5 rounded-full text-[10px] bg-red-100 text-brand-red-700 font-bold">
-          {lowStockProducts.length + expiringBatches.length}
-        </span>
-      </div>
-      {#if activeTab === "ed_defekta"}
-        <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
-      {/if}
-    </button>
-
-    {#if canPerformOpname}
-      <button
-        type="button"
-        onclick={() => (activeTab = "riwayat_opname")}
-        class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'riwayat_opname' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/stok', 'riwayat_opname', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
-      >
-        <div class="flex items-center gap-2">
-          <ClipboardCheck class="w-4 h-4 text-emerald-600" />
-          <span>Opname</span>
-          {#if !isOfflineTabAllowed('/store/stok', 'riwayat_opname', networkStore.effectiveOnline)}
-            <Lock class="w-3 h-3 text-amber-500" />
-          {:else if pendingOpnameDocs.length > 0}
-            <span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-500 text-white font-black animate-pulse">
-              {pendingOpnameDocs.length} Pending
-            </span>
-          {:else}
-            <span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-600 font-bold">
-              {opnameHistory.length}
-            </span>
-          {/if}
-        </div>
-        {#if activeTab === "riwayat_opname"}
-          <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
-        {/if}
-      </button>
-    {/if}
-
-    <button
-      type="button"
-      onclick={() => (activeTab = "rekonsiliasi_minus")}
-      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'rekonsiliasi_minus' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/stok', 'rekonsiliasi_minus', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
-    >
-      <div class="flex items-center gap-2">
-        <Boxes class="w-4 h-4 text-rose-600" />
-        <span>Rekonsiliasi Stok Minus</span>
-        {#if !isOfflineTabAllowed('/store/stok', 'rekonsiliasi_minus', networkStore.effectiveOnline)}
-          <Lock class="w-3 h-3 text-amber-500" />
-        {:else if deficitReconItems.length > 0}
-          <span class="px-2 py-0.5 rounded-full text-[10px] bg-rose-600 text-white font-black animate-pulse">
-            {deficitReconItems.length}
-          </span>
-        {:else}
-          <span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-500 font-bold">
-            0
-          </span>
-        {/if}
-      </div>
-      {#if activeTab === "rekonsiliasi_minus"}
-        <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
-      {/if}
-    </button>
-  </div>
+  <!-- TAB NAVIGATION & DEFICIT WARNING BANNER -->
+  <StokTabsBar
+    {activeTab}
+    isOnline={networkStore.effectiveOnline}
+    {canPerformOpname}
+    catalogCount={products.length}
+    bundlesCount={bundles.length}
+    edDefektaCount={lowStockProducts.length + expiringBatches.length}
+    pendingOpnameCount={pendingOpnameDocs.length}
+    opnameHistoryCount={opnameHistory.length}
+    deficitCount={deficitReconItems.length}
+    onSelectTab={(tab) => (activeTab = tab)}
+  />
 
   <!-- TAB BODIES -->
   {#if !isActiveTabAllowedOffline}

@@ -79,7 +79,7 @@
           customerName: s.payload?.customerName || s.payload?.patientName || "Pelanggan Umum"
         }));
     } catch (err) {
-      console.warn("[Dashboard] Gagal memuat ringkasan lokal Dexie:", err);
+      console.warn("[Dashboard] Gagal memuat data lokal:", err);
     }
   }
 
@@ -164,7 +164,7 @@
         <div>
           <p class="text-[11px] text-amber-700">
             <WifiOff class="w-4 h-4 inline mr-2" />
-            <span class="text-xs font-bold text-amber-800">Mode Offline: Ringkasan Lokal Dexie</span>
+            <span class="text-xs font-bold text-amber-800">Mode Offline:</span>
             Data KPI cloud tidak dimuat saat offline. Kasir POS, riwayat lokal, dan katalog stok tetap dapat digunakan normal.
           </p>
         </div>

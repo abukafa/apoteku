@@ -1,5 +1,14 @@
 import type { FormProductUnit, OpnameAdjustmentRecord, OpnameDiscrepancySummary } from "./types";
-import type { ExpiryColorLevel } from "@apoteku/core";
+import { evaluateExpiryStatus, type ExpiryColorLevel } from "@apoteku/core";
+
+export const DEFAULT_STOK_CATEGORIES = [
+  { id: "ALL", name: "Semua Kategori" },
+  { id: "cat-1", name: "Obat Bebas & Alkes" },
+  { id: "cat-2", name: "Obat Bebas Terbatas" },
+  { id: "cat-3", name: "Obat Keras" },
+  { id: "cat-4", name: "Narkotika & Psikotropika" },
+  { id: "cat-5", name: "Herbal & Suplemen" }
+];
 
 export function calcMarginPercent(price: number, cost: number): number {
   const c = Number(cost || 0);
@@ -246,4 +255,25 @@ export function calcOpnameSummary(branchHistory: OpnameAdjustmentRecord[]): Opna
     totalGainValue,
     netValueDiff: totalLossValue + totalGainValue
   };
+}
+
+export function buildExpiringBatches(products: any[], normalizedExpiryDays: number): any[] {
+  return products
+    .flatMap((p: any) =>
+      (p.batches || []).map((b: any) => ({
+        ...b,
+        productId: p.id,
+        productName: p.name,
+        drugClass: p.drugClass,
+        baseUnit: p.baseUnit,
+        expiryMeta: evaluateExpiryStatus(b.expiryDate, normalizedExpiryDays)
+      }))
+    )
+    .filter(
+      (b) =>
+        b.batchNumber !== "STOK-AKTIF" &&
+        Number(b.stock) > 0 &&
+        b.expiryMeta.sisaHari <= normalizedExpiryDays
+    )
+    .sort((a, b) => a.expiryMeta.sisaHari - b.expiryMeta.sisaHari);
 }

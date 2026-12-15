@@ -30,11 +30,8 @@
       <div>
         <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
           <span>Buku Hutang PBF</span>
-          <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200/60">
-            {ctrl.filteredPbfDebts.length} Faktur Belum Lunas
-          </span>
         </h3>
-        <p class="text-[11px] text-slate-500 font-medium">Daftar faktur pembelian tempo dengan status jatuh tempo dan pembayaran</p>
+        <p class="text-[11px] text-slate-500 font-medium">Daftar faktur pembelian tempo</p>
       </div>
     </div>
   {/snippet}

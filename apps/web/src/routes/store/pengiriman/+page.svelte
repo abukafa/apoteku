@@ -1203,7 +1203,7 @@
       onclick={() => (activeTab = "semua")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'semua' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Pengiriman ({branchTransfers.length})</span>
+      Pengiriman <span class="pl-2">{branchTransfers.length}</span>
       {#if activeTab === "semua"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1214,7 +1214,7 @@
       onclick={() => (activeTab = "in_transit")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'in_transit' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Dalam Perjalanan ({inTransitCount})</span>
+      Dalam Perjalanan <span class="pl-2">{inTransitCount}</span>
       {#if activeTab === "in_transit"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1225,7 +1225,7 @@
       onclick={() => (activeTab = "requested")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'requested' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Mutasi ({requestedCount})</span>
+      Mutasi <span class="pl-2">{requestedCount}</span>
       {#if activeTab === "requested"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1236,7 +1236,7 @@
       onclick={() => (activeTab = "received")}
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'received' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
     >
-      <span>Diterima ({receivedCount})</span>
+      Diterima <span class="pl-2">{receivedCount}</span>
       {#if activeTab === "received"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
       {/if}
@@ -1266,9 +1266,6 @@
         <div>
           <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <span>Riwayat Surat Jalan & Mutasi Cabang</span>
-            <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-[#1d63d8] border border-blue-200/60">
-              {sortedTransfers.length}
-            </span>
           </h3>
           <p class="text-[11px] text-slate-500 font-medium">Log pengiriman obat antar unit apotek, nomor resi kurir, dan konfirmasi selisih fisik</p>
         </div>

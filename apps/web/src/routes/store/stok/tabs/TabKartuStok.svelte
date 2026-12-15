@@ -94,8 +94,7 @@
       <div class="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1.5">
         <span>SKU: <strong class="text-slate-700 font-mono">{selectedProductForCard?.sku}</strong></span>
         <span>Satuan Dasar: <strong class="text-slate-700">{selectedProductForCard?.baseUnit}</strong></span>
-        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl {curStock < 0 ? 'bg-rose-50 border border-rose-200 text-rose-800' : 'bg-emerald-50 border border-emerald-200 text-emerald-800'} font-bold">
-          <span class="hidden md:inline">Saldo Sistem Saat Ini:</span>
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full {curStock < 0 ? 'bg-rose-50 border border-rose-200 text-rose-800' : 'bg-emerald-50 border border-emerald-200 text-emerald-800'} font-bold">
           <strong class="font-mono {curStock < 0 ? 'text-rose-700' : 'text-emerald-700'} text-sm">
             {curStock}
           </strong>

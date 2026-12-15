@@ -34,9 +34,6 @@
       <div>
         <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
           <span>Antrian Resep Dokter & Racikan</span>
-          <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200/60">
-            {state.sortedPrescriptions.length}
-          </span>
         </h3>
         <p class="text-[11px] text-slate-500 font-medium">Skrining resep dokter, tuslah/embalase</p>
       </div>

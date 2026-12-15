@@ -334,9 +334,7 @@
         <AlertCircle class="w-4 h-4 text-rose-600 flex-shrink-0" />
         <span>{errorMessage}</span>
       </div>
-    {/if}
-
-    {#if successMessage}
+    {:else if successMessage}
       <div class="bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs p-3 rounded-2xl flex items-center gap-2.5 animate-in fade-in duration-200">
         <CheckCircle2 class="w-4 h-4 text-emerald-600 flex-shrink-0" />
         <span>{successMessage}</span>

@@ -22,11 +22,11 @@
   let isLoading = $state(true);
 
   function mapSale(s: any): TransactionItem {
-    const rawTime = s.createdAt || s.transactionTime;
+    const rawTime = s.transactionTime || s.createdAt;
     const d = rawTime ? new Date(rawTime) : null;
     const dateStr = d && !isNaN(d.getTime())
-      ? d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
-      : "-";
+      ? d.toLocaleDateString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", " :")
+      : (typeof s.createdAt === "string" && s.createdAt.trim() ? s.createdAt : "-");
 
     const customer = s.patientName || s.customerName || (s.customerType === "MEMBER" ? "Member" : "Umum");
     const method = s.paymentMethod === "CASH"

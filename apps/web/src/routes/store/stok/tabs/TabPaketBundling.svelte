@@ -169,12 +169,6 @@
     searchPlaceholder="Cari nama paket, SKU, barcode, atau obat komponen..."
     emptyText="Belum ada data paket bundling produk."
   >
-    {#snippet badgeContent()}
-      <span class="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-purple-50 text-purple-700 border border-purple-100">
-        {filteredBundles.length} Paket
-      </span>
-    {/snippet}
-
     {#snippet actions()}
       <button
         type="button"

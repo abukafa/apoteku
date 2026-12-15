@@ -49,9 +49,6 @@
         <div>
           <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <span>Daftar Transaksi Dibatalkan</span>
-            <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-red-50 text-red-700 border border-red-200/60">
-              {sales.filteredSales.length} Void
-            </span>
           </h3>
           <p class="text-[11px] text-slate-500 font-medium">Nota yang dibatalkan dan stok yang dikembalikan</p>
         </div>
@@ -62,9 +59,6 @@
         <div>
           <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <span>Buku Catatan Penjualan</span>
-            <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-[#1d63d8] border border-blue-200/60">
-              {sales.filteredSales.length} Transaksi
-            </span>
           </h3>
           <p class="text-[11px] text-slate-500 font-medium">Monitoring transaksi kasir, resep, dan delivery</p>
         </div>

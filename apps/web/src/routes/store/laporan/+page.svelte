@@ -1002,7 +1002,7 @@
       >
         <div class="flex items-center gap-1.5">
           <ShoppingCart class="w-4 h-4" />
-          <span>Penjualan ({salesViewMode === 'detail' ? filteredDetailSales.length : branchSalesRecords.length})</span>
+          Penjualan <span class="pl-2">{salesViewMode === 'detail' ? filteredDetailSales.length : branchSalesRecords.length}</span>
         </div>
         {#if activeTab === "penjualan"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -1017,8 +1017,8 @@
         class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'pembelian' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
       >
         <div class="flex items-center gap-1.5">
-          <ShoppingBag class="w-4 h-4 text-emerald-600" />
-          <span>Pembelian ({branchPurchaseRecords.length})</span>
+          <ShoppingBag class="w-4 h-4" />
+          Pembelian <span class="pl-2">{branchPurchaseRecords.length}</span>
         </div>
         {#if activeTab === "pembelian"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -1033,8 +1033,8 @@
         class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'sipnap' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
       >
         <div class="flex items-center gap-1.5">
-          <ShieldAlert class="w-4 h-4 text-rose-600" />
-          <span>SIPNAP ({branchSipnapRecords.length})</span>
+          <ShieldAlert class="w-4 h-4" />
+          SIPNAP <span class="pl-2">{branchSipnapRecords.length}</span>
         </div>
         {#if activeTab === "sipnap"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -1049,8 +1049,8 @@
         class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'pareto' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
       >
         <div class="flex items-center gap-1.5">
-          <PieChart class="w-4 h-4 text-amber-500" />
-          <span>Pareto ABC ({branchParetoRecords.length})</span>
+          <PieChart class="w-4 h-4" />
+          Pareto ABC <span class="pl-2">{branchParetoRecords.length}</span>
         </div>
         {#if activeTab === "pareto"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -1105,9 +1105,6 @@
           <div>
             <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
               <span>{salesViewMode === "detail" ? "Rincian Transaksi Faktur Kasir" : "Omzet & Shift Kasir"}</span>
-              <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-[#1d63d8] border border-blue-200/60">
-                {salesViewMode === "detail" ? `${sortedDetailSales.length} Nota` : `${sortedSalesRecords.length} Shift`}
-              </span>
             </h3>
             <p class="text-[11px] text-slate-500 font-medium">{salesViewMode === "detail" ? "Nota penjualan beserta petugas kasir" : "Performa penjualan, modal, dan laba kotor"}</p>
           </div>
@@ -1337,11 +1334,8 @@
           <div>
             <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
               <span>Laporan Pembelian</span>
-              <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-                {sortedPurchaseRecords.length} Faktur
-              </span>
             </h3>
-            <p class="text-[11px] text-slate-500 font-medium">Monitoring faktur dan petugas penerima barang</p>
+            <p class="text-[11px] text-slate-500 font-medium">Monitoring faktur dan penerimaan barang</p>
           </div>
         </div>
       {/snippet}
@@ -1450,11 +1444,8 @@
           <div>
             <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
               <span>Mutasi SIPNAP</span>
-              <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200/60">
-                {sortedSipnapRecords.length} Obat
-              </span>
             </h3>
-            <p class="text-[11px] text-slate-500 font-medium">Kartu stok Narkotika, Psikotropika, & Prekursor</p>
+            <p class="text-[11px] text-slate-500 font-medium">Narkotika, Psikotropika, & Prekursor</p>
           </div>
         </div>
       {/snippet}
@@ -1584,9 +1575,6 @@
           <div>
             <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
               <span>Analisis Pareto (ABC)</span>
-              <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200/60">
-                {sortedParetoRecords.length} Item SKU
-              </span>
             </h3>
             <p class="text-[11px] text-slate-500 font-medium">Klasifikasi kontribusi produk terhadap omzet</p>
           </div>

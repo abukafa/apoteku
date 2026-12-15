@@ -831,11 +831,11 @@
     const pct = totalAuditAccuracyPercent;
     if (pct >= 90) {
       return {
-        label: "Sangat Baik (Klop)",
+        label: "Sangat Baik",
         colorClass: "text-emerald-700",
         borderClass: "border-emerald-200",
         bgBadgeClass: "bg-emerald-100 text-emerald-700",
-        desc: "Sebagian besar fisik dan sistem seimbang sempurna"
+        desc: "Sebagian besar fisik dan sistem seimbang"
       };
     }
     if (pct >= 70) {
@@ -844,7 +844,7 @@
         colorClass: "text-blue-700",
         borderClass: "border-blue-200",
         bgBadgeClass: "bg-blue-100 text-blue-700",
-        desc: "Mayoritas data transaksi dan fisik klop"
+        desc: "Mayoritas data dan fisik klop"
       };
     }
     if (pct >= 40) {
@@ -857,11 +857,11 @@
       };
     }
     return {
-      label: "Banyak Selisih (Kritis)",
+      label: "Banyak Selisih",
       colorClass: "text-rose-700",
       borderClass: "border-rose-200",
       bgBadgeClass: "bg-rose-100 text-rose-700",
-      desc: "Sebagian besar item yang diperiksa memiliki selisih fisik"
+      desc: "Sebagian besar memiliki selisih fisik"
     };
   });
 
@@ -1085,7 +1085,7 @@
       <div class="mt-3 pt-2.5 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
         <span class="text-slate-500 font-medium">Status Rekonsiliasi</span>
         <span class="font-bold {totalCashDiscrepancy < 0 ? 'text-rose-600' : totalCashDiscrepancy > 0 ? 'text-amber-600' : 'text-emerald-600'}">
-          {totalCashDiscrepancy < 0 ? 'Ada Tekor Kasir' : totalCashDiscrepancy > 0 ? 'Surplus Laci' : 'Seimbang Sempurna'}
+          {totalCashDiscrepancy < 0 ? 'Ada Tekor Kasir' : totalCashDiscrepancy > 0 ? 'Surplus Laci' : 'Seimbang'}
         </span>
       </div>
     </div>

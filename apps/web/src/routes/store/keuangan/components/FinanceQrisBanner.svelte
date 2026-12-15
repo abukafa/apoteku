@@ -11,7 +11,7 @@
   <div class="space-y-1">
     <div class="flex items-center gap-2">
       <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-      <span class="text-[11px] font-bold uppercase tracking-wider text-blue-100">Settlement Saldo QRIS (Xendit)</span>
+      <span class="text-[11px] font-bold uppercase tracking-wider text-blue-100">Settlement Saldo QRIS</span>
     </div>
     <div class="text-xl sm:text-2xl font-black font-mono">
       {formatRupiah(finance.qrisBalance)}

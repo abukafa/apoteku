@@ -30,9 +30,6 @@
       <div>
         <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
           <span>Log Item Nol di Kasir</span>
-          <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200/60">
-            {sales.filteredVoidedItems.length} Baris Dinolkan
-          </span>
         </h3>
         <p class="text-[11px] text-slate-500 font-medium">Item batal dibeli namun tersimpan di riwayat</p>
       </div>

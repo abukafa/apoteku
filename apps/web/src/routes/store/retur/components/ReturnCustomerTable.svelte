@@ -31,9 +31,6 @@
       <div>
         <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
           <span>Daftar Retur Penjualan Kasir</span>
-          <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-[#1d63d8] border border-blue-200/60">
-            {ctrl.sortedCustomerReturns.length} Retur
-          </span>
         </h3>
         <p class="text-[11px] text-slate-500 font-medium">Pengembalian, refund tunai, dan disposisi stok</p>
       </div>

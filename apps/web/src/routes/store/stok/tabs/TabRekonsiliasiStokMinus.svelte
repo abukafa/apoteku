@@ -79,9 +79,6 @@
         <div>
           <div class="flex items-center gap-2 flex-wrap">
             <h3 class="text-sm font-bold text-slate-800">Rekonsiliasi Stok Minus</h3>
-            <span class="hidden md:inline px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 uppercase tracking-wide">
-              Audit Gudang & APA
-            </span>
           </div>
           <p class="text-xs text-slate-500 mt-0.5">
             Daftar produk dengan saldo minus akibat penjualan kasir saat stok 0.

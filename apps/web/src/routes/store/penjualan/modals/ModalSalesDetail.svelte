@@ -125,11 +125,6 @@
                   <td class="py-2.5 px-3">
                     <div class="flex items-center gap-1.5 flex-wrap">
                       <span class={item.isVoided || Number(item.qty || 0) === 0 ? "line-through font-semibold text-slate-500" : "font-semibold text-slate-900"}>{item.productName}</span>
-                      {#if item.isVoided || Number(item.qty || 0) === 0}
-                        <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-100 text-rose-700 border border-rose-300">
-                          DINOLKAN (AUDIT)
-                        </span>
-                      {/if}
                     </div>
                     {#if item.voidReason}
                       <div class="text-[10px] text-rose-600 font-medium mt-0.5">

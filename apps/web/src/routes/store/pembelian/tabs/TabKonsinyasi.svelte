@@ -185,14 +185,14 @@
       onclick={() => (ksnSubView = "titipan")}
       class="px-3 py-1.5 rounded-lg transition-all {ksnSubView === 'titipan' ? 'bg-white text-brand-blue-700 shadow-2xs' : 'text-slate-500 hover:text-slate-700'}"
     >
-      Titipan ({filteredConsignments.length})
+      Titipan
     </button>
     <button
       type="button"
       onclick={() => (ksnSubView = "riwayat")}
       class="px-3 py-1.5 rounded-lg transition-all {ksnSubView === 'riwayat' ? 'bg-white text-brand-blue-700 shadow-2xs' : 'text-slate-500 hover:text-slate-700'}"
     >
-      Setoran ({filteredSettlements.length})
+      Setoran
     </button>
   </div>
   <div class="text-[11px] text-slate-500 font-medium">

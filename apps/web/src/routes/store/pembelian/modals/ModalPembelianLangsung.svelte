@@ -273,7 +273,7 @@
           </div>
           <div>
             <div class="text-sm font-bold">Input Pembelian Langsung (Tunai / Transfer)</div>
-            <div class="text-[11px] font-normal text-slate-500">Tanpa SP &amp; tanpa jatuh tempo — langsung lunas dan memotong kas sumber dana</div>
+            <div class="text-[11px] font-normal text-slate-500">Tanpa SP &amp; tanpa jatuh tempo &bull; langsung lunas dan memotong kas sumber dana</div>
           </div>
         </div>
         <button onclick={() => (open = false)} class="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer" aria-label="Tutup">

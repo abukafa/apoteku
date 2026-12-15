@@ -32,9 +32,6 @@
       <div>
         <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
           <span>Kasir & Setoran Laci</span>
-          <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200/60">
-            {finance.sortedShiftRecords.length} Shift
-          </span>
         </h3>
         <p class="text-[11px] text-slate-500 font-medium">Modal kasir, penjualan, dan selisih</p>
       </div>
@@ -67,7 +64,6 @@
     <SortableTh key="totalNonCash" label="Non-Tunai" dataType="currency" align="right" sortKey={finance.shiftSortKey} sortDirection={finance.shiftSortDirection} onsort={(s) => finance.handleShiftSort(s)} />
     <SortableTh key="cashDifference" label="Selisih" dataType="currency" align="center" sortKey={finance.shiftSortKey} sortDirection={finance.shiftSortDirection} onsort={(s) => finance.handleShiftSort(s)} />
     <SortableTh key="isOpen" label="Status" align="center" sortKey={finance.shiftSortKey} sortDirection={finance.shiftSortDirection} onsort={(s) => finance.handleShiftSort(s)} />
-    <th class="py-3 px-4 text-center">Aksi</th>
   {/snippet}
 
   {#snippet rows()}

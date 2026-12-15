@@ -126,20 +126,20 @@
       </div>
       <div>
         <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-          <span>Pembelian Langsung (Lunas)</span>
-          <span class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span>Pembelian Langsung</span>
+          <span class="hidden px-2 py-0.5 rounded-full text-[11px] font-mono bg-emerald-50 text-emerald-700 border border-emerald-200">
             {formatRupiah(totalFilteredAmount)}
           </span>
         </h3>
         <p class="text-[11px] text-slate-500">
-          Belanja CITO / tunai / transfer tanpa tempo — langsung menambah stok &amp; memotong kas
+          Belanja CITO / tunai / transfer tanpa tempo
         </p>
       </div>
     </div>
   {/snippet}
 
   {#snippet filters()}
-    <div class="flex items-center gap-2 flex-wrap">
+    <div class="flex items-center gap-2">
       <div class="w-48">
         <Select
           value={accountFilter}
@@ -147,7 +147,6 @@
             accountFilter = val;
             currentPage = 1;
           }}
-          size="sm"
           options={[
             { value: "ALL", label: "Semua Sumber Dana" },
             { value: "KAS_LACI", label: "Tunai — Kas Laci Kasir" },
@@ -160,10 +159,10 @@
         <button
           type="button"
           onclick={onOpenAddDirect}
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors shadow-xs cursor-pointer"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors shadow-xs cursor-pointer"
         >
           <Plus class="w-3.5 h-3.5" />
-          <span>Input Pembelian Langsung</span>
+          <span>Input</span>
         </button>
       {/if}
     </div>

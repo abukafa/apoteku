@@ -11,12 +11,14 @@
     Settings,
     Store,
     AlertTriangle,
+    BookOpen,
     FileText,
     CalendarClock,
     CheckCheck
   } from "lucide-svelte";
-  import { authStore } from "$lib/stores/authStore.svelte";
+  import { authStore, toCoreRole } from "$lib/stores/authStore.svelte";
   import { notificationStore } from "$lib/stores/notificationStore.svelte";
+  import { canAccessRoute } from "@apoteku/core";
 
   interface Props {
     onToggleMobileMenu?: () => void;
@@ -32,6 +34,16 @@
   let formattedTime = $state("10:24");
 
   let unreadCount = $derived(notificationStore.unreadCount);
+  let canOpenManual = $derived(
+    Boolean(
+      authStore.user &&
+        canAccessRoute(
+          toCoreRole(authStore.user.role),
+          "/store/manual",
+          authStore.activeCustomPermissions
+        ).allowed
+    )
+  );
 
   function markAllAsRead() {
     notificationStore.markAllAsRead();
@@ -344,6 +356,16 @@
             >
               <Settings class="w-4 h-4 text-slate-400" />
               <span>Pengaturan Apotek</span>
+            </a>
+          {/if}
+          {#if canOpenManual}
+            <a
+              href="/store/manual"
+              onclick={() => (showProfileMenu = false)}
+              class="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 text-slate-700 transition-colors"
+            >
+              <BookOpen class="w-4 h-4 text-slate-400" />
+              <span>User Manual</span>
             </a>
           {/if}
           <div class="border-t border-slate-100 my-1"></div>

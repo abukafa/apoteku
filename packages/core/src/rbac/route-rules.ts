@@ -76,6 +76,7 @@ export const ROUTE_ACCESS_RULES: RouteRule[] = [
     description: "Audit & Rekonsiliasi Sistem"
   },
   { pathPrefix: "/store/pengaturan", requiredPermission: "settings:view", description: "Pengaturan Sistem Apotek" },
+  { pathPrefix: "/store/manual", requiredPermission: "*", description: "Panduan Pengguna Internal (User Manual)" },
   { pathPrefix: "/store", exact: true, requiredPermission: "dashboard:view", description: "Dashboard Utama Store" }
 ];
 

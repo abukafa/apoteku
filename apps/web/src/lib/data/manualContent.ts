@@ -10,9 +10,16 @@ export interface PortalModuleOverview {
   highlights: string[];
 }
 
+export interface ManualScreenshot {
+  src: string;
+  alt: string;
+  caption?: string;
+}
+
 export interface ManualStep {
   title: string;
   detail: string;
+  screenshot?: ManualScreenshot;
 }
 
 export interface ManualChapter {
@@ -23,6 +30,7 @@ export interface ManualChapter {
   relatedRoute: string;
   status: "tersedia" | "bertahap";
   summary: string;
+  screenshot?: ManualScreenshot;
   steps: ManualStep[];
   tips?: string;
 }
@@ -121,6 +129,11 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
     relatedRoute: "/login",
     status: "tersedia",
     summary: "Panduan mendaftarkan akun staf baru, penetapan peran oleh Owner/Superadmin, dan alur masuk ke ruang kerja cabang.",
+    screenshot: {
+      src: "/img/mockup/ui-dashboard.png",
+      alt: "Dashboard Portal Operasional Store Apoteku",
+      caption: "Halaman beranda portal /store yang terbuka setelah peran staf diaktifkan oleh Owner/Superadmin."
+    },
     steps: [
       {
         title: "Buka halaman Masuk (/login)",
@@ -145,6 +158,11 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
     relatedRoute: "/store/pos",
     status: "tersedia",
     summary: "Langkah membuka shift kasir, mencari obat, memilih paket atau resep, menyelesaikan pembayaran, dan sinkronisasi data offline.",
+    screenshot: {
+      src: "/img/mockup/ui-kasir.png",
+      alt: "Terminal Kasir POS Offline-First Apoteku",
+      caption: "Layar utama Terminal Kasir POS (/store/pos) dengan shortcut F2–F12 dan alokasi batch FEFO otomatis."
+    },
     steps: [
       {
         title: "Buka Shift Kasir (F10)",
@@ -169,10 +187,20 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
     relatedRoute: "/store/stok/opname",
     status: "tersedia",
     summary: "Cara melakukan hitung fisik rak obat menggunakan kamera smartphone tanpa mengganggu transaksi kasir.",
+    screenshot: {
+      src: "/img/mockup/ui-opname.png",
+      alt: "Tampilan Stok Opname QR Mobile Apoteku",
+      caption: "Antarmuka mobile pencacahan stok fisik (/store/stok/opname) via pemindaian QR Code HP."
+    },
     steps: [
       {
         title: "Scan QR Opname dari Modul Stok",
-        detail: "Supervisor membuka /store/stok lalu menekan tombol QR Opname HP agar staf memindai URL /store/stok/opname dengan cabang yang tepat."
+        detail: "Supervisor membuka /store/stok lalu menekan tombol QR Opname HP agar staf memindai URL /store/stok/opname dengan cabang yang tepat.",
+        screenshot: {
+          src: "/img/mockup/ui-stok.png",
+          alt: "Halaman Manajemen Stok & Batch FEFO Apoteku",
+          caption: "Daftar stok depo & tombol QR Opname HP di modul /store/stok."
+        }
       },
       {
         title: "Hitung Fisik & Kirim Draft",

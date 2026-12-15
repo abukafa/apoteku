@@ -541,4 +541,17 @@ describe("RBAC Engine - Navigation Menu Filtering", () => {
     expect(normalizeStoreActionUrl("/login")).toBe("/login");
     expect(normalizeStoreActionUrl("https://apoteku.com")).toBe("https://apoteku.com");
   });
+
+  it("allows active staff roles to access /store/manual while keeping GUEST without customPermissions restricted", () => {
+    for (const role of ["SUPERADMIN", "OWNER", "PHARMACIST", "CASHIER", "INVENTORY", "FINANCE"] as UserRole[]) {
+      expect(canAccessRoute(role, "/store/manual").allowed).toBe(true);
+      expect(canAccessRoute(role, "/store/manual?tab=pos-checkout").allowed).toBe(true);
+    }
+
+    const guestManual = canAccessRoute("GUEST", "/store/manual");
+    expect(guestManual.allowed).toBe(false);
+    expect(guestManual.redirectTo).toBe("/store/pengaturan?tab=profil");
+
+    expect(canAccessRoute("GUEST", "/store/manual", ["pos:access"]).allowed).toBe(true);
+  });
 });

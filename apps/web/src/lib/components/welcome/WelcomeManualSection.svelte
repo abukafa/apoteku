@@ -97,6 +97,26 @@
             {#if isOpen}
               <div class="px-4 sm:px-5 pb-5 pt-2 border-t border-slate-100 space-y-3">
                 <p class="text-xs text-slate-600 leading-relaxed">{chapter.summary}</p>
+                {#if chapter.screenshot}
+                  <div class="rounded-xl border border-slate-200/80 bg-white overflow-hidden">
+                    <div class="bg-[#f4f7fc] max-h-64 overflow-hidden flex items-center justify-center p-2">
+                      <img
+                        src={chapter.screenshot.src}
+                        alt={chapter.screenshot.alt}
+                        class="max-h-56 w-auto object-contain rounded-lg"
+                        onerror={(e) => {
+                          const wrapper = (e.currentTarget as HTMLElement).closest(".rounded-xl");
+                          if (wrapper) (wrapper as HTMLElement).style.display = "none";
+                        }}
+                      />
+                    </div>
+                    {#if chapter.screenshot.caption}
+                      <div class="px-3 py-1.5 border-t border-slate-100 text-[11px] text-slate-500">
+                        {chapter.screenshot.caption}
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                   {#each chapter.steps as step, idx}
                     <div class="p-3.5 rounded-xl bg-white border border-slate-200/80 space-y-1">

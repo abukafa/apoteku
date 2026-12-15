@@ -12,6 +12,7 @@
     X
   } from "lucide-svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import type { PengaturanState } from "../pengaturanController.svelte";
 
   let { ctrl }: { ctrl: PengaturanState } = $props();
@@ -109,7 +110,8 @@
               id="prof-fullname"
               type="text"
               bind:value={ctrl.myProfileForm.fullName}
-              class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
+              disabled={!networkStore.effectiveOnline}
+              class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue disabled:opacity-60 disabled:cursor-not-allowed"
               placeholder="Nama Lengkap Anda"
             />
           </div>
@@ -120,7 +122,8 @@
               id="prof-phone"
               type="text"
               bind:value={ctrl.myProfileForm.phone}
-              class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
+              disabled={!networkStore.effectiveOnline}
+              class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue disabled:opacity-60 disabled:cursor-not-allowed"
               placeholder="08xxxxxxxxxx"
             />
           </div>
@@ -169,7 +172,8 @@
                 id="prof-oldpwd"
                 type="password"
                 bind:value={ctrl.myProfileForm.oldPassword}
-                class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
+                disabled={!networkStore.effectiveOnline}
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue disabled:opacity-60 disabled:cursor-not-allowed"
                 placeholder="Password lama"
               />
             </div>
@@ -180,7 +184,8 @@
                 id="prof-newpwd"
                 type="password"
                 bind:value={ctrl.myProfileForm.newPassword}
-                class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
+                disabled={!networkStore.effectiveOnline}
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue disabled:opacity-60 disabled:cursor-not-allowed"
                 placeholder="Minimal 6 karakter"
               />
             </div>
@@ -191,7 +196,8 @@
                 id="prof-confirmpwd"
                 type="password"
                 bind:value={ctrl.myProfileForm.confirmPassword}
-                class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
+                disabled={!networkStore.effectiveOnline}
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue disabled:opacity-60 disabled:cursor-not-allowed"
                 placeholder="Konfirmasi password"
               />
             </div>
@@ -201,10 +207,14 @@
         <div class="pt-4 flex justify-end">
           <button
             type="submit"
-            disabled={ctrl.isSavingMyProfile}
-            class="w-full sm:w-auto justify-center px-5 py-2.5 bg-brand-blue hover:bg-brand-blue-700 text-white text-xs font-bold rounded-xl shadow-md shadow-blue-500/20 flex items-center gap-2 transition-all disabled:opacity-50 cursor-pointer"
+            disabled={ctrl.isSavingMyProfile || !networkStore.effectiveOnline}
+            title={networkStore.effectiveOnline ? "Simpan Profil & Password" : "Mode read-only saat perangkat offline"}
+            class="w-full sm:w-auto justify-center px-5 py-2.5 bg-brand-blue hover:bg-brand-blue-700 text-white text-xs font-bold rounded-xl shadow-md shadow-blue-500/20 flex items-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
-            {#if ctrl.isSavingMyProfile}
+            {#if !networkStore.effectiveOnline}
+              <Lock class="w-3.5 h-3.5" />
+              <span>Read-Only (Offline)</span>
+            {:else if ctrl.isSavingMyProfile}
               <div class="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
               <span>Menyimpan...</span>
             {:else}

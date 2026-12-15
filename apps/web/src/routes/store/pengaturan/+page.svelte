@@ -4,6 +4,7 @@
     Building2,
     CheckCircle2,
     HardDrive,
+    Lock,
     Printer,
     Save,
     Settings,
@@ -12,9 +13,13 @@
     User,
     Users
   } from "lucide-svelte";
+  import { getOfflineRoutePolicy, isOfflineTabAllowed } from "@apoteku/core";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
+  import OfflineRestrictedScreen from "$lib/components/ui/OfflineRestrictedScreen.svelte";
+  import OfflineSnapshotBanner from "$lib/components/ui/OfflineSnapshotBanner.svelte";
   import ThermalReceiptSheet from "$lib/components/ui/ThermalReceiptSheet.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import { PengaturanState, type PengaturanTab } from "./pengaturanController.svelte";
@@ -52,6 +57,14 @@
   onMount(async () => {
     await ctrl.init();
   });
+
+  const pengaturanOfflinePolicy = getOfflineRoutePolicy("/store/pengaturan");
+  let isActiveTabAllowedOffline = $derived(
+    isOfflineTabAllowed("/store/pengaturan", ctrl.activeTab, networkStore.effectiveOnline)
+  );
+  let canSaveCurrentTabOffline = $derived(
+    networkStore.effectiveOnline || ctrl.activeTab === "printer"
+  );
 </script>
 
 <svelte:head>
@@ -69,10 +82,16 @@
     {#snippet actions()}
       <button
         type="button"
+        disabled={!canSaveCurrentTabOffline}
+        title={canSaveCurrentTabOffline ? "Simpan Pengaturan" : "Membutuhkan koneksi online"}
         onclick={() => ctrl.handleSaveSettings()}
-        class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
+        class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        <Save class="w-4 h-4" />
+        {#if !canSaveCurrentTabOffline}
+          <Lock class="w-4 h-4" />
+        {:else}
+          <Save class="w-4 h-4" />
+        {/if}
         <span>Simpan Perubahan</span>
       </button>
     {/snippet}
@@ -105,11 +124,14 @@
       <button
         type="button"
         onclick={() => (ctrl.activeTab = "apotek")}
-        class="pb-3 px-2.5 sm:px-3 transition-colors relative shrink-0 whitespace-nowrap cursor-pointer {ctrl.activeTab === 'apotek' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
+        class="pb-3 px-2.5 sm:px-3 transition-colors relative shrink-0 whitespace-nowrap cursor-pointer {ctrl.activeTab === 'apotek' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/pengaturan', 'apotek', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
       >
         <div class="flex items-center gap-2">
           <Building2 class="w-4 h-4 shrink-0" />
           <span>Profil Apotek</span>
+          {#if !isOfflineTabAllowed('/store/pengaturan', 'apotek', networkStore.effectiveOnline)}
+            <Lock class="w-3 h-3 text-amber-500 shrink-0" />
+          {/if}
         </div>
         {#if ctrl.activeTab === "apotek"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -121,11 +143,14 @@
       <button
         type="button"
         onclick={() => (ctrl.activeTab = "cabang")}
-        class="pb-3 px-2.5 sm:px-3 transition-colors relative shrink-0 whitespace-nowrap cursor-pointer {ctrl.activeTab === 'cabang' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
+        class="pb-3 px-2.5 sm:px-3 transition-colors relative shrink-0 whitespace-nowrap cursor-pointer {ctrl.activeTab === 'cabang' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/pengaturan', 'cabang', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
       >
         <div class="flex items-center gap-2">
           <Store class="w-4 h-4 text-emerald-600 shrink-0" />
           <span>{ctrl.canViewBranchList ? "Daftar Cabang" : "Data Cabang"}</span>
+          {#if !isOfflineTabAllowed('/store/pengaturan', 'cabang', networkStore.effectiveOnline)}
+            <Lock class="w-3 h-3 text-amber-500 shrink-0" />
+          {/if}
         </div>
         {#if ctrl.activeTab === "cabang"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -137,11 +162,14 @@
       <button
         type="button"
         onclick={() => (ctrl.activeTab = "layanan_kurir")}
-        class="pb-3 px-2.5 sm:px-3 transition-colors relative shrink-0 whitespace-nowrap cursor-pointer {ctrl.activeTab === 'layanan_kurir' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
+        class="pb-3 px-2.5 sm:px-3 transition-colors relative shrink-0 whitespace-nowrap cursor-pointer {ctrl.activeTab === 'layanan_kurir' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/pengaturan', 'layanan_kurir', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
       >
         <div class="flex items-center gap-2">
           <Truck class="w-4 h-4 text-orange-600 shrink-0" />
           <span>Jasa & Kurir</span>
+          {#if !isOfflineTabAllowed('/store/pengaturan', 'layanan_kurir', networkStore.effectiveOnline)}
+            <Lock class="w-3 h-3 text-amber-500 shrink-0" />
+          {/if}
         </div>
         {#if ctrl.activeTab === "layanan_kurir"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -153,11 +181,14 @@
       <button
         type="button"
         onclick={() => (ctrl.activeTab = "pengguna")}
-        class="pb-3 px-2.5 sm:px-3 transition-colors relative shrink-0 whitespace-nowrap cursor-pointer {ctrl.activeTab === 'pengguna' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
+        class="pb-3 px-2.5 sm:px-3 transition-colors relative shrink-0 whitespace-nowrap cursor-pointer {ctrl.activeTab === 'pengguna' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/pengaturan', 'pengguna', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
       >
         <div class="flex items-center gap-2">
           <Users class="w-4 h-4 shrink-0" />
           <span>Pengguna</span>
+          {#if !isOfflineTabAllowed('/store/pengaturan', 'pengguna', networkStore.effectiveOnline)}
+            <Lock class="w-3 h-3 text-amber-500 shrink-0" />
+          {/if}
         </div>
         {#if ctrl.activeTab === "pengguna"}
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -199,7 +230,13 @@
   </div>
 
   <!-- TAB CONTENT -->
-  {#if ctrl.activeTab === "profil"}
+  {#if !isActiveTabAllowedOffline}
+    <OfflineRestrictedScreen
+      isTabOnly={true}
+      title="Tab Pengaturan Membutuhkan Koneksi Internet"
+      reason={pengaturanOfflinePolicy.offlineNoticeReason}
+    />
+  {:else if ctrl.activeTab === "profil"}
     <TabAkunSaya {ctrl} />
   {:else if ctrl.activeTab === "apotek" && ctrl.canEditTenant}
     <TabProfilApotek {ctrl} />

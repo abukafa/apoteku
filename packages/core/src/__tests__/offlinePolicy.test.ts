@@ -13,7 +13,7 @@ describe("offline policy & route access", () => {
     expect(normalizeOfflinePath("/store/")).toBe("/store");
   });
 
-  it("allows /store/pos full access, and /store, /store/stok, /store/penjualan readonly offline", () => {
+  it("allows /store/pos full access, and /store, /store/stok, /store/penjualan, /store/pelayanan readonly offline", () => {
     const pos = evaluateOfflineRouteAccess("/store/pos", false);
     expect(pos.allowed).toBe(true);
     expect(pos.capability).toBe("full");
@@ -29,6 +29,21 @@ describe("offline policy & route access", () => {
     expect(sales.capability).toBe("readonly");
     expect(sales.isReadOnly).toBe(true);
 
+    const pelayanan = evaluateOfflineRouteAccess("/store/pelayanan", false);
+    expect(pelayanan.allowed).toBe(true);
+    expect(pelayanan.capability).toBe("readonly");
+    expect(pelayanan.isReadOnly).toBe(true);
+
+    const pengaturan = evaluateOfflineRouteAccess("/store/pengaturan", false);
+    expect(pengaturan.allowed).toBe(true);
+    expect(pengaturan.capability).toBe("readonly");
+    expect(pengaturan.isReadOnly).toBe(true);
+
+    const manual = evaluateOfflineRouteAccess("/store/manual", false);
+    expect(manual.allowed).toBe(true);
+    expect(manual.capability).toBe("readonly");
+    expect(manual.isReadOnly).toBe(true);
+
     const dash = evaluateOfflineRouteAccess("/store", false);
     expect(dash.allowed).toBe(true);
     expect(dash.capability).toBe("readonly");
@@ -38,7 +53,6 @@ describe("offline policy & route access", () => {
   it("blocks online-only ERP routes including /store/stok/opname fail-closed when offline", () => {
     const blockedPaths = [
       "/store/stok/opname",
-      "/store/pelayanan",
       "/store/pembelian",
       "/store/pengiriman",
       "/store/retur",
@@ -46,7 +60,6 @@ describe("offline policy & route access", () => {
       "/store/pelanggan",
       "/store/keuangan",
       "/store/laporan",
-      "/store/pengaturan",
       "/store/audit",
       "/store/unknown-future-module"
     ];
@@ -62,19 +75,32 @@ describe("offline policy & route access", () => {
     }
   });
 
-  it("evaluates internal tabs on /store/stok and /store/penjualan accurately", () => {
+  it("evaluates internal tabs on /store/stok, /store/penjualan, and /store/pelayanan accurately", () => {
     expect(isOfflineTabAllowed("/store/stok", "katalog", false)).toBe(true);
     expect(isOfflineTabAllowed("/store/stok", "ed_defekta", false)).toBe(true);
+    expect(isOfflineTabAllowed("/store/stok", "paket", false)).toBe(true);
     expect(isOfflineTabAllowed("/store/stok", "kartu_stok", false)).toBe(false);
-    expect(isOfflineTabAllowed("/store/stok", "paket", false)).toBe(false);
     expect(isOfflineTabAllowed("/store/stok", "riwayat_opname", false)).toBe(false);
     expect(isOfflineTabAllowed("/store/stok", "rekonsiliasi_minus", false)).toBe(false);
     expect(isOfflineTabAllowed("/store/stok", "kartu_stok", true)).toBe(true);
 
     expect(isOfflineTabAllowed("/store/penjualan", "SEMUA", false)).toBe(true);
     expect(isOfflineTabAllowed("/store/penjualan", "HOLD", false)).toBe(true);
-    expect(isOfflineTabAllowed("/store/penjualan", "VOID", false)).toBe(false);
-    expect(isOfflineTabAllowed("/store/penjualan", "VOID_ITEMS", false)).toBe(false);
+    expect(isOfflineTabAllowed("/store/penjualan", "VOID", false)).toBe(true);
+    expect(isOfflineTabAllowed("/store/penjualan", "VOID_ITEMS", false)).toBe(true);
+
+    expect(isOfflineTabAllowed("/store/pelayanan", "resep", false)).toBe(true);
+    expect(isOfflineTabAllowed("/store/pelayanan", "etiket", false)).toBe(true);
+    expect(isOfflineTabAllowed("/store/pelayanan", "konseling", false)).toBe(true);
+
+    expect(isOfflineTabAllowed("/store/pengaturan", "profil", false)).toBe(true);
+    expect(isOfflineTabAllowed("/store/pengaturan", "printer", false)).toBe(true);
+    expect(isOfflineTabAllowed("/store/pengaturan", "diagnostik", false)).toBe(true);
+    expect(isOfflineTabAllowed("/store/pengaturan", "apotek", false)).toBe(false);
+    expect(isOfflineTabAllowed("/store/pengaturan", "cabang", false)).toBe(false);
+    expect(isOfflineTabAllowed("/store/pengaturan", "pengguna", false)).toBe(false);
+    expect(isOfflineTabAllowed("/store/pengaturan", "layanan_kurir", false)).toBe(false);
+    expect(isOfflineTabAllowed("/store/pengaturan", "apotek", true)).toBe(true);
 
     expect(getOfflineRoutePolicy("/store/pos").capability).toBe("full");
   });

@@ -13,9 +13,11 @@
     Paperclip,
     Store,
     ExternalLink,
-    X
+    X,
+    Lock
   } from "lucide-svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
+  import OfflineSnapshotBanner from "$lib/components/ui/OfflineSnapshotBanner.svelte";
   import MetricCard from "$lib/components/ui/MetricCard.svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import SortableTh from "$lib/components/ui/SortableTh.svelte";
@@ -25,8 +27,11 @@
   import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
   import { portal } from "$lib/actions/portal";
   import { api } from "$lib/services/api";
+  import { mockApi } from "$lib/services/mock-api";
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
+  import { loadReadSnapshot, saveReadSnapshot } from "$lib/stores/readSnapshotCache";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import { formatRupiah, calculateCartTotals } from "@apoteku/core";
@@ -169,6 +174,7 @@
   let prescriptions = $state<PrescriptionRecord[]>([]);
   let counselingRecords = $state<CounselingRecord[]>([]);
   let isLoadingData = $state(true);
+  let lastSnapshotAt = $state<string | null>(null);
 
   // Filter & Navigation State
   let selectedBranchId = $state(authStore.getInitialBranchId({ allowAll: true, fallback: "ALL" }));
@@ -443,6 +449,7 @@
   });
 
   async function loadBranchProducts(branchId: string) {
+    if (!networkStore.effectiveOnline) return;
     if (!branchId || branchId === "ALL") {
       branchProducts = [];
       loadedProductsBranchId = "";
@@ -474,6 +481,10 @@
   }
 
   async function resetNewResepModal() {
+    if (!networkStore.effectiveOnline) {
+      alertStore.warning("Butuh Koneksi Online", "Pembuatan resep baru membutuhkan koneksi ke server.");
+      return;
+    }
     if (!canCreatePrescription) {
       alertStore.warning("Akses Ditolak", "Anda tidak memiliki wewenang untuk membuat resep baru.");
       return;
@@ -517,32 +528,93 @@
 
   async function loadPrescriptionData(targetBranchId = selectedBranchId) {
     isLoadingData = true;
+    const scopeBranch = targetBranchId || "ALL";
+    if (!networkStore.effectiveOnline) {
+      const [prescSnap, pioSnap] = await Promise.all([
+        loadReadSnapshot<PrescriptionRecord>(authStore.user?.tenantId, scopeBranch, "prescriptions"),
+        loadReadSnapshot<CounselingRecord>(authStore.user?.tenantId, scopeBranch, "counselings")
+      ]);
+      prescriptions = prescSnap.data;
+      counselingRecords = pioSnap.data;
+      lastSnapshotAt = prescSnap.syncedAt || pioSnap.syncedAt;
+      isLoadingData = false;
+      return;
+    }
+
     try {
       const [prescRes, pioRes] = await Promise.all([
-        api.prescription.list({ branchId: targetBranchId || "ALL", limit: 100 }),
-        api.prescription.listCounselings({ branchId: targetBranchId || "ALL", limit: 100 })
+        api.prescription.list({ branchId: scopeBranch, limit: 100 }),
+        api.prescription.listCounselings({ branchId: scopeBranch, limit: 100 })
       ]);
 
       if (prescRes?.success && Array.isArray(prescRes.data)) {
         prescriptions = prescRes.data;
+        const synced = await saveReadSnapshot(
+          authStore.user?.tenantId,
+          scopeBranch,
+          "prescriptions",
+          prescriptions,
+          100
+        );
+        if (synced) lastSnapshotAt = synced;
       } else {
         prescriptions = [];
       }
 
       if (pioRes?.success && Array.isArray(pioRes.data)) {
         counselingRecords = pioRes.data;
+        const synced = await saveReadSnapshot(
+          authStore.user?.tenantId,
+          scopeBranch,
+          "counselings",
+          counselingRecords,
+          100
+        );
+        if (synced && !lastSnapshotAt) lastSnapshotAt = synced;
       } else {
         counselingRecords = [];
       }
     } catch (err: any) {
-      console.error("[Pelayanan] Gagal memuat data resep / PIO:", err);
-      alertStore.danger("Gagal Memuat Data", err?.message || "Tidak dapat terhubung ke server pelayanan.");
+      console.warn("[Pelayanan] Gagal memuat data resep / PIO dari server, fallback snapshot lokal:", err);
+      const [prescSnap, pioSnap] = await Promise.all([
+        loadReadSnapshot<PrescriptionRecord>(authStore.user?.tenantId, scopeBranch, "prescriptions"),
+        loadReadSnapshot<CounselingRecord>(authStore.user?.tenantId, scopeBranch, "counselings")
+      ]);
+      prescriptions = prescSnap.data;
+      counselingRecords = pioSnap.data;
+      lastSnapshotAt = prescSnap.syncedAt || pioSnap.syncedAt;
+      if (prescSnap.data.length === 0 && pioSnap.data.length === 0) {
+        alertStore.danger("Gagal Memuat Data", err?.message || "Tidak dapat terhubung ke server pelayanan.");
+      }
     } finally {
       isLoadingData = false;
     }
   }
 
   onMount(async () => {
+    if (!networkStore.effectiveOnline) {
+      try {
+        const [localBranches, docSnap] = await Promise.all([
+          mockApi.getBranches().catch(() => []),
+          loadReadSnapshot<DoctorRecord>(authStore.user?.tenantId, "ALL", "doctors")
+        ]);
+        if (Array.isArray(localBranches) && localBranches.length > 0) {
+          branches = localBranches;
+          const resolved = authStore.resolveBranchSelection(branches, {
+            allowAll: true,
+            currentBranchId: selectedBranchId
+          });
+          selectedBranchId = resolved.branchId;
+        }
+        doctors = docSnap.data;
+        if (doctors[0]?.id) selectedDoctorId = doctors[0].id;
+        await loadPrescriptionData(selectedBranchId);
+      } catch {
+        isLoadingData = false;
+      }
+      return;
+    }
+
     try {
       const [branchRes, custRes, docRes] = await Promise.all([
         api.erp.getBranches(),
@@ -569,6 +641,7 @@
 
       if (docRes?.success && Array.isArray(docRes.data)) {
         doctors = docRes.data;
+        void saveReadSnapshot(authStore.user?.tenantId, "ALL", "doctors", doctors, 250);
         if (doctors[0]?.id) {
           selectedDoctorId = doctors[0].id;
         }
@@ -583,7 +656,7 @@
       ]);
     } catch (err: any) {
       console.error("[Pelayanan] Inisialisasi gagal:", err);
-      isLoadingData = false;
+      await loadPrescriptionData(selectedBranchId);
     }
   });
 
@@ -886,6 +959,10 @@
   }
 
   async function submitQuickDoctor() {
+    if (!networkStore.effectiveOnline) {
+      alertStore.warning("Butuh Koneksi Online", "Menambah dokter perujuk membutuhkan koneksi ke server.");
+      return;
+    }
     if (!quickDoctorForm.name.trim()) {
       alertStore.warning("Nama Dokter Kosong", "Masukkan nama lengkap dokter perujuk.");
       return;
@@ -936,6 +1013,10 @@
   }
 
   async function submitNewPrescription(initialStatus: "DRAFT" | "VERIFIED" = "VERIFIED") {
+    if (!networkStore.effectiveOnline) {
+      alertStore.warning("Butuh Koneksi Online", "Menyimpan resep baru membutuhkan koneksi ke server.");
+      return;
+    }
     if (!canCreatePrescription) {
       alertStore.warning("Akses Ditolak", "Anda tidak memiliki wewenang untuk membuat resep baru.");
       return;
@@ -1033,6 +1114,10 @@
   }
 
   async function verifyPrescription(r: PrescriptionRecord) {
+    if (!networkStore.effectiveOnline) {
+      alertStore.warning("Butuh Koneksi Online", "Verifikasi resep membutuhkan koneksi ke server.");
+      return;
+    }
     if (!canVerifyPrescription) {
       alertStore.warning("Akses Ditolak", "Anda tidak memiliki wewenang verifikasi resep (prescription:verify).");
       return;
@@ -1060,6 +1145,10 @@
   }
 
   function openPioHandoverModal(r: PrescriptionRecord) {
+    if (!networkStore.effectiveOnline) {
+      alertStore.warning("Butuh Koneksi Online", "Penyerahan obat & dokumentasi PIO membutuhkan koneksi ke server.");
+      return;
+    }
     pioForm = {
       recipeId: r.id,
       recipeNumber: r.recipeNumber,
@@ -1076,6 +1165,10 @@
   }
 
   async function submitPioHandover() {
+    if (!networkStore.effectiveOnline) {
+      alertStore.warning("Butuh Koneksi Online", "Menyimpan penyerahan obat & PIO membutuhkan koneksi ke server.");
+      return;
+    }
     if (!pioForm.pioPoints.trim() || !pioForm.pharmacistName.trim()) {
       alertStore.warning("Data PIO Belum Lengkap", "Isi materi edukasi PIO dan nama apoteker penyerah.");
       return;
@@ -1275,9 +1368,15 @@
             <button
               type="button"
               onclick={resetNewResepModal}
-              class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm"
+              disabled={!networkStore.effectiveOnline}
+              title={networkStore.effectiveOnline ? "Input Resep Dokter Baru" : "Membutuhkan koneksi online"}
+              class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <Plus class="w-4 h-4" />
+              {#if !networkStore.effectiveOnline}
+                <Lock class="w-4 h-4" />
+              {:else}
+                <Plus class="w-4 h-4" />
+              {/if}
               <span>Input Resep Dokter</span>
             </button>
           {/if}
@@ -1487,21 +1586,28 @@
                   {#if r.status === "DRAFT" && canVerifyPrescription}
                     <button
                       type="button"
-                      disabled={verifyingPrescriptionId === r.id}
+                      disabled={verifyingPrescriptionId === r.id || !networkStore.effectiveOnline}
                       onclick={() => verifyPrescription(r)}
-                      class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white text-[11px] font-bold transition-colors shadow-xs"
-                      title="Verifikasi Skrining Klinis & Mulai Racik"
+                      class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-50 disabled:cursor-not-allowed text-white text-[11px] font-bold transition-colors shadow-xs inline-flex items-center gap-1"
+                      title={networkStore.effectiveOnline ? "Verifikasi Skrining Klinis & Mulai Racik" : "Membutuhkan koneksi online"}
                     >
-                      {verifyingPrescriptionId === r.id ? "Memproses..." : "Verifikasi"}
+                      {#if !networkStore.effectiveOnline}
+                        <Lock class="w-3 h-3" />
+                      {/if}
+                      <span>{verifyingPrescriptionId === r.id ? "Memproses..." : "Verifikasi"}</span>
                     </button>
                   {:else if r.status === "VERIFIED"}
                     <button
                       type="button"
+                      disabled={!networkStore.effectiveOnline}
                       onclick={() => openPioHandoverModal(r)}
-                      class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors shadow-xs"
-                      title="Serahkan Obat & Catat Edukasi PIO"
+                      class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-[11px] font-bold transition-colors shadow-xs inline-flex items-center gap-1"
+                      title={networkStore.effectiveOnline ? "Serahkan Obat & Catat Edukasi PIO" : "Membutuhkan koneksi online"}
                     >
-                      Serahkan
+                      {#if !networkStore.effectiveOnline}
+                        <Lock class="w-3 h-3" />
+                      {/if}
+                      <span>Serahkan</span>
                     </button>
                   {/if}
 

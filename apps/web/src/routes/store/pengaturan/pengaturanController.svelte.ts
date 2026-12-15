@@ -4,7 +4,10 @@ import {
 } from "@apoteku/core";
 import { authStore } from "$lib/stores/authStore.svelte";
 import { alertStore } from "$lib/stores/alertStore.svelte";
+import { networkStore } from "$lib/stores/networkStore.svelte";
+import { preSyncOfflineReadSnapshots } from "$lib/stores/readSnapshotCache";
 import { tenantStore } from "$lib/stores/tenantStore.svelte";
+import { ensureOfflineCatalogPreSynced } from "../pos/catalogSync";
 import { api } from "$lib/services/api";
 import { localDb } from "@apoteku/db/client-indexeddb";
 import {
@@ -503,12 +506,48 @@ export class PengaturanState {
       }
     }
     await this.refreshOfflineDiagnostics();
-    if (this.canEditTenant || this.canAccessBranchTab) {
+    if (networkStore.effectiveOnline && (this.canEditTenant || this.canAccessBranchTab)) {
       await Promise.all([this.loadServices(), this.loadCouriers()]);
     }
   }
 
   async loadMasterFoundationData() {
+    if (!networkStore.effectiveOnline) {
+      if (tenantStore.current) {
+        const cur = tenantStore.current;
+        this.tenantForm = {
+          id: cur.id,
+          code: cur.code,
+          name: cur.name,
+          legalName: cur.legalName,
+          tagline: cur.tagline,
+          logoUrl: cur.logoUrl,
+          address: cur.address,
+          city: cur.city,
+          province: cur.province,
+          postalCode: cur.postalCode,
+          phone: cur.phone,
+          whatsapp: cur.whatsapp,
+          email: cur.email,
+          website: cur.website,
+          bankName: cur.bankName,
+          bankAccountNumber: cur.bankAccountNumber,
+          bankAccountHolder: cur.bankAccountHolder,
+          bankAccounts:
+            Array.isArray(cur.bankAccounts) && cur.bankAccounts.length > 0
+              ? JSON.parse(JSON.stringify(cur.bankAccounts))
+              : [],
+          taxPercent: cur.taxPercent,
+          defaultTuslah: cur.defaultTuslah,
+          defaultEmbalase: cur.defaultEmbalase,
+          allowZeroStockNonSipnap: Boolean(cur.allowZeroStockNonSipnap),
+          allowZeroStockSipnap: Boolean(cur.allowZeroStockSipnap),
+          isActive: cur.isActive
+        };
+      }
+      this.isLoading = false;
+      return;
+    }
     try {
       const [, branchRes, userRes] = await Promise.all([
         tenantStore.fetchTenant(true).catch(() => null),
@@ -1233,6 +1272,11 @@ export class PengaturanState {
   // My Account Handlers
   async handleSaveMyProfile() {
     this.myProfileError = "";
+    if (!networkStore.effectiveOnline) {
+      this.myProfileError = "Perubahan profil & password membutuhkan koneksi internet.";
+      alertStore.warning("Butuh Koneksi Online", "Tab Profil dalam mode read-only saat perangkat offline.");
+      return;
+    }
     if (!authStore.user?.id) return;
     if (!this.myProfileForm.fullName.trim()) {
       this.myProfileError = "Nama lengkap wajib diisi.";
@@ -1574,6 +1618,10 @@ export class PengaturanState {
 
   // Global Save Button Handler
   async handleSaveSettings() {
+    if (!networkStore.effectiveOnline && this.activeTab !== "printer") {
+      alertStore.warning("Butuh Koneksi Online", "Penyimpanan pengaturan membutuhkan koneksi ke server.");
+      return;
+    }
     if (this.activeTab === "profil") {
       await this.handleSaveMyProfile();
       return;
@@ -1614,10 +1662,28 @@ export class PengaturanState {
     }
   }
 
-  handleResyncMaster() {
+  async handleResyncMaster() {
+    if (!networkStore.effectiveOnline) {
+      alertStore.warning("Butuh Koneksi Online", "Sinkronisasi ulang katalog cloud membutuhkan koneksi internet.");
+      return;
+    }
+    const branchId = authStore.getInitialBranchId({ allowAll: false, fallback: "" });
+    await Promise.all([
+      ensureOfflineCatalogPreSynced(branchId || undefined),
+      preSyncOfflineReadSnapshots({
+        tenantId: authStore.user?.tenantId,
+        branchId,
+        isAllBranches: authStore.isAllBranches,
+        canReadSales: authStore.canAny(["sales:read", "sales:refund", "sales:void"]),
+        canReadInventory: authStore.canAny(["inventory:read", "inventory:opname", "inventory:adjust", "inventory:fefo"]),
+        canReadPrescription: authStore.canAny(["prescription:read", "prescription:create", "prescription:verify", "prescription:compound"]),
+        force: true
+      })
+    ]);
+    await this.refreshOfflineDiagnostics();
     alertStore.toast({
       title: "Sinkronisasi Master",
-      message: "Katalog master berhasil disinkronkan ulang ke IndexedDB lokal!",
+      message: "Katalog master & snapshot offline berhasil disinkronkan ulang ke IndexedDB lokal!",
       type: "success",
       duration: 3500
     });

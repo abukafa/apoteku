@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { RefreshCw } from "lucide-svelte";
+  import { Lock, RefreshCw } from "lucide-svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import type { PengaturanState } from "../pengaturanController.svelte";
 
   let { ctrl }: { ctrl: PengaturanState } = $props();
@@ -41,11 +42,19 @@
     </div>
     <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
       <span class="text-slate-400 font-bold uppercase text-[10px]">Koneksi Server Cloud</span>
-      <div class="text-base font-black text-brand-blue flex items-center gap-1.5">
-        <span class="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
-        <span>Online Sinkron</span>
-      </div>
-      <div class="text-[11px] text-slate-500">Auto-sync & polling aktif</div>
+      {#if networkStore.effectiveOnline}
+        <div class="text-base font-black text-brand-blue flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
+          <span>Online Sinkron</span>
+        </div>
+        <div class="text-[11px] text-slate-500">Auto-sync &amp; polling aktif</div>
+      {:else}
+        <div class="text-base font-black text-amber-600 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+          <span>Mode Offline (Dexie)</span>
+        </div>
+        <div class="text-[11px] text-slate-500">Transaksi POS ditampung lokal</div>
+      {/if}
     </div>
   </div>
 
@@ -76,10 +85,16 @@
   <div class="border-t border-slate-100 pt-4 flex items-center justify-start gap-3">
     <button
       type="button"
+      disabled={!networkStore.effectiveOnline}
+      title={networkStore.effectiveOnline ? "Sinkronkan ulang katalog & snapshot dari server" : "Membutuhkan koneksi internet"}
       onclick={() => ctrl.handleResyncMaster()}
-      class="px-4 py-2 rounded-xl bg-brand-blue-700 hover:bg-brand-blue-800 text-white font-bold text-xs shadow-sm flex items-center gap-2 cursor-pointer"
+      class="px-4 py-2 rounded-xl bg-brand-blue-700 hover:bg-brand-blue-800 text-white font-bold text-xs shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
     >
-      <RefreshCw class="w-4 h-4" />
+      {#if !networkStore.effectiveOnline}
+        <Lock class="w-4 h-4" />
+      {:else}
+        <RefreshCw class="w-4 h-4" />
+      {/if}
       <span>Sinkronkan Ulang Katalog dari Cloud</span>
     </button>
   </div>

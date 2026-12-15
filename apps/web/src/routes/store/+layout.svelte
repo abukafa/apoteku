@@ -10,6 +10,7 @@
   import BlockedSubdomainScreen from "$lib/components/ui/BlockedSubdomainScreen.svelte";
   import OfflineRestrictedScreen from "$lib/components/ui/OfflineRestrictedScreen.svelte";
   import { networkStore } from "$lib/stores/networkStore.svelte";
+  import { preSyncOfflineReadSnapshots } from "$lib/stores/readSnapshotCache";
   import { ensureOfflineCatalogPreSynced } from "./pos/catalogSync";
   import {
     canAccessRoute,
@@ -88,10 +89,18 @@
         if (authStore.user) {
           authStore.syncUserSession();
           notificationStore.fetchNotifications();
+          const branchId = authStore.getInitialBranchId({ allowAll: false, fallback: "" });
           if (authStore.canAny(["pos:access", "pos:checkout", "inventory:read"])) {
-            const branchId = authStore.getInitialBranchId({ allowAll: false, fallback: "" });
             ensureOfflineCatalogPreSynced(branchId || undefined);
           }
+          void preSyncOfflineReadSnapshots({
+            tenantId: authStore.user.tenantId,
+            branchId,
+            isAllBranches: authStore.isAllBranches,
+            canReadSales: authStore.canAny(["sales:read", "sales:refund", "sales:void"]),
+            canReadInventory: authStore.canAny(["inventory:read", "inventory:opname", "inventory:adjust", "inventory:fefo"]),
+            canReadPrescription: authStore.canAny(["prescription:read", "prescription:create", "prescription:verify", "prescription:compound"])
+          });
         }
       }
       if (authStore.user) {
@@ -129,10 +138,19 @@
         tenantStore.fetchTenant(true);
         notificationStore.fetchNotifications(true);
         authStore.syncUserSession();
+        const branchId = authStore.getInitialBranchId({ allowAll: false, fallback: "" });
         if (authStore.canAny(["pos:access", "pos:checkout", "inventory:read"])) {
-          const branchId = authStore.getInitialBranchId({ allowAll: false, fallback: "" });
           ensureOfflineCatalogPreSynced(branchId || undefined);
         }
+        void preSyncOfflineReadSnapshots({
+          tenantId: authStore.user.tenantId,
+          branchId,
+          isAllBranches: authStore.isAllBranches,
+          canReadSales: authStore.canAny(["sales:read", "sales:refund", "sales:void"]),
+          canReadInventory: authStore.canAny(["inventory:read", "inventory:opname", "inventory:adjust", "inventory:fefo"]),
+          canReadPrescription: authStore.canAny(["prescription:read", "prescription:create", "prescription:verify", "prescription:compound"]),
+          force: true
+        });
       }
     };
     window.addEventListener("focus", onFocus);

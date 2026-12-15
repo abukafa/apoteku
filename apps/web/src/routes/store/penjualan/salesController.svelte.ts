@@ -3,6 +3,7 @@ import { api } from "$lib/services/api";
 import { alertStore } from "$lib/stores/alertStore.svelte";
 import { authStore } from "$lib/stores/authStore.svelte";
 import { networkStore } from "$lib/stores/networkStore.svelte";
+import { loadReadSnapshot, saveReadSnapshot } from "$lib/stores/readSnapshotCache";
 import { compareTableValues, type SortDirection, type SortState } from "$lib/components/ui/DataTable.types";
 import {
   mapSaleToThermalReceipt,
@@ -81,6 +82,7 @@ export class SalesState {
   // Local Offline & Pending Sales
   localHeldCarts = $state<any[]>([]);
   localPendingSalesList = $state<any[]>([]);
+  lastSnapshotAt = $state<string | null>(null);
 
   // Modals & Reprints
   selectedTransaction = $state<any | null>(null);
@@ -289,39 +291,54 @@ export class SalesState {
     await this.loadLocalPendingSales().catch(() => {});
     if (!networkStore.effectiveOnline) {
       const targetBranch = branchId ?? this.selectedBranchId ?? (authStore.isAllBranches ? "ALL" : authStore.user?.branchId);
-      const localMapped = this.localPendingSalesList
-        .map((s: any) =>
-          mapPendingSaleToSalesRow(
-            s,
-            this.branches,
-            authStore.user?.branchName || "Cabang Lokal",
-            authStore.user?.fullName || "Kasir",
-            targetBranch || ""
+      const [localMappedRaw, snap] = await Promise.all([
+        Promise.resolve(
+          this.localPendingSalesList.map((s: any) =>
+            mapPendingSaleToSalesRow(
+              s,
+              this.branches,
+              authStore.user?.branchName || "Cabang Lokal",
+              authStore.user?.fullName || "Kasir",
+              targetBranch || ""
+            )
           )
-        )
-        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+        ),
+        loadReadSnapshot<any>(authStore.user?.tenantId, targetBranch || "ALL", "sales")
+      ]);
 
-      this.sales = localMapped;
+      const pendingInvoices = new Set(localMappedRaw.map((x) => x.invoiceNo || x.invoiceNumber));
+      const mergedSales = [
+        ...localMappedRaw,
+        ...snap.data.filter((s: any) => !pendingInvoices.has(s.invoiceNo || s.invoiceNumber))
+      ].sort((a, b) =>
+        String(b.transactionTime || b.createdAt || "").localeCompare(String(a.transactionTime || a.createdAt || ""))
+      );
+
+      this.lastSnapshotAt = snap.syncedAt;
+      this.sales = mergedSales;
       const now = new Date();
-      const todaySales = localMapped.filter((s) =>
-        isSameLocalDay(parseDateSafe(s.createdAt), now)
+      const validMerged = mergedSales.filter(
+        (s) => s.status !== "VOID" && s.status !== "HOLD" && s.status !== "DRAFT"
+      );
+      const todaySales = validMerged.filter((s) =>
+        isSameLocalDay(parseDateSafe(s.transactionTime || s.createdAt), now)
       );
       const totalToday = todaySales.reduce((acc, c) => acc + (Number(c.grandTotal) || 0), 0);
       this.summary = {
         totalSalesToday: totalToday,
         transactionsToday: todaySales.length,
         totalPrescriptions: todaySales.filter((s) => s.transactionType === "RESEP").length,
-        unpaidReceivables: localMapped
-          .filter((s) => s.paymentMethod === "TEMPO")
-          .reduce((acc, c) => acc + Math.max(0, c.grandTotal - c.paidAmount), 0),
-        totalSalesMonth: localMapped.reduce((acc, c) => acc + (Number(c.grandTotal) || 0), 0),
+        unpaidReceivables: validMerged
+          .filter((s) => s.paymentMethod === "TEMPO" || s.paymentStatus !== "PAID")
+          .reduce((acc, c) => acc + Math.max(0, (Number(c.grandTotal) || 0) - (Number(c.paidAmount) || 0)), 0),
+        totalSalesMonth: validMerged.reduce((acc, c) => acc + (Number(c.grandTotal) || 0), 0),
         averageBasketSize:
-          localMapped.length > 0
-            ? Math.round(localMapped.reduce((acc, c) => acc + (Number(c.grandTotal) || 0), 0) / localMapped.length)
+          validMerged.length > 0
+            ? Math.round(validMerged.reduce((acc, c) => acc + (Number(c.grandTotal) || 0), 0) / validMerged.length)
             : 0,
         cashInDrawer: todaySales
           .filter((s) => s.paymentMethod === "CASH")
-          .reduce((acc, c) => acc + Math.max(0, c.paidAmount - c.changeAmount), 0)
+          .reduce((acc, c) => acc + Math.max(0, (Number(c.paidAmount) || 0) - (Number(c.changeAmount) || 0)), 0)
       };
       this.isLoading = false;
       return;
@@ -333,6 +350,10 @@ export class SalesState {
         api.erp.getSales(250, targetBranch),
         api.finance.getCashflow(targetBranch).catch(() => null)
       ]);
+      if (res?.success && Array.isArray(res.data)) {
+        void saveReadSnapshot(authStore.user?.tenantId, targetBranch || "ALL", "sales", res.data, 250);
+        this.lastSnapshotAt = new Date().toISOString();
+      }
       if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
         this.sales = res.data;
 

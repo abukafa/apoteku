@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Plus, Package, Edit3, Trash2 } from "lucide-svelte";
+  import { Plus, Package, Edit3, Trash2, Lock } from "lucide-svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import { formatRupiah } from "@apoteku/core";
   import { api } from "$lib/services/api";
   import { alertStore } from "$lib/stores/alertStore.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import ModalTambahEditPaket from "../modals/ModalTambahEditPaket.svelte";
 
   let {
@@ -47,6 +48,10 @@
   );
 
   function openNewBundleModal() {
+    if (!networkStore.effectiveOnline) {
+      alertStore.warning("Butuh Koneksi Online", "Pembuatan paket baru membutuhkan koneksi ke server.");
+      return;
+    }
     editingBundle = null;
     bundleForm = {
       id: "",
@@ -62,6 +67,10 @@
   }
 
   function openEditBundleModal(b: any) {
+    if (!networkStore.effectiveOnline) {
+      alertStore.warning("Butuh Koneksi Online", "Pengubahan paket bundling membutuhkan koneksi ke server.");
+      return;
+    }
     editingBundle = b;
     bundleForm = {
       id: b.id,
@@ -85,6 +94,10 @@
   }
 
   async function handleSaveBundle() {
+    if (!networkStore.effectiveOnline) {
+      alertStore.warning("Butuh Koneksi Online", "Simpan paket bundling membutuhkan koneksi ke server.");
+      return;
+    }
     if (!bundleForm.sku.trim() || !bundleForm.name.trim()) {
       alertStore.warning("Validasi", "SKU dan Nama Paket wajib diisi.");
       return;
@@ -121,6 +134,10 @@
   }
 
   async function handleDeleteBundle(b: any) {
+    if (!networkStore.effectiveOnline) {
+      alertStore.warning("Butuh Koneksi Online", "Penghapusan paket bundling membutuhkan koneksi ke server.");
+      return;
+    }
     const confirmed = await alertStore.confirm({
       type: "danger",
       title: "Hapus Paket Produk",
@@ -162,9 +179,15 @@
       <button
         type="button"
         onclick={openNewBundleModal}
-        class="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer shrink-0"
+        disabled={!networkStore.effectiveOnline}
+        title={networkStore.effectiveOnline ? "Buat Paket Bundling Baru" : "Membutuhkan koneksi online"}
+        class="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        <Plus class="w-3.5 h-3.5" />
+        {#if !networkStore.effectiveOnline}
+          <Lock class="w-3.5 h-3.5" />
+        {:else}
+          <Plus class="w-3.5 h-3.5" />
+        {/if}
         <span>Buat Paket Baru</span>
       </button>
     {/snippet}
@@ -249,16 +272,18 @@
                 <button
                   type="button"
                   onclick={() => openEditBundleModal(b)}
-                  title="Edit Paket"
-                  class="p-1 rounded-lg text-slate-400 hover:text-brand-blue hover:bg-blue-50 transition-colors"
+                  disabled={!networkStore.effectiveOnline}
+                  title={networkStore.effectiveOnline ? "Edit Paket" : "Membutuhkan koneksi online"}
+                  class="p-1 rounded-lg text-slate-400 hover:text-brand-blue hover:bg-blue-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <Edit3 class="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   onclick={() => handleDeleteBundle(b)}
-                  title="Hapus Paket"
-                  class="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                  disabled={!networkStore.effectiveOnline}
+                  title={networkStore.effectiveOnline ? "Hapus Paket" : "Membutuhkan koneksi online"}
+                  class="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <Trash2 class="w-4 h-4" />
                 </button>

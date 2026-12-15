@@ -99,6 +99,22 @@ export interface LocalPendingShift {
   lastError: string | null;
 }
 
+export type ReadSnapshotDataset =
+  | "sales"
+  | "bundles"
+  | "prescriptions"
+  | "counselings"
+  | "doctors";
+
+export interface LocalReadSnapshot {
+  key: string;
+  tenantId: string;
+  branchId: string;
+  dataset: ReadSnapshotDataset;
+  data: any[];
+  syncedAt: string;
+}
+
 export class ApotekuDexieDB extends Dexie {
   products!: Table<LocalProduct, string>;
   branchStocks!: Table<LocalBranchStock, string>;
@@ -106,6 +122,7 @@ export class ApotekuDexieDB extends Dexie {
   pendingSales!: Table<LocalPendingSale, string>;
   pendingShifts!: Table<LocalPendingShift, string>;
   staffAuth!: Table<LocalStaffAuth, string>;
+  readSnapshots!: Table<LocalReadSnapshot, string>;
 
   constructor() {
     super("ApotekuLocalDB");
@@ -123,6 +140,15 @@ export class ApotekuDexieDB extends Dexie {
       pendingSales: "id, invoiceNo, createdAt, synced, retryCount",
       pendingShifts: "id, action, localShiftId, branchId, createdAt, synced",
       staffAuth: "userId, username",
+    });
+    this.version(5).stores({
+      products: "id, sku, barcode, name, activeSubstance, rackLocation, drugClass, isActive, updatedAt",
+      branchStocks: "[locationId+productId], locationId, productId, totalQtyBase, updatedAt",
+      batchStocks: "id, [locationId+productId], productId, locationId, batchId, batchNo, expiredDate, qtyBase, [locationId+productId+expiredDate]",
+      pendingSales: "id, invoiceNo, createdAt, synced, retryCount",
+      pendingShifts: "id, action, localShiftId, branchId, createdAt, synced",
+      staffAuth: "userId, username",
+      readSnapshots: "key, tenantId, branchId, dataset, syncedAt",
     });
   }
 }

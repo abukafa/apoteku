@@ -33,11 +33,20 @@ export const OFFLINE_ROUTE_POLICIES: readonly OfflineRoutePolicy[] = [
   {
     prefix: "/store/penjualan",
     capability: "readonly",
-    allowedTabs: ["SEMUA", "HOLD"],
-    lockedTabs: ["VOID", "VOID_ITEMS"],
+    allowedTabs: ["SEMUA", "VOID", "HOLD", "VOID_ITEMS"],
+    lockedTabs: [],
     offlineNoticeTitle: "Riwayat Penjualan Lokal (Read-Only)",
     offlineNoticeReason:
-      "Saat offline, Anda dapat melihat antrean transaksi lokal dan draft HOLD. Void transaksi, retur, dan audit item nol memerlukan koneksi online."
+      "Saat offline, Anda dapat meninjau antrean transaksi lokal, draft HOLD, serta snapshot nota void & item dinolkan. Aksi void, retur, dan audit server membutuhkan koneksi online."
+  },
+  {
+    prefix: "/store/pelayanan",
+    capability: "readonly",
+    allowedTabs: ["resep", "etiket", "konseling"],
+    lockedTabs: [],
+    offlineNoticeTitle: "Pelayanan & Resep (Read-Only)",
+    offlineNoticeReason:
+      "Saat offline, Anda dapat melihat riwayat resep, histori PIO/konseling, dan mencetak ulang e-etiket dari snapshot lokal. Pembuatan resep, verifikasi, dan penyerahan obat membutuhkan koneksi online."
   },
   {
     prefix: "/store/stok/opname",
@@ -49,11 +58,27 @@ export const OFFLINE_ROUTE_POLICIES: readonly OfflineRoutePolicy[] = [
   {
     prefix: "/store/stok",
     capability: "readonly",
-    allowedTabs: ["katalog", "ed_defekta"],
-    lockedTabs: ["kartu_stok", "paket", "riwayat_opname", "rekonsiliasi_minus"],
-    offlineNoticeTitle: "Katalog & Batch Stok (Read-Only)",
+    allowedTabs: ["katalog", "ed_defekta", "paket"],
+    lockedTabs: ["kartu_stok", "riwayat_opname", "rekonsiliasi_minus"],
+    offlineNoticeTitle: "Katalog, ED & Paket Bundling (Read-Only)",
     offlineNoticeReason:
-      "Saat offline, Anda dapat meninjau katalog obat, saldo stok lokal, dan batch mendekati ED dari Dexie. Mutasi, kartu stok, dan opname memerlukan koneksi online."
+      "Saat offline, Anda dapat meninjau katalog obat, saldo stok lokal, batch mendekati ED, dan daftar paket bundling. Mutasi, kartu stok, dan opname memerlukan koneksi online."
+  },
+  {
+    prefix: "/store/pengaturan",
+    capability: "readonly",
+    allowedTabs: ["profil", "printer", "diagnostik"],
+    lockedTabs: ["apotek", "cabang", "pengguna", "layanan_kurir"],
+    offlineNoticeTitle: "Pengaturan Terbatas (Offline)",
+    offlineNoticeReason:
+      "Saat offline, Anda tetap dapat meninjau Profil Akun (read-only), menguji Printer POS lokal, dan memeriksa Diagnostik Storage. Perubahan profil apotek, cabang, kurir, dan pengguna memerlukan koneksi online."
+  },
+  {
+    prefix: "/store/manual",
+    capability: "readonly",
+    offlineNoticeTitle: "User Manual & SOP Internal",
+    offlineNoticeReason:
+      "Seluruh panduan operasional apotek tersimpan lokal dan dapat dibaca kapan saja termasuk saat perangkat offline."
   },
   {
     prefix: "/store",

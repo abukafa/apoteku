@@ -11,7 +11,18 @@ const CACHE_NAME = `apoteku-shell-${version}`;
 const MEDIA_CACHE_NAME = "apoteku-media-v1";
 const VALID_FILES = files.filter((f) => !f.split("/").some((seg) => seg.startsWith(".")));
 const STATIC_ASSETS = new Set([...build, ...VALID_FILES]);
-const SHELL_ROUTES = ["/", "/login", "/store", "/store/pos", "/store/penjualan", "/store/stok"];
+const SHELL_ROUTES = [
+  "/",
+  "/login",
+  "/store",
+  "/store/pos",
+  "/store/penjualan",
+  "/store/stok",
+  "/store/pelayanan",
+  "/store/stok/opname",
+  "/store/pengaturan",
+  "/store/manual"
+];
 
 sw.addEventListener("install", (event) => {
   event.waitUntil(
@@ -103,16 +114,19 @@ sw.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 1. Aset statis build & public files -> Cache-First
-  if (STATIC_ASSETS.has(url.pathname)) {
+  // 1. Aset statis build & public files -> Cache-First (termasuk normalisasi path relatif _app/immutable pada rute bersarang)
+  const immutableMatch = url.pathname.match(/(\/_app\/immutable\/.*)$/);
+  const staticPath = immutableMatch ? immutableMatch[1] : url.pathname;
+  if (STATIC_ASSETS.has(staticPath)) {
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
-        const cached = await cache.match(request);
+        const canonicalReq = staticPath === url.pathname ? request : staticPath;
+        const cached = await cache.match(canonicalReq);
         if (cached) return cached;
-        const response = await fetch(request);
+        const response = await fetch(canonicalReq);
         if (response.ok) {
-          cache.put(request, response.clone()).catch(() => {});
+          cache.put(canonicalReq, response.clone()).catch(() => {});
         }
         return response;
       })()
@@ -122,6 +136,21 @@ sw.addEventListener("fetch", (event) => {
 
   // 2. Navigasi halaman HTML -> Network-First dengan fallback App Shell agar F5 offline tidak gagal
   if (request.mode === "navigate") {
+    const buildAbsoluteShellFallback = async (cachedRes: Response): Promise<Response> => {
+      const html = await cachedRes.text();
+      const normalizedHtml = html.replace(
+        /(["'])(?:\.\.?\/)+(_app\/|service-worker\.js)/g,
+        "$1/$2"
+      );
+      const headers = new Headers(cachedRes.headers);
+      headers.delete("content-length");
+      return new Response(normalizedHtml, {
+        status: cachedRes.status,
+        statusText: cachedRes.statusText,
+        headers
+      });
+    };
+
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
@@ -140,11 +169,11 @@ sw.addEventListener("fetch", (event) => {
               (await cache.match("/store/pos")) ||
               (await cache.match("/store")) ||
               (await cache.match("/"));
-            if (storeFallback) return storeFallback;
+            if (storeFallback) return buildAbsoluteShellFallback(storeFallback);
           }
 
           const rootFallback = await cache.match("/");
-          if (rootFallback) return rootFallback;
+          if (rootFallback) return buildAbsoluteShellFallback(rootFallback);
 
           return new Response(
             "<!doctype html><html lang='id'><body><h3>Mode Offline</h3><p>Aplikasi belum ter-cache. Hubungkan internet sekali lalu muat ulang halaman.</p></body></html>",

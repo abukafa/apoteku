@@ -11,6 +11,7 @@ import {
   verifyOfflineCredential,
   verifyOfflineSecretForUserId
 } from "./offlineAuthCache";
+import { clearTenantReadSnapshots } from "./readSnapshotCache";
 import {
   buildTenantSubdomainUrl,
   hasPermission,
@@ -853,6 +854,7 @@ export class AuthState {
   }
 
   clearSession() {
+    const prevTenantId = this.user?.tenantId;
     this.user = null;
     this.accessToken = null;
     this.refreshToken = null;
@@ -865,6 +867,7 @@ export class AuthState {
       localStorage.removeItem(STORAGE_KEY_USER);
       localStorage.removeItem(STORAGE_KEY_TOKEN);
       localStorage.removeItem(STORAGE_KEY_LOCKED);
+      void clearTenantReadSnapshots(prevTenantId);
       this.broadcast({
         type: "AUTH_LOGOUT"
       });

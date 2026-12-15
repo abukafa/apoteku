@@ -341,12 +341,10 @@
         <CheckCircle2 class="w-4 h-4 text-emerald-600 flex-shrink-0" />
         <span>{successMessage}</span>
       </div>
-    {/if}
-
-    {#if isOfflineCachedDomain}
+    {:else if isOfflineCachedDomain}
       <div class="bg-amber-50 text-amber-800 border border-amber-200 text-[11px] p-2.5 rounded-xl flex items-center gap-2">
         <AlertCircle class="w-4 h-4 text-amber-600 shrink-0" />
-        <span class="font-bold">Mode Offline:</span> memakai cache profil apotek untuk login lokal.
+        <span class="font-bold">Mode Offline:</span> Memakai cache profil apotek untuk login lokal.
       </div>
     {/if}
 

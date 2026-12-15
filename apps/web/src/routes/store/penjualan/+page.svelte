@@ -6,6 +6,7 @@
   import { networkStore } from "$lib/stores/networkStore.svelte";
   import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import OfflineRestrictedScreen from "$lib/components/ui/OfflineRestrictedScreen.svelte";
+  import OfflineSnapshotBanner from "$lib/components/ui/OfflineSnapshotBanner.svelte";
   import ThermalReceiptSheet from "$lib/components/ui/ThermalReceiptSheet.svelte";
   import { SalesState } from "./salesController.svelte";
   import type { SalesTabType } from "./types";

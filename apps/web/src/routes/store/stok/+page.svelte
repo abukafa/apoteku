@@ -15,6 +15,7 @@
   import { authStore } from "$lib/stores/authStore.svelte";
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { networkStore } from "$lib/stores/networkStore.svelte";
+  import { loadReadSnapshot, saveReadSnapshot } from "$lib/stores/readSnapshotCache";
   import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import {
     calculateTotalInventoryValuation,
@@ -27,6 +28,7 @@
   import { getProductTotalStock, parseOpnameHistoryDocs, calcOpnameSummary } from "./utils";
 
   import OfflineRestrictedScreen from "$lib/components/ui/OfflineRestrictedScreen.svelte";
+  import OfflineSnapshotBanner from "$lib/components/ui/OfflineSnapshotBanner.svelte";
   import StokHeader from "./components/StokHeader.svelte";
   import StokFeedbackBanner from "./components/StokFeedbackBanner.svelte";
   import StokMetricCards from "./components/StokMetricCards.svelte";
@@ -50,6 +52,7 @@
   ]);
   let branches = $state<any[]>([]);
   let bundles = $state<any[]>([]);
+  let bundlesSyncedAt = $state<string | null>(null);
   let ledgerEntries = $state<LedgerEntry[]>([]);
   let opnameHistory = $state<OpnameAdjustmentRecord[]>([]);
   let pendingOpnameDocs = $state<any[]>([]);
@@ -203,14 +206,32 @@
   }
 
   async function loadBundles() {
-    if (!networkStore.effectiveOnline) return;
+    if (!networkStore.effectiveOnline) {
+      const snap = await loadReadSnapshot<any>(authStore.user?.tenantId, selectedBranchId, "bundles");
+      bundles = snap.data;
+      bundlesSyncedAt = snap.syncedAt;
+      return;
+    }
     try {
       const res = await api.erp.getBundles(selectedBranchId);
       if (res?.success) {
         bundles = res.data || [];
+        const synced = await saveReadSnapshot(
+          authStore.user?.tenantId,
+          selectedBranchId,
+          "bundles",
+          bundles,
+          250
+        );
+        if (synced) bundlesSyncedAt = synced;
       }
     } catch (e: any) {
       console.warn("Gagal memuat paket:", e);
+      const snap = await loadReadSnapshot<any>(authStore.user?.tenantId, selectedBranchId, "bundles");
+      if (snap.data.length > 0) {
+        bundles = snap.data;
+        bundlesSyncedAt = snap.syncedAt;
+      }
     }
   }
 
@@ -236,6 +257,8 @@
         loadBundles(),
         loadDeficitReconciliation()
       ]);
+    } else {
+      await loadBundles();
     }
   });
 
@@ -603,15 +626,24 @@
       onOpenOpname={openOpnameModal}
     />
   {:else if activeTab === "paket"}
-    <TabPaketBundling
-      {bundles}
-      {products}
-      {selectedBranchId}
-      onRefresh={async () => {
-        await loadBundles();
-        await fetchProducts(true);
-      }}
-    />
+    <div class="space-y-4">
+      {#if !networkStore.effectiveOnline}
+        <OfflineSnapshotBanner
+          syncedAt={bundlesSyncedAt}
+          scopeLabel="Daftar Paket Bundling (Offline Read-Only)"
+          detail="Komposisi dan harga paket ditampilkan dari snapshot lokal terakhir. Pembuatan, perubahan, dan penghapusan paket membutuhkan koneksi online."
+        />
+      {/if}
+      <TabPaketBundling
+        {bundles}
+        {products}
+        {selectedBranchId}
+        onRefresh={async () => {
+          await loadBundles();
+          await fetchProducts(true);
+        }}
+      />
+    </div>
   {:else if activeTab === "ed_defekta"}
     <TabDefektaEd
       {lowStockProducts}

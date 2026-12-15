@@ -48,6 +48,7 @@ export const reconciliationRoutes = new Elysia({ prefix: "/api/inventory" })
           targetProductId: body.targetProductId,
           qtyBase: body.qtyBase,
           notes: body.notes,
+          hppMode: body.hppMode,
           operatorId
         });
 
@@ -60,7 +61,10 @@ export const reconciliationRoutes = new Elysia({ prefix: "/api/inventory" })
 
         return {
           success: true,
-          message: `Tukar stok ${result.swapNumber} berhasil: ${result.qtyBase} unit dipindahkan dari ${result.sourceProductName} ke ${result.targetProductName}.`,
+          message:
+            result.hppVarianceTotal !== 0
+              ? `Tukar stok ${result.swapNumber} berhasil: ${result.qtyBase} unit dipindahkan dari ${result.sourceProductName} ke ${result.targetProductName} (varian HPP: ${result.hppVarianceTotal > 0 ? "+" : ""}Rp ${Math.round(result.hppVarianceTotal).toLocaleString("id-ID")}).`
+              : `Tukar stok ${result.swapNumber} berhasil: ${result.qtyBase} unit dipindahkan dari ${result.sourceProductName} ke ${result.targetProductName}.`,
           data: result
         };
       } catch (err: any) {
@@ -79,7 +83,8 @@ export const reconciliationRoutes = new Elysia({ prefix: "/api/inventory" })
         sourceBatchId: t.Optional(t.Nullable(t.String())),
         targetProductId: t.String(),
         qtyBase: t.Number({ minimum: 0.000001 }),
-        notes: t.String({ minLength: 3 })
+        notes: t.String({ minLength: 3 }),
+        hppMode: t.Optional(t.Union([t.Literal("TARGET"), t.Literal("SOURCE")]))
       }),
       detail: {
         tags: ["Inventory & Reconciliation"],

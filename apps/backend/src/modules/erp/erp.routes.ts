@@ -20,6 +20,7 @@ import {
   resolveDirectPurchaseSupplierId,
   reverseDirectPurchaseCashOnVoid
 } from "./direct-purchase.service.js";
+import { correctPurchaseInvoiceItemSku } from "./purchase-correction.service.js";
 import { resolveRequestTenantContext } from "../auth/tenant-host.js";
 
 class ProductUnitValidationError extends Error {}
@@ -2024,7 +2025,9 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
           batchNo: schema.productBatches.batchNo,
           expiredDate: schema.productBatches.expiredDate,
           unit: schema.purchaseInvoiceItems.unitName,
+          conversionFactor: schema.purchaseInvoiceItems.conversionFactor,
           qty: schema.purchaseInvoiceItems.qty,
+          qtyBase: schema.purchaseInvoiceItems.qtyBase,
           buyPrice: schema.purchaseInvoiceItems.buyPrice,
           priceGrowthAmount: schema.purchaseInvoiceItems.priceGrowthAmount,
           priceGrowthPercent: schema.purchaseInvoiceItems.priceGrowthPercent,
@@ -2080,12 +2083,15 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
             directMeta?.notes ||
             (invoice.isCredit === false ? "Pembelian Langsung (Lunas)" : "Faktur Pembelian PBF Terverifikasi"),
           items: items.map((it) => ({
+            id: it.id,
             productId: it.productId,
             productName: it.productName || "Obat",
             batchNo: it.batchNo || "BATCH",
             expiredDate: it.expiredDate || "-",
             unit: it.unit,
+            conversionFactor: Number(it.conversionFactor || 1),
             qty: Number(it.qty),
+            qtyBase: Number(it.qtyBase || 0),
             hna: Number(it.buyPrice),
             growPrice: Number(it.priceGrowthAmount || 0),
             growPercent: Number(it.priceGrowthPercent || 0),
@@ -2105,6 +2111,42 @@ export const erpRoutes = new Elysia({ prefix: "/api" })
       };
     } catch (err: any) {
       return { success: false, error: err.message };
+    }
+  })
+
+  // 5A-1B. KOREKSI SKU / BATCH / ED ITEM FAKTUR PEMBELIAN (TANPA UBAH HUTANG & GRAND TOTAL)
+  .post("/purchases/:id/items/:itemId/correct-sku", async ({ params, body, userId, set }: any) => {
+    try {
+      const result = await correctPurchaseInvoiceItemSku({
+        invoiceId: params.id,
+        itemId: params.itemId,
+        newProductId: body?.newProductId,
+        newBatchNo: body?.newBatchNo,
+        newExpiredDate: body?.newExpiredDate,
+        notes: body?.notes || "",
+        operatorId: userId
+      });
+
+      emitPosCatalogStockChange({
+        tenantId: result.tenantId,
+        branchId: result.branchId,
+        productIds: Array.from(new Set([result.oldProductId, result.newProductId])),
+        reason: "PURCHASE_CORRECTION"
+      });
+
+      const reconInfo =
+        result.reconciledOffset > 0
+          ? ` (otomatis merekonsiliasi ${result.reconciledOffset} unit stok minus)`
+          : "";
+
+      return {
+        success: true,
+        message: `SKU item faktur ${result.invoiceNumber} dikoreksi dari "${result.oldProductName}" ke "${result.newProductName}"${reconInfo}.`,
+        data: result
+      };
+    } catch (err: any) {
+      set.status = 400;
+      return { success: false, error: err?.message || "Gagal mengoreksi SKU item faktur." };
     }
   })
 

@@ -1,6 +1,10 @@
 import { db, schema } from "@apoteku/db";
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
-import { generateStockSwapNumber } from "@apoteku/core";
+import {
+  calculateStockSwapValuation,
+  generateStockSwapNumber,
+  type StockSwapHppMode
+} from "@apoteku/core";
 
 const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
@@ -249,6 +253,7 @@ export interface ExecuteStockSwapParams {
   targetProductId: string;
   qtyBase: number;
   notes: string;
+  hppMode?: StockSwapHppMode;
   operatorId?: string;
 }
 
@@ -385,6 +390,30 @@ export async function executeStockSwap(params: ExecuteStockSwapParams) {
     let inheritedBuyPrice = Number(chosenBatch?.buyPrice || sourceProduct.referenceBuyPriceBase || 0);
     let sourceUsedBatchId: string | null = chosenBatch?.batchId || null;
 
+    const [targetLatestBatch] = await tx
+      .select({ buyPrice: schema.branchBatchStocks.buyPrice })
+      .from(schema.branchBatchStocks)
+      .where(
+        and(
+          eq(schema.branchBatchStocks.branchId, branchId),
+          eq(schema.branchBatchStocks.productId, targetProductId),
+          sql`CAST(${schema.branchBatchStocks.buyPrice} AS numeric) > 0`
+        )
+      )
+      .orderBy(desc(schema.branchBatchStocks.updatedAt))
+      .limit(1);
+
+    const targetRefBuyPrice =
+      Number(targetProduct.referenceBuyPriceBase || 0) ||
+      Number(targetLatestBatch?.buyPrice || 0);
+
+    const valuation = calculateStockSwapValuation({
+      qtyBase,
+      sourceBuyPrice: inheritedBuyPrice,
+      targetBuyPrice: targetRefBuyPrice,
+      hppMode: params.hppMode
+    });
+
     if (chosenBatch) {
       const availBatchQty = roundQty(Number(chosenBatch.qtyBase || 0));
       if (availBatchQty < qtyBase) {
@@ -465,7 +494,7 @@ export async function executeStockSwap(params: ExecuteStockSwapParams) {
       batchId: sourceUsedBatchId,
       mutationType: "STOCK_SWAP_OUT",
       quantityBase: String(-qtyBase),
-      costPerUnit: String(inheritedBuyPrice),
+      costPerUnit: String(valuation.sourceCostPerUnit),
       referenceId: swapId,
       notes: `Tukar Stok (${swapNumber}) keluar ke ${targetProduct.name} [${targetProduct.sku}]: ${notes}`,
       createdBy: operatorUserId,
@@ -546,7 +575,10 @@ export async function executeStockSwap(params: ExecuteStockSwapParams) {
           .update(schema.branchBatchStocks)
           .set({
             qtyBase: String(nextQty),
-            buyPrice: inheritedBuyPrice > 0 ? String(inheritedBuyPrice) : existingTargetBatchStock.buyPrice,
+            buyPrice:
+              valuation.effectiveInflowCostPerUnit > 0
+                ? String(valuation.effectiveInflowCostPerUnit)
+                : existingTargetBatchStock.buyPrice,
             updatedAt: now
           })
           .where(eq(schema.branchBatchStocks.id, existingTargetBatchStock.id));
@@ -559,7 +591,7 @@ export async function executeStockSwap(params: ExecuteStockSwapParams) {
           productId: targetProductId,
           batchId: targetBatchId,
           qtyBase: String(recon.netBatchAdd),
-          buyPrice: String(inheritedBuyPrice),
+          buyPrice: String(valuation.effectiveInflowCostPerUnit),
           updatedAt: now
         });
       }
@@ -568,6 +600,10 @@ export async function executeStockSwap(params: ExecuteStockSwapParams) {
     const reconSuffix =
       recon.reconciledOffset > 0
         ? ` [rekonsiliasi ${recon.reconciledOffset} ${targetProduct.baseUnit} stok minus]`
+        : "";
+    const varianceSuffix =
+      valuation.varianceValue !== 0
+        ? ` [varian HPP ${valuation.varianceValue > 0 ? "+" : ""}${valuation.varianceValue}: ${valuation.sourceCostPerUnit} -> ${valuation.effectiveInflowCostPerUnit}]`
         : "";
 
     // Catat Ledger Sisi Masuk (STOCK_SWAP_IN)
@@ -580,9 +616,9 @@ export async function executeStockSwap(params: ExecuteStockSwapParams) {
       batchId: targetBatchId,
       mutationType: "STOCK_SWAP_IN",
       quantityBase: String(qtyBase),
-      costPerUnit: String(inheritedBuyPrice),
+      costPerUnit: String(valuation.effectiveInflowCostPerUnit),
       referenceId: swapId,
-      notes: `Tukar Stok (${swapNumber}) masuk dari ${sourceProduct.name} [${sourceProduct.sku}] batch ${inheritedBatchNo}${reconSuffix}: ${notes}`,
+      notes: `Tukar Stok (${swapNumber}) masuk dari ${sourceProduct.name} [${sourceProduct.sku}] batch ${inheritedBatchNo}${reconSuffix}${varianceSuffix}: ${notes}`,
       createdBy: operatorUserId,
       createdAt: now
     });
@@ -607,7 +643,11 @@ export async function executeStockSwap(params: ExecuteStockSwapParams) {
       remainingDeficit: recon.newUnbatchedQty,
       batchNo: inheritedBatchNo,
       expiredDate: inheritedExpiredDate,
-      qtyBase
+      qtyBase,
+      hppMode: valuation.hppMode,
+      sourceBuyPrice: valuation.sourceCostPerUnit,
+      targetBuyPrice: valuation.effectiveInflowCostPerUnit,
+      hppVarianceTotal: valuation.varianceValue
     };
   });
 }

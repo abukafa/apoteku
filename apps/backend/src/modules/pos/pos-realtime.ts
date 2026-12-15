@@ -3,6 +3,7 @@ export type PosRealtimeReason =
   | "SALES_VOID"
   | "PURCHASE_IN"
   | "PURCHASE_VOID"
+  | "PURCHASE_CORRECTION"
   | "OPNAME_ADJUST"
   | "OPNAME_APPROVE"
   | "TRANSFER_OUT"

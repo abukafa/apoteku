@@ -113,6 +113,11 @@
 <ModalDetailFaktur
   bind:open={isInvoiceDetailOpen}
   invoice={selectedInvoiceDetail}
+  {products}
+  canCorrectSku={canReceiveInvoice}
+  onCorrected={async () => {
+    await onInvoiceSaved();
+  }}
 />
 
 <ModalPelunasanHutang

@@ -400,6 +400,24 @@ export const api = {
         method: "DELETE"
       });
     },
+    async correctPurchaseItemSku(
+      invoiceId: string,
+      itemId: string,
+      payload: {
+        newProductId: string;
+        newBatchNo?: string | null;
+        newExpiredDate?: string | null;
+        notes: string;
+      }
+    ) {
+      return await apiFetch<any>(
+        `/api/purchases/${encodeURIComponent(invoiceId)}/items/${encodeURIComponent(itemId)}/correct-sku`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload)
+        }
+      );
+    },
     async getConsignments(branchId?: string) {
       const qs = branchId && branchId !== "ALL" ? `?branchId=${encodeURIComponent(branchId)}` : "";
       return await apiFetch<any>(`/api/consignments${qs}`);
@@ -1061,6 +1079,7 @@ export const api = {
       targetProductId: string;
       qtyBase: number;
       notes: string;
+      hppMode?: "TARGET" | "SOURCE";
     }) {
       return await apiFetch<{
         success: boolean;

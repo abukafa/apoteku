@@ -239,22 +239,24 @@
   <div class="absolute -top-32 -left-32 w-96 h-96 bg-blue-600/20 rounded-full blur-3xl pointer-events-none"></div>
   <div class="absolute -bottom-32 -right-32 w-96 h-96 bg-emerald-600/15 rounded-full blur-3xl pointer-events-none"></div>
 
-  <div class="relative z-10 w-full {mode === 'register' ? 'max-w-lg' : 'max-w-md'} mb-3 flex items-center justify-between text-xs">
-    <a
-      href={homeLink}
-      class="inline-flex items-center gap-1.5 text-slate-300 hover:text-white font-semibold transition-colors"
-    >
-      <ArrowLeft class="w-3.5 h-3.5" />
-      <span>Kembali ke Beranda</span>
-    </a>
-    <a
-      href={manualLink}
-      class="inline-flex items-center gap-1.5 text-sky-300 hover:text-sky-200 font-semibold transition-colors"
-    >
-      <BookOpen class="w-3.5 h-3.5" />
-      <span>Panduan Aplikasi</span>
-    </a>
-  </div>
+  {#if domainInfo.isRootDomain}
+    <div class="relative z-10 w-full {mode === 'register' ? 'max-w-lg' : 'max-w-md'} mb-3 flex items-center justify-between text-xs">
+      <a
+        href={homeLink}
+        class="inline-flex items-center gap-1.5 text-slate-300 hover:text-white font-semibold transition-colors"
+      >
+        <ArrowLeft class="w-3.5 h-3.5" />
+        <span>Kembali ke Beranda</span>
+      </a>
+      <a
+        href={manualLink}
+        class="inline-flex items-center gap-1.5 text-sky-300 hover:text-sky-200 font-semibold transition-colors"
+      >
+        <BookOpen class="w-3.5 h-3.5" />
+        <span>Panduan Aplikasi</span>
+      </a>
+    </div>
+  {/if}
 
   <div class="relative z-10 w-full {mode === 'register' ? 'max-w-lg' : 'max-w-md'} bg-white rounded-3xl shadow-2xl p-6 sm:p-8 border border-slate-100 flex flex-col gap-5 transition-all">
     <div class="text-center space-y-1.5">

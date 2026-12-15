@@ -13,7 +13,10 @@
   import { authStore } from "$lib/stores/authStore.svelte";
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
-  import { evaluateExpiryStatus } from "@apoteku/core";
+  import {
+    calculateTotalInventoryValuation,
+    evaluateExpiryStatus
+  } from "@apoteku/core";
 
   import type { LedgerEntry, OpnameAdjustmentRecord } from "./types";
   import { getProductTotalStock, parseOpnameHistoryDocs, calcOpnameSummary } from "./utils";
@@ -248,15 +251,7 @@
   let opnameSummary = $derived(calcOpnameSummary(branchOpnameHistory));
 
   let totalItemsCount = $derived(products.length);
-  let totalInventoryValue = $derived(
-    products.reduce((acc: number, p: any) => {
-      const productBatchValue = (p.batches || []).reduce(
-        (bAcc: number, b: any) => bAcc + (Number(b.stock) || 0) * (Number(b.buyPrice) || 500),
-        0
-      );
-      return acc + productBatchValue;
-    }, 0)
-  );
+  let totalInventoryValue = $derived(calculateTotalInventoryValuation(products));
 
   // Product Actions
   function openAddProductModal() {

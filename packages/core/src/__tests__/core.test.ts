@@ -23,7 +23,9 @@ import {
 } from "../calculations/pricing.js";
 import {
   calculateStockDifference,
-  calculateReorderPoint
+  calculateReorderPoint,
+  calculateTotalInventoryValuation,
+  calculateStockSwapValuation
 } from "../calculations/inventory.js";
 import {
   calculateDebtSettlement,
@@ -463,6 +465,85 @@ describe("inventory calculations", () => {
     // Usage 10/day, Lead time 3 days, Safety stock 2 days
     // ROP = (10 * 3) + (10 * 2) = 50
     expect(calculateReorderPoint(10, 3, 2)).toBe(50);
+  });
+
+  it("calculates total inventory HPP accurately without hardcoded 500 or bundle double-counting", () => {
+    const val = calculateTotalInventoryValuation([
+      {
+        productType: "REGULAR",
+        referenceBuyPriceBase: 1000,
+        systemStock: 10,
+        unbatchedDeficit: 0,
+        batches: [{ batchNumber: "BCH-1", stock: 10, buyPrice: 1200 }]
+      },
+      {
+        // Batch buyPrice = 0 fallback ke referenceBuyPriceBase (0 jika kosong), bukan 500
+        productType: "REGULAR",
+        referenceBuyPriceBase: 0,
+        systemStock: 5,
+        batches: [{ batchNumber: "BCH-FREE", stock: 5, buyPrice: 0 }]
+      },
+      {
+        // Bundle harus dikecualikan agar tidak double-counting dengan stok komponen
+        productType: "BUNDLE",
+        referenceBuyPriceBase: 5000,
+        systemStock: 4,
+        batches: [{ batchNumber: "PAKET-BUNDLE", stock: 4, buyPrice: 0 }]
+      },
+      {
+        // Produk dengan stok reguler + unbatchedDeficit harus dikurangi nilai defisitnya
+        productType: "REGULAR",
+        referenceBuyPriceBase: 1000,
+        systemStock: 3,
+        unbatchedDeficit: 2,
+        batches: [{ batchNumber: "BCH-2", stock: 5, buyPrice: 1000 }]
+      },
+      {
+        // Produk minus tanpa batch fisik
+        productType: "REGULAR",
+        referenceBuyPriceBase: 800,
+        systemStock: -2,
+        unbatchedDeficit: 2,
+        batches: [{ batchNumber: "PENDING-RECON", stock: -2, buyPrice: 800 }]
+      }
+    ]);
+
+    // 12.000 + 0 + 0 + (5.000 - 2.000) + (-1.600) = 13.400
+    expect(val).toBe(13400);
+  });
+
+  it("calculates stock swap HPP valuation & variance for TARGET and SOURCE modes", () => {
+    const targetMode = calculateStockSwapValuation({
+      qtyBase: 10,
+      sourceBuyPrice: 1000,
+      targetBuyPrice: 1500,
+      hppMode: "TARGET"
+    });
+    expect(targetMode.hppMode).toBe("TARGET");
+    expect(targetMode.outflowTotalValue).toBe(10000);
+    expect(targetMode.inflowTotalValue).toBe(15000);
+    expect(targetMode.varianceValue).toBe(5000);
+
+    const sourceMode = calculateStockSwapValuation({
+      qtyBase: 10,
+      sourceBuyPrice: 1000,
+      targetBuyPrice: 1500,
+      hppMode: "SOURCE"
+    });
+    expect(sourceMode.hppMode).toBe("SOURCE");
+    expect(sourceMode.effectiveInflowCostPerUnit).toBe(1000);
+    expect(sourceMode.varianceValue).toBe(0);
+
+    // Fallback ke SOURCE bila targetBuyPrice = 0
+    const zeroTargetFallback = calculateStockSwapValuation({
+      qtyBase: 5,
+      sourceBuyPrice: 800,
+      targetBuyPrice: 0,
+      hppMode: "TARGET"
+    });
+    expect(zeroTargetFallback.hppMode).toBe("SOURCE");
+    expect(zeroTargetFallback.effectiveInflowCostPerUnit).toBe(800);
+    expect(zeroTargetFallback.varianceValue).toBe(0);
   });
 });
 

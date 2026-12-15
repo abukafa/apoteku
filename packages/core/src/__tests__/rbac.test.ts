@@ -307,6 +307,12 @@ describe("RBAC Engine - API Access Control", () => {
     expect(canAccessApi("PHARMACIST", "/inventory/stock-swap", "POST").allowed).toBe(true);
     expect(canAccessApi("CASHIER", "/inventory/stock-swap", "POST").allowed).toBe(false);
     expect(canAccessApi("GUEST", "/inventory/deficit-reconciliation", "GET").allowed).toBe(false);
+
+    // Koreksi SKU item faktur pembelian (purchase:invoice:receive)
+    expect(canAccessApi("OWNER", "/purchases/inv-1/items/item-1/correct-sku", "POST").allowed).toBe(true);
+    expect(canAccessApi("INVENTORY", "/purchases/inv-1/items/item-1/correct-sku", "POST").allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/purchases/inv-1/items/item-1/correct-sku", "POST").allowed).toBe(false);
+    expect(canAccessApi("FINANCE", "/purchases/inv-1/items/item-1/correct-sku", "POST").allowed).toBe(false);
   });
 
   it("enforces granular report permissions (reports:sales, reports:inventory, reports:financial, reports:sipnap)", () => {

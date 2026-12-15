@@ -140,12 +140,6 @@
 {/if}
 
 <form onsubmit={handleRegister} class="space-y-4">
-  {#if domainInfo.subdomain}
-    <div class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between text-[11px]">
-      <span class="text-slate-500">Tenant Subdomain Aktif:</span>
-      <span class="font-bold text-[#0c2e7a]">{domainInfo.pharmacyName} ({domainInfo.subdomain})</span>
-    </div>
-  {/if}
   <div>
     <label for="reg-fullname" class="block text-xs font-semibold text-slate-700 mb-1.5">
       Nama Lengkap <span class="text-rose-500">*</span>
@@ -291,7 +285,7 @@
       <span class="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
       <span>Mendaftarkan Akun...</span>
     {:else}
-      <span>Daftar Akun Pegawai</span>
+      <span>Daftar Akun Apotek</span>
       <ArrowRight class="w-4 h-4" />
     {/if}
   </button>

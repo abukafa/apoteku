@@ -1,4 +1,5 @@
 export interface InvoiceItemRow {
+  id?: string;
   productId: string;
   productName: string;
   batchNo: string;

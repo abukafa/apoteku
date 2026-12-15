@@ -5,7 +5,11 @@
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
-  import { formatRupiah } from "@apoteku/core";
+  import {
+    calculateStockSwapValuation,
+    formatRupiah,
+    type StockSwapHppMode
+  } from "@apoteku/core";
   import { getProductTotalStock } from "../utils";
 
   let {
@@ -29,6 +33,7 @@
   let sourceBatchId = $state("");
   let swapQty = $state<number>(1);
   let swapNotes = $state("");
+  let hppMode = $state<StockSwapHppMode>("TARGET");
   let isSubmitting = $state(false);
 
   let targetProduct = $derived(
@@ -68,6 +73,33 @@
   let projectedSourceStock = $derived(Math.max(0, sourceCurrentStock - (Number(swapQty) || 0)));
   let projectedTargetStock = $derived(targetCurrentStock + (Number(swapQty) || 0));
 
+  let sourceUnitHpp = $derived(
+    Number(
+      selectedSourceBatch?.buyPrice ||
+        sourceProduct?.referenceBuyPriceBase ||
+        sourceProduct?.buyPrice ||
+        0
+    )
+  );
+  let targetUnitHpp = $derived.by(() => {
+    if (!targetProduct) return 0;
+    const ref = Number(targetProduct.referenceBuyPriceBase || targetProduct.buyPrice || 0);
+    if (ref > 0) return ref;
+    const batchWithPrice = (targetProduct.batches || []).find(
+      (b: any) => b.batchNumber !== "PENDING-RECON" && Number(b.buyPrice || 0) > 0
+    );
+    return Number(batchWithPrice?.buyPrice || 0);
+  });
+
+  let swapValuation = $derived(
+    calculateStockSwapValuation({
+      qtyBase: Number(swapQty || 0),
+      sourceBuyPrice: sourceUnitHpp,
+      targetBuyPrice: targetUnitHpp,
+      hppMode
+    })
+  );
+
   $effect(() => {
     if (open) {
       const defTarget =
@@ -80,6 +112,7 @@
       const defDeficit = defTarget ? Math.abs(Math.min(0, getProductTotalStock(defTarget))) : 1;
       swapQty = defDeficit > 0 ? defDeficit : 1;
       swapNotes = "";
+      hppMode = "TARGET";
     }
   });
 
@@ -142,7 +175,8 @@
         sourceBatchId: validBatchId,
         targetProductId: targetProduct.id,
         qtyBase: qtyNum,
-        notes: swapNotes.trim()
+        notes: swapNotes.trim(),
+        hppMode
       });
 
       if (!res?.success) {
@@ -295,7 +329,57 @@
           </div>
         </div>
 
-        <!-- 4. Catatan Audit -->
+        <!-- 4. Mode HPP & Varian Nilai -->
+        {#if sourceProduct && targetProduct}
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-bold text-slate-700">Acuan Nilai HPP Stok Masuk (Tujuan)</span>
+              <span class="text-[10px] text-slate-500 font-mono">
+                Sumber: {formatRupiah(sourceUnitHpp)} vs Tujuan: {formatRupiah(targetUnitHpp)}
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onclick={() => (hppMode = "TARGET")}
+                disabled={targetUnitHpp <= 0}
+                class="p-2.5 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed {swapValuation.hppMode === 'TARGET' ? 'border-purple-500 bg-purple-50/70 ring-1 ring-purple-200' : 'border-slate-200 bg-white hover:border-slate-300'}"
+              >
+                <div class="font-bold text-slate-800 text-[11px]">
+                  Pakai HPP Tujuan ({formatRupiah(targetUnitHpp > 0 ? targetUnitHpp : sourceUnitHpp)})
+                </div>
+                <div class="text-[10px] text-slate-500 mt-0.5">
+                  Stok tujuan bernilai HPP asli obat tujuan; selisih dicatat sebagai varian HPP
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onclick={() => (hppMode = "SOURCE")}
+                class="p-2.5 rounded-xl border text-left transition-all cursor-pointer {swapValuation.hppMode === 'SOURCE' ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-200' : 'border-slate-200 bg-white hover:border-slate-300'}"
+              >
+                <div class="font-bold text-slate-800 text-[11px]">
+                  Warisi HPP Sumber ({formatRupiah(sourceUnitHpp)})
+                </div>
+                <div class="text-[10px] text-slate-500 mt-0.5">
+                  Khusus salah scan kasir / obat setara (nol varian HPP)
+                </div>
+              </button>
+            </div>
+
+            {#if swapValuation.varianceValue !== 0}
+              <div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[10px] flex items-center justify-between gap-2">
+                <span>Selisih Reklasifikasi HPP ({swapQty || 0} unit):</span>
+                <strong class="font-mono">
+                  {swapValuation.varianceValue > 0 ? "+" : ""}{formatRupiah(swapValuation.varianceValue)}
+                </strong>
+              </div>
+            {/if}
+          </div>
+        {/if}
+
+        <!-- 5. Catatan Audit -->
         <div>
           <label for="swap-notes" class="font-bold text-slate-700 block mb-1">
             Alasan / Catatan Audit <span class="text-rose-500">*</span>

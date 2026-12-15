@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
+  import { evaluateOfflineRouteAccess } from "@apoteku/core";
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
@@ -36,6 +37,15 @@
   const handleSalesSynced = () => {
     pos.syncCatalogDelta({ forceSince: true });
   };
+  const handleShiftSynced = (ev: Event) => {
+    const detail = (ev as CustomEvent<{ localShiftId: string; serverShiftId: string }>).detail;
+    if (detail && pos.activeShift && pos.activeShift.id === detail.localShiftId) {
+      pos.activeShift = {
+        ...pos.activeShift,
+        id: detail.serverShiftId
+      };
+    }
+  };
 
   onMount(async () => {
     if (typeof document !== "undefined") {
@@ -45,6 +55,7 @@
     }
     if (typeof window !== "undefined") {
       window.addEventListener("apoteku:pos-sales-synced", handleSalesSynced);
+      window.addEventListener("apoteku:pos-shift-synced", handleShiftSynced);
     }
 
     clockInterval = setInterval(() => {
@@ -142,6 +153,7 @@
     }
     if (typeof window !== "undefined") {
       window.removeEventListener("apoteku:pos-sales-synced", handleSalesSynced);
+      window.removeEventListener("apoteku:pos-shift-synced", handleShiftSynced);
     }
   });
 
@@ -272,7 +284,19 @@
       pos.focusSearchInput();
     },
     onFocusSearchInput: () => pos.focusSearchInput(),
-    onGoto: (url) => goto(url)
+    onGoto: (url) => {
+      const check = evaluateOfflineRouteAccess(url, networkStore.effectiveOnline);
+      if (!check.allowed) {
+        alertStore.toast({
+          title: "Butuh Koneksi Internet",
+          message: check.policy.offlineNoticeReason,
+          type: "warning",
+          duration: 3000
+        });
+        return;
+      }
+      goto(url);
+    }
   });
 </script>
 

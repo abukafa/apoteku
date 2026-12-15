@@ -1,6 +1,10 @@
 import type { ActiveUser } from '../stores/authStore.svelte';
 import { browser } from '$app/environment';
+import { localDb } from '@apoteku/db/client-indexeddb';
+import { networkStore } from '../stores/networkStore.svelte';
 import { api } from './api.js';
+
+const BRANCHES_CACHE_KEY = 'apoteku_cached_branches';
 
 export type PriceTier = 'general' | 'prescription' | 'wholesale' | 'delivery' | 'member';
 
@@ -259,6 +263,10 @@ class MockApiService {
 
     this.loadPromise = (async () => {
       try {
+        if (!networkStore.effectiveOnline) {
+          await this.hydrateProductsFromDexie(branchId || '1');
+          return;
+        }
         const res = await api.pos.getBootstrap(branchId, true);
         if (res?.success && res?.data) {
           const d = res.data;
@@ -475,6 +483,11 @@ class MockApiService {
           }
           if (Array.isArray(d.branches) && d.branches.length > 0) {
             this.branches = d.branches;
+            if (browser) {
+              try {
+                localStorage.setItem(BRANCHES_CACHE_KEY, JSON.stringify(d.branches));
+              } catch {}
+            }
           }
           if (Array.isArray(d.customers) && d.customers.length > 0) {
             this.customers = d.customers;
@@ -484,6 +497,7 @@ class MockApiService {
         }
       } catch (err) {
         console.warn("[MockApi] Backend unavailable, continuing with offline/local fallback:", err);
+        await this.hydrateProductsFromDexie(branchId || '1');
       } finally {
         this.loadPromise = null;
       }
@@ -492,7 +506,122 @@ class MockApiService {
     return this.loadPromise;
   }
 
+  private async hydrateProductsFromDexie(activeBranchId: string): Promise<void> {
+    if (!browser) return;
+    try {
+      const [localProds, localBatches, localStocks] = await Promise.all([
+        localDb.products.toArray(),
+        localDb.batchStocks.toArray(),
+        localDb.branchStocks.toArray()
+      ]);
+      if (localProds.length === 0) return;
+
+      const batchMap = new Map<string, any[]>();
+      for (const b of localBatches) {
+        const list = batchMap.get(b.productId) || [];
+        list.push(b);
+        batchMap.set(b.productId, list);
+      }
+
+      const stockMap = new Map<string, number>();
+      for (const s of localStocks) {
+        stockMap.set(s.productId, (stockMap.get(s.productId) || 0) + Number(s.totalQtyBase || 0));
+      }
+
+      this.products = localProds.map((p) => {
+        const rawClass = String(p.drugClass || 'BEBAS').toUpperCase();
+        const categoryId =
+          rawClass === 'KERAS'
+            ? 'cat-3'
+            : rawClass === 'NARKOTIKA' || rawClass === 'PSIKOTROPIKA'
+              ? 'cat-4'
+              : rawClass === 'BEBAS_TERBATAS'
+                ? 'cat-2'
+                : 'cat-1';
+        const categoryName =
+          rawClass === 'KERAS'
+            ? 'Obat Keras'
+            : rawClass === 'NARKOTIKA' || rawClass === 'PSIKOTROPIKA'
+              ? 'Narkotika & Psikotropika'
+              : rawClass === 'BEBAS_TERBATAS'
+                ? 'Obat Bebas Terbatas'
+                : 'Obat Bebas';
+
+        const mappedUnits: ProductUnit[] = Array.isArray(p.units)
+          ? p.units.map((u) => ({
+              unit: u.unitName,
+              multiplier: Number(u.conversionFactor || 1),
+              buyPrice: Number(u.buyPrice || 0),
+              isSellable: u.isSellable !== false,
+              isPurchaseUnit: Boolean(u.isPurchaseUnit),
+              prices: {
+                general: Number(u.salePriceGeneral || 0),
+                prescription: Number(u.salePriceResep || u.salePriceGeneral || 0),
+                wholesale: Number(u.salePriceGrosir || u.salePriceGeneral || 0),
+                delivery: Number(u.salePriceDelivery || u.salePriceGeneral || 0),
+                member: Number(u.salePriceMember || u.salePriceGeneral || 0)
+              }
+            }))
+          : [];
+
+        const rawBatches = batchMap.get(p.id) || [];
+        const totalStock = stockMap.get(p.id) ?? rawBatches.reduce((sum, b) => sum + Number(b.qtyBase || 0), 0);
+        const mappedBatches: ProductBatch[] = rawBatches.map((b) => ({
+          id: b.batchId || b.id,
+          batchNumber: b.batchNo || 'BATCH-REG',
+          branchId: activeBranchId,
+          expiryDate: b.expiredDate || '2029-12-31',
+          stock: Number(b.qtyBase || 0),
+          buyPrice: Number(b.buyPrice || 0)
+        }));
+
+        return {
+          id: p.id,
+          sku: p.sku || '',
+          barcode: p.barcode || '',
+          name: p.name,
+          genericName: p.activeSubstance || undefined,
+          imageUrl: p.imageUrl || null,
+          composition: p.composition || '',
+          dosageForm: p.dosageForm || '',
+          sideEffects: p.sideEffects || '',
+          categoryId,
+          categoryName,
+          drugClass: (rawClass === 'KERAS'
+            ? 'ETHICAL'
+            : rawClass === 'NARKOTIKA'
+              ? 'NARCOTICS'
+              : rawClass === 'PSIKOTROPIKA'
+                ? 'PSYCHOTROPIC'
+                : rawClass === 'BEBAS_TERBATAS'
+                  ? 'LIMITED_OTC'
+                  : 'OTC') as DrugClass,
+          requiresPrescription:
+            rawClass === 'KERAS' || rawClass === 'NARKOTIKA' || rawClass === 'PSIKOTROPIKA',
+          isConsignment: Boolean(p.isConsignment),
+          manufacturer: 'PBF Terdaftar',
+          description: p.description || '',
+          indication: p.indications || '',
+          dosage: p.defaultDosage || '',
+          productType: (p.productType || 'REGULAR') as any,
+          baseUnit: p.baseUnit || 'PCS',
+          defaultPurchaseUnit: p.defaultPurchaseUnit || undefined,
+          referenceBuyPriceBase: Number(p.referenceBuyPriceBase || 0),
+          totalStock,
+          systemStock: totalStock,
+          unbatchedDeficit: totalStock < 0 ? Math.abs(totalStock) : 0,
+          units: mappedUnits,
+          batches: mappedBatches
+        };
+      });
+      this.loadedBranchId = activeBranchId;
+    } catch (dexErr) {
+      console.warn('[MockApi] Gagal membaca katalog lokal Dexie:', dexErr);
+    }
+  }
+
   async getUsers(): Promise<ActiveUser[]> {
+    if (!networkStore.effectiveOnline) return [...this.users];
     try {
       const res = await api.users.list();
       if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
@@ -503,10 +632,27 @@ class MockApiService {
   }
 
   async getBranches(): Promise<Branch[]> {
+    if (!networkStore.effectiveOnline) {
+      if (this.branches.length === 0 && browser) {
+        try {
+          const cached = localStorage.getItem(BRANCHES_CACHE_KEY);
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed)) this.branches = parsed;
+          }
+        } catch {}
+      }
+      return [...this.branches];
+    }
     try {
       const res = await api.branches.list();
       if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
         this.branches = res.data;
+        if (browser) {
+          try {
+            localStorage.setItem(BRANCHES_CACHE_KEY, JSON.stringify(res.data));
+          } catch {}
+        }
       }
     } catch (_) {}
     return [...this.branches];

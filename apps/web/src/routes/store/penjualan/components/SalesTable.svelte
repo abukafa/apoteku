@@ -19,6 +19,7 @@
   import Badge from "$lib/components/ui/Badge.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import { formatRupiah } from "@apoteku/core";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import type { SalesState } from "../salesController.svelte";
 
   let { sales }: { sales: SalesState } = $props();
@@ -176,9 +177,12 @@
             {:else if trx.paymentMethod === "TRANSFER"}
               <ArrowUpRight class="w-3.5 h-3.5 text-purple-600" />
               <span>Transfer</span>
-            {:else if trx.paymentMethod === "DEBIT"}
+            {:else if trx.paymentMethod === "DEBIT" || trx.paymentMethod === "EDC_DEBIT"}
               <CreditCard class="w-3.5 h-3.5 text-indigo-600" />
               <span>Debit</span>
+            {:else if trx.paymentMethod === "EDC_CREDIT" || trx.paymentMethod === "CREDIT"}
+              <CreditCard class="w-3.5 h-3.5 text-indigo-600" />
+              <span>Kredit</span>
             {:else}
               <Clock class="w-3.5 h-3.5 text-amber-600" />
               <span>Tempo</span>
@@ -228,8 +232,9 @@
               <button
                 type="button"
                 onclick={() => sales.handleGoToReturn(trx)}
-                class="p-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 transition-colors cursor-pointer"
-                title="Ajukan Retur / Refund Pembeli"
+                disabled={!networkStore.effectiveOnline}
+                class="p-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 disabled:opacity-45 disabled:cursor-not-allowed text-amber-700 transition-colors cursor-pointer"
+                title={networkStore.effectiveOnline ? "Ajukan Retur / Refund Pembeli" : "Retur membutuhkan koneksi online"}
               >
                 <RotateCcw class="w-4 h-4" />
               </button>
@@ -238,8 +243,9 @@
               <button
                 type="button"
                 onclick={() => sales.openVoidModal(trx)}
-                class="p-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 transition-colors cursor-pointer"
-                title="Batalkan Nota (Void Transaksi)"
+                disabled={!networkStore.effectiveOnline}
+                class="p-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 disabled:opacity-45 disabled:cursor-not-allowed text-red-600 transition-colors cursor-pointer"
+                title={networkStore.effectiveOnline ? "Batalkan Nota (Void Transaksi)" : "Void transaksi membutuhkan koneksi online"}
               >
                 <Ban class="w-4 h-4" />
               </button>

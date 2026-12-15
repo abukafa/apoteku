@@ -1,7 +1,11 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
+  import { WifiOff } from "lucide-svelte";
+  import { getOfflineRoutePolicy, isOfflineTabAllowed } from "@apoteku/core";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
+  import OfflineRestrictedScreen from "$lib/components/ui/OfflineRestrictedScreen.svelte";
   import ThermalReceiptSheet from "$lib/components/ui/ThermalReceiptSheet.svelte";
   import { SalesState } from "./salesController.svelte";
   import type { SalesTabType } from "./types";
@@ -36,6 +40,11 @@
   onDestroy(() => {
     sales.destroy();
   });
+
+  const salesOfflinePolicy = getOfflineRoutePolicy("/store/penjualan");
+  let isActiveTabAllowedOffline = $derived(
+    isOfflineTabAllowed("/store/penjualan", sales.activeTab, networkStore.effectiveOnline)
+  );
 </script>
 
 <svelte:head>
@@ -53,7 +62,13 @@
   <SalesTabs {sales} />
 
   <!-- TAB CONTENT -->
-  {#if sales.activeTab === "VOID_ITEMS"}
+  {#if !isActiveTabAllowedOffline}
+    <OfflineRestrictedScreen
+      isTabOnly={true}
+      title="Tab Audit Membutuhkan Koneksi Internet"
+      reason={salesOfflinePolicy.offlineNoticeReason}
+    />
+  {:else if sales.activeTab === "VOID_ITEMS"}
     <SalesVoidedItemsTable {sales} />
   {:else if sales.activeTab === "HOLD"}
     <SalesHeldTable {sales} />

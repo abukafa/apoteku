@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { WifiOff, ShoppingCart } from "lucide-svelte";
   import HeroBanner from "$lib/components/HeroBanner.svelte";
   import KpiCards from "$lib/components/KpiCards.svelte";
   import SalesChart from "$lib/components/SalesChart.svelte";
@@ -11,6 +12,8 @@
   import { api } from "$lib/services/api";
   import { formatRupiah, calculateGrowthPercentage } from "@apoteku/core";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
+  import { localDb } from "@apoteku/db/client-indexeddb";
 
   let salesToday = $state("Rp 0");
   let salesTrend = $state("0% dari kemarin");
@@ -25,7 +28,67 @@
   let notifications = $state<any[]>([]);
   let recentTransactions = $state<any[]>([]);
 
-  onMount(async () => {
+  async function loadOfflineDashboardFallback() {
+    try {
+      const [pendingSales, localProds, localStocks] = await Promise.all([
+        localDb.pendingSales.toArray().catch(() => []),
+        localDb.products.toArray().catch(() => []),
+        localDb.branchStocks.toArray().catch(() => [])
+      ]);
+
+      const todayPrefix = new Date().toISOString().slice(0, 10);
+      const todayLocalSales = pendingSales.filter(
+        (s) => s.createdAt?.startsWith(todayPrefix) && s.payload?.status !== "VOID"
+      );
+      const totalLocalToday = todayLocalSales.reduce(
+        (acc, cur) => acc + Number(cur.payload?.grandTotal || 0),
+        0
+      );
+
+      salesToday = formatRupiah(totalLocalToday);
+      salesTrend = `${pendingSales.filter((s) => s.synced === 0).length} antrean`;
+      totalTransactions = String(todayLocalSales.length);
+      transactionTrend = "Transaksi lokal";
+
+      const stockMap = new Map<string, number>();
+      for (const st of localStocks) {
+        stockMap.set(st.productId, (stockMap.get(st.productId) || 0) + Number(st.totalQtyBase || 0));
+      }
+      const lowLocal = localProds
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          stock: stockMap.get(p.id) ?? 0,
+          unit: p.baseUnit || "PCS"
+        }))
+        .filter((item) => item.stock < 50)
+        .slice(0, 5);
+      lowStockCount = `${lowLocal.length} item`;
+      lowStockItems = lowLocal;
+      customerCount = "-";
+      customerTrend = "Butuh koneksi online";
+      recentTransactions = pendingSales
+        .slice(-5)
+        .reverse()
+        .map((s) => ({
+          id: s.id,
+          invoiceNo: s.invoiceNo,
+          grandTotal: Number(s.payload?.grandTotal || 0),
+          paymentMethod: s.payload?.paymentMethod || "CASH",
+          createdAt: s.createdAt,
+          customerName: s.payload?.customerName || s.payload?.patientName || "Pelanggan Umum"
+        }));
+    } catch (err) {
+      console.warn("[Dashboard] Gagal memuat ringkasan lokal Dexie:", err);
+    }
+  }
+
+  async function loadOnlineDashboard() {
+    if (!networkStore.effectiveOnline) {
+      await loadOfflineDashboardFallback();
+      return;
+    }
+
     try {
       const [dashRes, salesRes] = await Promise.all([
         api.erp.getDashboard(),
@@ -35,7 +98,6 @@
       if (dashRes?.success && dashRes.data) {
         const { kpi, chartData: chart, lowStockItems: lowStock, notifications: notifs } = dashRes.data;
 
-        // KPI 1: Total Penjualan Hari Ini
         const todayVal = Number(kpi.todaySales || 0);
         const yestVal = Number(kpi.yesterdaySales || 0);
         salesToday = formatRupiah(todayVal);
@@ -49,22 +111,18 @@
           salesTrend = yestVal > 0 ? `Kemarin: ${formatRupiah(yestVal)}` : "Belum ada penjualan";
         }
 
-        // KPI 2: Jumlah Transaksi
         const todayTrx = Number(kpi.todayTrxCount || 0);
         const totalTrx = Number(kpi.totalSalesTransactions || 0);
         totalTransactions = todayTrx > 0 ? todayTrx.toLocaleString("id-ID") : totalTrx.toLocaleString("id-ID");
         transactionTrend = todayTrx > 0 ? `${todayTrx} transaksi hari ini` : `${totalTrx} transaksi tersimpan`;
 
-        // KPI 3: Stok Menipis
         const lowCount = Number(kpi.lowStockCount || 0);
         lowStockCount = `${lowCount} item`;
 
-        // KPI 4: Pelanggan
         const custVal = Number(kpi.totalCustomers || 0);
         customerCount = custVal.toLocaleString("id-ID");
         customerTrend = "Pelanggan terdaftar";
 
-        // Grafik 7 Hari, Stok Menipis & Notifikasi
         if (Array.isArray(chart)) chartData = chart;
         if (Array.isArray(lowStock)) lowStockItems = lowStock;
         if (Array.isArray(notifs)) notifications = notifs;
@@ -74,7 +132,20 @@
         recentTransactions = salesRes.data;
       }
     } catch (err) {
-      console.error("Dashboard mount error:", err);
+      console.warn("Dashboard fallback ke mode lokal:", err);
+      await loadOfflineDashboardFallback();
+    }
+  }
+
+  onMount(async () => {
+    await loadOnlineDashboard();
+  });
+
+  $effect(() => {
+    if (networkStore.effectiveOnline) {
+      loadOnlineDashboard();
+    } else {
+      loadOfflineDashboardFallback();
     }
   });
 </script>
@@ -86,6 +157,20 @@
 <div class="space-y-6">
   <!-- 1. HERO BANNER -->
   <HeroBanner />
+
+  {#if !networkStore.effectiveOnline}
+    <div class="rounded-2xl bg-amber-50 border border-amber-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-start gap-3">
+        <div>
+          <p class="text-[11px] text-amber-700">
+            <WifiOff class="w-4 h-4 inline mr-2" />
+            <span class="text-xs font-bold text-amber-800">Mode Offline: Ringkasan Lokal Dexie</span>
+            Data KPI cloud tidak dimuat saat offline. Kasir POS, riwayat lokal, dan katalog stok tetap dapat digunakan normal.
+          </p>
+        </div>
+      </div>
+    </div>
+  {/if}
 
   <!-- 2. KPI 4 SUMMARY CARDS -->
   <KpiCards

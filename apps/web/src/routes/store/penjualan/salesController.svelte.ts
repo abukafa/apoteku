@@ -10,7 +10,7 @@ import {
   type ThermalReceiptData
 } from "$lib/components/ui/ThermalReceiptSheet.svelte";
 import type { SalesTabType, UnifiedHeldCart, VoidedItemAuditRecord, SalesSummary } from "./types";
-import { buildUnifiedHeldList, buildVoidedItems } from "./auditHelpers";
+import { buildUnifiedHeldList, buildVoidedItems, mapPendingSaleToSalesRow } from "./auditHelpers";
 
 function parseDateSafe(value?: string | Date | null): Date | null {
   if (!value) return null;
@@ -286,7 +286,47 @@ export class SalesState {
 
   async loadSalesData(branchId?: string) {
     this.isLoading = true;
-    this.loadLocalPendingSales().catch(() => {});
+    await this.loadLocalPendingSales().catch(() => {});
+    if (!networkStore.effectiveOnline) {
+      const targetBranch = branchId ?? this.selectedBranchId ?? (authStore.isAllBranches ? "ALL" : authStore.user?.branchId);
+      const localMapped = this.localPendingSalesList
+        .map((s: any) =>
+          mapPendingSaleToSalesRow(
+            s,
+            this.branches,
+            authStore.user?.branchName || "Cabang Lokal",
+            authStore.user?.fullName || "Kasir",
+            targetBranch || ""
+          )
+        )
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+      this.sales = localMapped;
+      const now = new Date();
+      const todaySales = localMapped.filter((s) =>
+        isSameLocalDay(parseDateSafe(s.createdAt), now)
+      );
+      const totalToday = todaySales.reduce((acc, c) => acc + (Number(c.grandTotal) || 0), 0);
+      this.summary = {
+        totalSalesToday: totalToday,
+        transactionsToday: todaySales.length,
+        totalPrescriptions: todaySales.filter((s) => s.transactionType === "RESEP").length,
+        unpaidReceivables: localMapped
+          .filter((s) => s.paymentMethod === "TEMPO")
+          .reduce((acc, c) => acc + Math.max(0, c.grandTotal - c.paidAmount), 0),
+        totalSalesMonth: localMapped.reduce((acc, c) => acc + (Number(c.grandTotal) || 0), 0),
+        averageBasketSize:
+          localMapped.length > 0
+            ? Math.round(localMapped.reduce((acc, c) => acc + (Number(c.grandTotal) || 0), 0) / localMapped.length)
+            : 0,
+        cashInDrawer: todaySales
+          .filter((s) => s.paymentMethod === "CASH")
+          .reduce((acc, c) => acc + Math.max(0, c.paidAmount - c.changeAmount), 0)
+      };
+      this.isLoading = false;
+      return;
+    }
+
     try {
       const targetBranch = branchId ?? this.selectedBranchId ?? (authStore.isAllBranches ? "ALL" : authStore.user?.branchId);
       const [res, cfRes] = await Promise.all([
@@ -380,6 +420,11 @@ export class SalesState {
       }).catch(() => {});
     }
 
+    if (!networkStore.effectiveOnline) {
+      await this.loadSalesData(this.selectedBranchId);
+      return;
+    }
+
     try {
       const branchRes = await api.erp.getBranches().catch(() => null);
       const bList = branchRes?.data || (Array.isArray(branchRes) ? branchRes : []);
@@ -420,6 +465,10 @@ export class SalesState {
   }
 
   openVoidModal(trx: any) {
+    if (!networkStore.effectiveOnline) {
+      alertStore.toast("Void transaksi membutuhkan koneksi online", "warning");
+      return;
+    }
     this.transactionToVoid = trx;
     this.voidReason = "";
     this.isVoidModalOpen = true;
@@ -471,6 +520,10 @@ export class SalesState {
   }
 
   handleGoToReturn(trx: any) {
+    if (!networkStore.effectiveOnline) {
+      alertStore.toast("Retur pembeli membutuhkan koneksi online", "warning");
+      return;
+    }
     if (typeof window !== "undefined") {
       goto(`/store/retur?invoice=${encodeURIComponent(trx.invoiceNo || trx.invoiceNumber || "")}`);
     }

@@ -255,3 +255,39 @@ export async function applyDeltaToLocalDb(delta: DeltaSyncPayload): Promise<void
     console.warn("[POS] Gagal menerapkan sync-delta ke IndexedDB:", err);
   }
 }
+
+const POS_PRESYNC_AT_KEY = "apoteku_pos_presync_at";
+let activePreSyncPromise: Promise<void> | null = null;
+
+/**
+ * Sinkronisasi awal katalog POS ke Dexie secara background saat user masuk /store
+ * agar kasir & referensi stok siap dipakai offline meski belum sempat membuka /store/pos.
+ */
+export async function ensureOfflineCatalogPreSynced(branchId?: string): Promise<void> {
+  if (typeof window === "undefined" || !networkStore.effectiveOnline) return;
+  if (activePreSyncPromise) return activePreSyncPromise;
+
+  activePreSyncPromise = (async () => {
+    try {
+      const targetBranch =
+        branchId || localStorage.getItem(POS_CACHED_BRANCH_KEY) || "1";
+      const [prodCount] = await Promise.all([localDb.products.count().catch(() => 0)]);
+      const lastSync = Number(localStorage.getItem(POS_PRESYNC_AT_KEY) || 0);
+      const cachedBranch = localStorage.getItem(POS_CACHED_BRANCH_KEY) || "";
+      const isStale = Date.now() - lastSync > 5 * 60 * 1000;
+
+      if (prodCount === 0 || (targetBranch !== "ALL" && cachedBranch !== targetBranch) || isStale) {
+        const res = await syncBootstrapData(targetBranch);
+        if (res) {
+          localStorage.setItem(POS_PRESYNC_AT_KEY, String(Date.now()));
+        }
+      }
+    } catch {
+      // Non-blocking background pre-sync
+    } finally {
+      activePreSyncPromise = null;
+    }
+  })();
+
+  return activePreSyncPromise;
+}

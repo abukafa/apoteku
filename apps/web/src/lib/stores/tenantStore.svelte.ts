@@ -1,4 +1,5 @@
 import { api } from "$lib/services/api";
+import { networkStore } from "$lib/stores/networkStore.svelte";
 
 export interface BankAccountItem {
   bank: string;
@@ -132,6 +133,10 @@ class TenantStore {
   }
 
   async fetchTenant(force = false): Promise<TenantProfile> {
+    if (!networkStore.effectiveOnline) {
+      this.isInitialized = true;
+      return this.current;
+    }
     if (this.isInitialized && !force) {
       return this.current;
     }

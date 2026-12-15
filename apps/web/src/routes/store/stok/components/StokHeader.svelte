@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Package, Plus, ScanBarcode, Store } from "lucide-svelte";
+  import { Package, Plus, ScanBarcode, Store, Lock } from "lucide-svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
 
   let {
@@ -32,19 +33,30 @@
         <button
           type="button"
           onclick={onOpenQrModal}
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-300 bg-teal-50 hover:bg-teal-100/90 text-teal-800 text-xs font-bold transition-all shadow-xs cursor-pointer"
-          title="Buka Scanner Barcode Cepat di HP atau Komputer"
+          disabled={!networkStore.effectiveOnline}
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-300 bg-teal-50 hover:bg-teal-100/90 disabled:opacity-50 disabled:cursor-not-allowed text-teal-800 text-xs font-bold transition-all shadow-xs cursor-pointer"
+          title={networkStore.effectiveOnline ? "Buka Scanner Barcode Cepat di HP atau Komputer" : "Stok Opname membutuhkan koneksi online"}
         >
-          <ScanBarcode class="w-4 h-4 text-teal-600" />
+          {#if !networkStore.effectiveOnline}
+            <Lock class="w-3.5 h-3.5 text-amber-600" />
+          {:else}
+            <ScanBarcode class="w-4 h-4 text-teal-600" />
+          {/if}
           <span>Stok Opname</span>
         </button>
 
         <button
           type="button"
           onclick={onOpenAddProduct}
-          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
+          disabled={!networkStore.effectiveOnline}
+          title={networkStore.effectiveOnline ? "Tambah Obat Baru" : "Tambah Obat Baru membutuhkan koneksi online"}
+          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-red-600 to-brand-blue-700 hover:from-brand-red-700 hover:to-brand-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
         >
-          <Plus class="w-4 h-4" />
+          {#if !networkStore.effectiveOnline}
+            <Lock class="w-3.5 h-3.5 text-amber-200" />
+          {:else}
+            <Plus class="w-4 h-4" />
+          {/if}
           <span>Tambah Obat Baru</span>
         </button>
       </div>

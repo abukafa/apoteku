@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { LayoutGrid } from "lucide-svelte";
+  import { LayoutGrid, Lock } from "lucide-svelte";
+  import { evaluateOfflineRouteAccess } from "@apoteku/core";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
+  import { alertStore } from "$lib/stores/alertStore.svelte";
 
   const menus = [
     { name: "Penjualan", href: "/store/penjualan", icon: "/img/icon-penjualan.png" },
@@ -23,21 +26,51 @@
 
   <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
     {#each menus as m}
-      <a
-        href={m.href}
-        class="group flex flex-col items-center justify-center p-3.5 rounded-2xl bg-[#f8faff] hover:bg-white border border-blue-100/70 hover:border-blue-300 hover:shadow-md transition-all duration-200 text-center"
-      >
-        <div class="w-12 h-12 flex items-center justify-center mb-2 group-hover:scale-110 transition-transform duration-200">
-          <img
-            src={m.icon}
-            alt={m.name}
-            class="w-full h-full object-contain drop-shadow-sm"
-          />
-        </div>
-        <span class="text-xs font-bold text-slate-700 group-hover:text-[#0c2e7a] transition-colors leading-tight line-clamp-2">
-          {m.name}
-        </span>
-      </a>
+      {@const offlineEval = evaluateOfflineRouteAccess(m.href, networkStore.effectiveOnline)}
+      {#if !offlineEval.allowed}
+        <button
+          type="button"
+          onclick={() =>
+            alertStore.toast({
+              title: "Butuh Koneksi Internet",
+              message: `Menu "${m.name}" membutuhkan koneksi online.`,
+              type: "warning",
+              duration: 2800
+            })}
+          title={`${m.name} membutuhkan koneksi internet`}
+          class="relative flex flex-col items-center justify-center p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 opacity-50 cursor-not-allowed text-center"
+        >
+          <span class="absolute top-2 right-2 inline-flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">
+            <Lock class="w-2.5 h-2.5" />
+          </span>
+          <div class="w-12 h-12 flex items-center justify-center mb-2 grayscale">
+            <img
+              src={m.icon}
+              alt={m.name}
+              class="w-full h-full object-contain drop-shadow-sm"
+            />
+          </div>
+          <span class="text-xs font-bold text-slate-500 leading-tight line-clamp-2">
+            {m.name}
+          </span>
+        </button>
+      {:else}
+        <a
+          href={m.href}
+          class="group flex flex-col items-center justify-center p-3.5 rounded-2xl bg-[#f8faff] hover:bg-white border border-blue-100/70 hover:border-blue-300 hover:shadow-md transition-all duration-200 text-center"
+        >
+          <div class="w-12 h-12 flex items-center justify-center mb-2 group-hover:scale-110 transition-transform duration-200">
+            <img
+              src={m.icon}
+              alt={m.name}
+              class="w-full h-full object-contain drop-shadow-sm"
+            />
+          </div>
+          <span class="text-xs font-bold text-slate-700 group-hover:text-[#0c2e7a] transition-colors leading-tight line-clamp-2">
+            {m.name}
+          </span>
+        </a>
+      {/if}
     {/each}
   </div>
 </div>

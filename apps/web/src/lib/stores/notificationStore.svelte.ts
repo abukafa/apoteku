@@ -1,4 +1,5 @@
 import { api } from "$lib/services/api";
+import { networkStore } from "$lib/stores/networkStore.svelte";
 import { normalizeStoreActionUrl } from "@apoteku/core";
 
 export interface AppNotification {
@@ -62,6 +63,7 @@ class NotificationStore {
    * Mengambil daftar notifikasi dari API backend
    */
   async fetchNotifications(isBackground = false) {
+    if (!networkStore.effectiveOnline) return;
     if (!isBackground) this.isLoading = true;
 
     try {
@@ -175,7 +177,7 @@ class NotificationStore {
     this.stopPolling();
 
     this.pollingTimer = setInterval(() => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && networkStore.effectiveOnline) {
         this.fetchNotifications(true);
       }
     }, intervalMs);

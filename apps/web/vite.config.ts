@@ -41,5 +41,16 @@ export default defineConfig({
       '/health': createBackendProxy(),
       '/uploads': createBackendProxy()
     }
+  },
+  preview: {
+    host: '0.0.0.0',
+    allowedHosts: true,
+    port: 4173,
+    strictPort: false,
+    proxy: {
+      '/api': createBackendProxy(),
+      '/health': createBackendProxy(),
+      '/uploads': createBackendProxy()
+    }
   }
 });

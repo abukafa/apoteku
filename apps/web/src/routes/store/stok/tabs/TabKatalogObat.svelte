@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Package, Edit3, Trash2 } from "lucide-svelte";
+  import { Package, Edit3, Trash2, Lock } from "lucide-svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import SortableTh from "$lib/components/ui/SortableTh.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import { compareTableValues, type SortDirection, type SortState } from "$lib/components/ui/DataTable.types";
   import { formatRupiah } from "@apoteku/core";
   import { getProductTotalStock } from "../utils";
@@ -238,8 +239,11 @@
               <button
                 type="button"
                 onclick={() => onOpenOpname(p.id)}
-                title="Adjust langsung saldo fisik & buku besar obat ini (COMMITTED)"
-                class="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50/70 hover:bg-amber-100 text-amber-900 text-[11px] font-bold transition-all shadow-2xs cursor-pointer"
+                disabled={!networkStore.effectiveOnline}
+                title={networkStore.effectiveOnline
+                  ? "Adjust langsung saldo fisik & buku besar obat ini (COMMITTED)"
+                  : "Penyesuaian stok membutuhkan koneksi online"}
+                class="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50/70 hover:bg-amber-100 disabled:opacity-45 disabled:cursor-not-allowed text-amber-900 text-[11px] font-bold transition-all shadow-2xs cursor-pointer"
               >
                 Adjust
               </button>
@@ -247,8 +251,9 @@
             <button
               type="button"
               onclick={() => onOpenEditProduct(p)}
-              title="Edit Master Obat & Harga"
-              class="p-1.5 rounded-lg border border-slate-200 hover:border-slate-300 hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition-all cursor-pointer"
+              disabled={!networkStore.effectiveOnline}
+              title={networkStore.effectiveOnline ? "Edit Master Obat & Harga" : "Edit Master Obat membutuhkan koneksi online"}
+              class="p-1.5 rounded-lg border border-slate-200 hover:border-slate-300 hover:bg-slate-100 disabled:opacity-45 disabled:cursor-not-allowed text-slate-500 hover:text-slate-800 transition-all cursor-pointer"
               aria-label="Edit {p.name}"
             >
               <Edit3 class="w-3.5 h-3.5" />
@@ -256,8 +261,9 @@
             <button
               type="button"
               onclick={() => onDeleteProduct(p)}
-              title="Hapus / Nonaktifkan Obat"
-              class="p-1.5 rounded-lg border border-slate-200 hover:border-rose-300 hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition-all cursor-pointer"
+              disabled={!networkStore.effectiveOnline}
+              title={networkStore.effectiveOnline ? "Hapus / Nonaktifkan Obat" : "Hapus Obat membutuhkan koneksi online"}
+              class="p-1.5 rounded-lg border border-slate-200 hover:border-rose-300 hover:bg-rose-50 disabled:opacity-45 disabled:cursor-not-allowed text-slate-400 hover:text-rose-600 transition-all cursor-pointer"
               aria-label="Hapus {p.name}"
             >
               <Trash2 class="w-3.5 h-3.5" />
@@ -265,10 +271,13 @@
             <button
               type="button"
               onclick={() => onViewStockCard(p.id)}
-              title="Lihat buku besar mutasi keluar/masuk obat ini"
-              class="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-brand-blue hover:bg-blue-50 text-slate-600 hover:text-brand-blue text-[11px] font-bold transition-all cursor-pointer"
+              title={networkStore.effectiveOnline ? "Lihat buku besar mutasi keluar/masuk obat ini" : "Kartu Stok membutuhkan koneksi online"}
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-brand-blue hover:bg-blue-50 text-slate-600 hover:text-brand-blue text-[11px] font-bold transition-all cursor-pointer {!networkStore.effectiveOnline ? 'opacity-55' : ''}"
             >
-              Kartu Stok
+              {#if !networkStore.effectiveOnline}
+                <Lock class="w-3 h-3 text-amber-500" />
+              {/if}
+              <span>Kartu Stok</span>
             </button>
           </div>
         </td>

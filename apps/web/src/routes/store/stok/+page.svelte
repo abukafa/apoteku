@@ -6,21 +6,27 @@
     Package,
     AlertTriangle,
     ClipboardCheck,
-    Boxes
+    Boxes,
+    Lock,
+    WifiOff
   } from "lucide-svelte";
   import { api } from "$lib/services/api";
   import { mockApi } from "$lib/services/mock-api";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { alertStore } from "$lib/stores/alertStore.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import {
     calculateTotalInventoryValuation,
-    evaluateExpiryStatus
+    evaluateExpiryStatus,
+    getOfflineRoutePolicy,
+    isOfflineTabAllowed
   } from "@apoteku/core";
 
   import type { LedgerEntry, OpnameAdjustmentRecord } from "./types";
   import { getProductTotalStock, parseOpnameHistoryDocs, calcOpnameSummary } from "./utils";
 
+  import OfflineRestrictedScreen from "$lib/components/ui/OfflineRestrictedScreen.svelte";
   import StokHeader from "./components/StokHeader.svelte";
   import StokFeedbackBanner from "./components/StokFeedbackBanner.svelte";
   import StokMetricCards from "./components/StokMetricCards.svelte";
@@ -82,6 +88,7 @@
   });
 
   async function loadDeficitReconciliation() {
+    if (!networkStore.effectiveOnline) return;
     isLoadingDeficitRecon = true;
     try {
       const res = await api.inventory.getDeficitReconciliation(selectedBranchId);
@@ -137,6 +144,7 @@
   }
 
   async function loadStockLedger(productId?: string) {
+    if (!networkStore.effectiveOnline) return;
     try {
       const targetProdId = productId || (activeTab === "kartu_stok" ? selectedProductIdForCard : undefined);
       const res = await api.inventory.getLedger({
@@ -153,12 +161,13 @@
   }
 
   $effect(() => {
-    if (activeTab === "kartu_stok" && selectedBranchId && selectedProductIdForCard) {
+    if (networkStore.effectiveOnline && activeTab === "kartu_stok" && selectedBranchId && selectedProductIdForCard) {
       loadStockLedger(selectedProductIdForCard);
     }
   });
 
   async function loadOpnameHistory() {
+    if (!networkStore.effectiveOnline) return;
     if (!canPerformOpname && !canAdjust) {
       opnameHistory = [];
       pendingOpnameDocs = [];
@@ -194,6 +203,7 @@
   }
 
   async function loadBundles() {
+    if (!networkStore.effectiveOnline) return;
     try {
       const res = await api.erp.getBundles(selectedBranchId);
       if (res?.success) {
@@ -219,13 +229,20 @@
   onMount(async () => {
     selectedBranchId = authStore.getInitialBranchId({ allowAll: false, fallback: "1" });
     await fetchProducts();
-    await Promise.all([
-      loadOpnameHistory(),
-      loadStockLedger(),
-      loadBundles(),
-      loadDeficitReconciliation()
-    ]);
+    if (networkStore.effectiveOnline) {
+      await Promise.all([
+        loadOpnameHistory(),
+        loadStockLedger(),
+        loadBundles(),
+        loadDeficitReconciliation()
+      ]);
+    }
   });
+
+  const stokOfflinePolicy = getOfflineRoutePolicy("/store/stok");
+  let isActiveTabAllowedOffline = $derived(
+    isOfflineTabAllowed("/store/stok", activeTab, networkStore.effectiveOnline)
+  );
 
   // Derived Metrics & Alert Statuses
   let normalizedExpiryDays = $derived(Math.max(1, Math.round(Number(expiryWarningDays) || 90)));
@@ -253,14 +270,29 @@
   let totalItemsCount = $derived(products.length);
   let totalInventoryValue = $derived(calculateTotalInventoryValuation(products));
 
+  function guardOnlineAction(actionName: string): boolean {
+    if (!networkStore.effectiveOnline) {
+      alertStore.toast({
+        title: "Butuh Koneksi Internet",
+        message: `Aksi "${actionName}" dinonaktifkan sementara saat perangkat offline.`,
+        type: "warning",
+        duration: 2800
+      });
+      return false;
+    }
+    return true;
+  }
+
   // Product Actions
   function openAddProductModal() {
+    if (!guardOnlineAction("Tambah Obat Baru")) return;
     editingProductId = null;
     selectedProductForEdit = null;
     isProductModalOpen = true;
   }
 
   function openEditProductModal(prod: any) {
+    if (!guardOnlineAction("Edit Master Obat")) return;
     editingProductId = prod.id;
     selectedProductForEdit = prod;
     isProductModalOpen = true;
@@ -276,6 +308,7 @@
   }
 
   async function handleDeleteProduct(prod: any) {
+    if (!guardOnlineAction("Hapus Obat")) return;
     const isConfirmed = await alertStore.confirm({
       type: "danger",
       title: "Hapus / Nonaktifkan Obat",
@@ -302,12 +335,14 @@
 
   // Opname & Stock Swap Modal Actions
   function openOpnameModal(productId?: string) {
+    if (!guardOnlineAction("Penyesuaian Stok")) return;
     if (!canAdjust) return;
     if (productId) initialOpnameProductId = productId;
     isOpnameModalOpen = true;
   }
 
   function openStockSwapModal(targetProductId?: string) {
+    if (!guardOnlineAction("Tukar Stok")) return;
     if (!canStockSwap) return;
     initialSwapTargetProductId = targetProductId || "";
     isStockSwapModalOpen = true;
@@ -348,7 +383,9 @@
   <StokHeader
     {branches}
     bind:selectedBranchId
-    onOpenQrModal={() => (isQrModalOpen = true)}
+    onOpenQrModal={() => {
+      if (guardOnlineAction("Stok Opname")) isQrModalOpen = true;
+    }}
     onOpenAddProduct={openAddProductModal}
     onBranchChange={handleBranchChange}
   />
@@ -430,11 +467,14 @@
     <button
       type="button"
       onclick={() => (activeTab = "kartu_stok")}
-      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'kartu_stok' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
+      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'kartu_stok' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/stok', 'kartu_stok', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
     >
       <div class="flex items-center gap-2">
         <ArrowUpDown class="w-4 h-4" />
         <span>Kartu Stok</span>
+        {#if !isOfflineTabAllowed('/store/stok', 'kartu_stok', networkStore.effectiveOnline)}
+          <Lock class="w-3 h-3 text-amber-500" />
+        {/if}
       </div>
       {#if activeTab === "kartu_stok"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -444,14 +484,18 @@
     <button
       type="button"
       onclick={() => (activeTab = "paket")}
-      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'paket' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
+      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'paket' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/stok', 'paket', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
     >
       <div class="flex items-center gap-2">
         <Package class="w-4 h-4 text-purple-600" />
         <span>Bundling</span>
-        <span class="px-2 py-0.5 rounded-full text-[10px] {activeTab === 'paket' ? 'bg-purple-100 text-purple-800' : 'bg-slate-100 text-slate-500'}">
-          {bundles.length}
-        </span>
+        {#if !isOfflineTabAllowed('/store/stok', 'paket', networkStore.effectiveOnline)}
+          <Lock class="w-3 h-3 text-amber-500" />
+        {:else}
+          <span class="px-2 py-0.5 rounded-full text-[10px] {activeTab === 'paket' ? 'bg-purple-100 text-purple-800' : 'bg-slate-100 text-slate-500'}">
+            {bundles.length}
+          </span>
+        {/if}
       </div>
       {#if activeTab === "paket"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>
@@ -479,12 +523,14 @@
       <button
         type="button"
         onclick={() => (activeTab = "riwayat_opname")}
-        class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'riwayat_opname' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
+        class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'riwayat_opname' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/stok', 'riwayat_opname', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
       >
         <div class="flex items-center gap-2">
           <ClipboardCheck class="w-4 h-4 text-emerald-600" />
           <span>Opname</span>
-          {#if pendingOpnameDocs.length > 0}
+          {#if !isOfflineTabAllowed('/store/stok', 'riwayat_opname', networkStore.effectiveOnline)}
+            <Lock class="w-3 h-3 text-amber-500" />
+          {:else if pendingOpnameDocs.length > 0}
             <span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-500 text-white font-black animate-pulse">
               {pendingOpnameDocs.length} Pending
             </span>
@@ -503,12 +549,14 @@
     <button
       type="button"
       onclick={() => (activeTab = "rekonsiliasi_minus")}
-      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'rekonsiliasi_minus' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
+      class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'rekonsiliasi_minus' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/stok', 'rekonsiliasi_minus', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
     >
       <div class="flex items-center gap-2">
         <Boxes class="w-4 h-4 text-rose-600" />
         <span>Rekonsiliasi Stok Minus</span>
-        {#if deficitReconItems.length > 0}
+        {#if !isOfflineTabAllowed('/store/stok', 'rekonsiliasi_minus', networkStore.effectiveOnline)}
+          <Lock class="w-3 h-3 text-amber-500" />
+        {:else if deficitReconItems.length > 0}
           <span class="px-2 py-0.5 rounded-full text-[10px] bg-rose-600 text-white font-black animate-pulse">
             {deficitReconItems.length}
           </span>
@@ -525,7 +573,13 @@
   </div>
 
   <!-- TAB BODIES -->
-  {#if activeTab === "katalog"}
+  {#if !isActiveTabAllowedOffline}
+    <OfflineRestrictedScreen
+      isTabOnly={true}
+      title="Tab Membutuhkan Koneksi Internet"
+      reason={stokOfflinePolicy.offlineNoticeReason}
+    />
+  {:else if activeTab === "katalog"}
     <TabKatalogObat
       {products}
       {categories}

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { ShoppingCart, Ban, PauseCircle, ShieldAlert } from "lucide-svelte";
+  import { ShoppingCart, Ban, PauseCircle, ShieldAlert, Lock } from "lucide-svelte";
+  import { isOfflineTabAllowed } from "@apoteku/core";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import type { SalesState } from "../salesController.svelte";
 
   let { sales }: { sales: SalesState } = $props();
@@ -30,14 +32,18 @@
   <button
     type="button"
     onclick={() => sales.handleTabChange("VOID")}
-    class="pb-3 px-3 transition-colors relative whitespace-nowrap cursor-pointer {sales.activeTab === 'VOID' ? 'text-red-700' : 'text-slate-500 hover:text-slate-800'}"
+    class="pb-3 px-3 transition-colors relative whitespace-nowrap cursor-pointer {sales.activeTab === 'VOID' ? 'text-red-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/penjualan', 'VOID', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
   >
     <div class="flex items-center gap-2">
       <Ban class="w-4 h-4 text-red-600" />
       <span>Void (Dibatalkan)</span>
-      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {sales.activeTab === 'VOID' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-slate-100 text-slate-500'}">
-        {sales.voidedSalesCount}
-      </span>
+      {#if !isOfflineTabAllowed('/store/penjualan', 'VOID', networkStore.effectiveOnline)}
+        <Lock class="w-3 h-3 text-amber-500" />
+      {:else}
+        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {sales.activeTab === 'VOID' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-slate-100 text-slate-500'}">
+          {sales.voidedSalesCount}
+        </span>
+      {/if}
     </div>
     {#if sales.activeTab === "VOID"}
       <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-red-600 rounded-full"></div>
@@ -66,14 +72,18 @@
   <button
     type="button"
     onclick={() => sales.handleTabChange("VOID_ITEMS")}
-    class="pb-3 px-3 transition-colors relative whitespace-nowrap cursor-pointer {sales.activeTab === 'VOID_ITEMS' ? 'text-purple-700' : 'text-slate-500 hover:text-slate-800'}"
+    class="pb-3 px-3 transition-colors relative whitespace-nowrap cursor-pointer {sales.activeTab === 'VOID_ITEMS' ? 'text-purple-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/penjualan', 'VOID_ITEMS', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
   >
     <div class="flex items-center gap-2">
       <ShieldAlert class="w-4 h-4 text-purple-600" />
       <span>Item NOL</span>
-      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {sales.activeTab === 'VOID_ITEMS' ? 'bg-purple-50 text-purple-700 border border-purple-200' : 'bg-slate-100 text-slate-500'}">
-        {sales.allVoidedItems.length}
-      </span>
+      {#if !isOfflineTabAllowed('/store/penjualan', 'VOID_ITEMS', networkStore.effectiveOnline)}
+        <Lock class="w-3 h-3 text-amber-500" />
+      {:else}
+        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {sales.activeTab === 'VOID_ITEMS' ? 'bg-purple-50 text-purple-700 border border-purple-200' : 'bg-slate-100 text-slate-500'}">
+          {sales.allVoidedItems.length}
+        </span>
+      {/if}
     </div>
     {#if sales.activeTab === "VOID_ITEMS"}
       <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-purple-600 rounded-full"></div>

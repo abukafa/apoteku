@@ -232,3 +232,76 @@ export function buildVoidedItems(
 
   return records;
 }
+
+/**
+ * Memetakan transaksi antrean Dexie (LocalPendingSale) ke kontrak baris Riwayat Penjualan
+ * agar SalesTable, ModalSalesDetail, dan ThermalReceiptSheet menampilkan item, batch, & harga lengkap saat offline.
+ */
+export function mapPendingSaleToSalesRow(
+  s: any,
+  branches: Array<{ id: string; name?: string }> = [],
+  fallbackBranchName = "Cabang Lokal",
+  fallbackCashierName = "Kasir",
+  defaultBranchId = ""
+) {
+  const p = s?.payload || {};
+  const payMethod = String(p.paymentMethod || "CASH").toUpperCase();
+  const grandTotal = Number(p.grandTotal || 0);
+  const paidAmount = Number(p.cashPaid ?? grandTotal);
+  const rawItems = Array.isArray(p.items) ? p.items : [];
+
+  const normalizedItems = rawItems.map((it: any) => {
+    const qty = Number(it.quantity ?? it.qty ?? 0);
+    const unitPrice = Number(it.unitPrice ?? it.price ?? 0);
+    const firstBatch = Array.isArray(it.batches) && it.batches.length > 0 ? it.batches[0] : null;
+    const isVoided = Boolean(it.isVoided || qty <= 0);
+    return {
+      id: it.id,
+      productId: it.productId,
+      productName: it.name || it.productName || "Obat",
+      unit: it.selectedUnit || it.unit || "PCS",
+      qty,
+      quantity: qty,
+      price: unitPrice,
+      unitPrice,
+      subtotal: Number(it.subtotal ?? qty * unitPrice),
+      batchNo: it.batchNo || firstBatch?.batchNumber || (firstBatch ? "FEFO-LOKAL" : "-"),
+      expDate: it.expDate || firstBatch?.expiryDate || "-",
+      batches: Array.isArray(it.batches) ? it.batches : [],
+      isVoided,
+      originalQty: it.originalQty ?? (isVoided ? 1 : qty),
+      voidReason: it.voidReason || null
+    };
+  });
+
+  const matchedBranch = branches.find((b) => b.id === p.branchId);
+
+  return {
+    id: s.id,
+    invoiceNo: s.invoiceNo,
+    invoiceNumber: s.invoiceNo,
+    branchId: p.branchId || defaultBranchId,
+    branchName: matchedBranch?.name || fallbackBranchName,
+    customerName: p.customerName || p.patientName || "Pelanggan Umum",
+    patientName: p.patientName || "",
+    doctorName: p.doctorName || "",
+    cashierName: p.cashierName || fallbackCashierName,
+    transactionType: p.customerType || "UMUM",
+    paymentMethod: payMethod,
+    paymentStatus: payMethod === "TEMPO" ? "UNPAID" : "PAID",
+    status: p.status || "COMPLETED",
+    subtotal: Number(p.subtotal || grandTotal),
+    discountAmount: Number(p.invoiceDiscount || p.discountAmount || 0),
+    taxAmount: Number(p.taxAmount || 0),
+    tuslahAmount: Number(p.tuslahAmount || 0),
+    embalaseAmount: Number(p.embalaseAmount || 0),
+    grandTotal,
+    paidAmount,
+    changeAmount: Number(p.changeAmount || 0),
+    createdAt: s.createdAt,
+    transactionTime: s.createdAt,
+    itemsCount: normalizedItems.filter((i: any) => !i.isVoided && i.qty > 0).length || normalizedItems.length,
+    items: normalizedItems,
+    isLocalPending: s.synced === 0
+  };
+}

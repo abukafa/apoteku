@@ -14,7 +14,7 @@
     BookOpen,
     FileText,
     CalendarClock,
-    CheckCheck
+    CheckCheck,
   } from "lucide-svelte";
   import { authStore, toCoreRole } from "$lib/stores/authStore.svelte";
   import { notificationStore } from "$lib/stores/notificationStore.svelte";
@@ -184,8 +184,8 @@
     </button>
   </div>
 
-  <!-- RIGHT: Notification, Profile, Date/Time -->
-  <div class="flex items-center gap-3 sm:gap-4">
+  <!-- RIGHT: Network Status, Notification, Profile, Date/Time -->
+  <div class="flex items-center gap-2.5 sm:gap-3.5">
     <!-- Notification Bell Dropdown -->
     <div class="relative">
       <button
@@ -346,18 +346,8 @@
             class="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 text-slate-700 transition-colors"
           >
             <User class="w-4 h-4 text-slate-400" />
-            <span>Profil & Akun Saya</span>
+            <span>Profil Saya</span>
           </a>
-          {#if authStore.can("settings:tenant:edit") || authStore.can("settings:users:manage") || authStore.user?.role === "SUPERADMIN" || authStore.user?.role === "OWNER"}
-            <a
-              href="/store/pengaturan?tab=apotek"
-              onclick={() => (showProfileMenu = false)}
-              class="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 text-slate-700 transition-colors"
-            >
-              <Settings class="w-4 h-4 text-slate-400" />
-              <span>Pengaturan Apotek</span>
-            </a>
-          {/if}
           {#if canOpenManual}
             <a
               href="/store/manual"
@@ -366,6 +356,16 @@
             >
               <BookOpen class="w-4 h-4 text-slate-400" />
               <span>User Manual</span>
+            </a>
+          {/if}
+          {#if authStore.can("settings:tenant:edit") || authStore.can("settings:users:manage") || authStore.user?.role === "SUPERADMIN" || authStore.user?.role === "OWNER"}
+            <a
+              href="/store/pengaturan?tab=apotek"
+              onclick={() => (showProfileMenu = false)}
+              class="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 text-slate-700 transition-colors"
+            >
+              <Settings class="w-4 h-4 text-slate-400" />
+              <span>Pengaturan Apotek</span>
             </a>
           {/if}
           <div class="border-t border-slate-100 my-1"></div>

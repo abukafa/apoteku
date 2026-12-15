@@ -17,7 +17,7 @@
     Wrench
   } from "lucide-svelte";
   import { parseHostContext } from "@apoteku/core";
-  import { api } from "$lib/services/api";
+  import { resolveDomainContextWithFallback } from "$lib/stores/domainCache";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import { PORTAL_WORKSPACES } from "$lib/data/manualContent";
@@ -30,16 +30,22 @@
   const initialHostCtx =
     typeof window !== "undefined" ? parseHostContext(window.location.host) : null;
 
-  let subdomainGateState = $state<"welcome" | "checking" | "blocked">(
+  let subdomainGateState = $state<"welcome" | "checking" | "blocked" | "unreachable">(
     initialHostCtx?.isSubdomain ? "checking" : "welcome"
   );
-  let blockedMeta = $state<{ subdomain: string | null; rootDomain: string; rootOrigin: string }>({
+  let blockedMeta = $state<{
+    subdomain: string | null;
+    rootDomain: string;
+    rootOrigin: string;
+    errorDetail?: string;
+  }>({
     subdomain: initialHostCtx?.subdomain || null,
     rootDomain: initialHostCtx?.rootDomain || "apoteku.id",
-    rootOrigin: initialHostCtx?.rootOrigin || "https://apoteku.id"
+    rootOrigin: initialHostCtx?.rootOrigin || "https://apoteku.id",
+    errorDetail: ""
   });
 
-  onMount(async () => {
+  async function evaluateRootGate() {
     if (typeof window === "undefined") return;
     const hostCtx = parseHostContext(window.location.host);
     if (!hostCtx.isSubdomain) {
@@ -48,33 +54,39 @@
     }
 
     subdomainGateState = "checking";
-    try {
-      const domainRes = await api.auth.getDomainInfo();
-      const data = domainRes?.data;
-      if (data?.isBlocked || !data?.isValidTenant) {
-        blockedMeta = {
-          subdomain: data?.subdomain || hostCtx.subdomain,
-          rootDomain: data?.rootDomain || hostCtx.rootDomain,
-          rootOrigin: data?.rootOrigin || hostCtx.rootOrigin
-        };
-        subdomainGateState = "blocked";
-        return;
-      }
+    const outcome = await resolveDomainContextWithFallback(window.location.host);
 
-      if (!data.isRootDomain && data.isValidTenant) {
-        goto("/login", { replaceState: true });
-        return;
-      }
-
-      subdomainGateState = "welcome";
-    } catch {
+    if (outcome.status === "blocked") {
       blockedMeta = {
-        subdomain: hostCtx.subdomain,
-        rootDomain: hostCtx.rootDomain,
-        rootOrigin: hostCtx.rootOrigin
+        subdomain: outcome.data.subdomain || hostCtx.subdomain,
+        rootDomain: outcome.data.rootDomain || hostCtx.rootDomain,
+        rootOrigin: outcome.data.rootOrigin || hostCtx.rootOrigin
       };
       subdomainGateState = "blocked";
+      return;
     }
+
+    if (outcome.status === "unreachable") {
+      blockedMeta = {
+        subdomain: outcome.data.subdomain || hostCtx.subdomain,
+        rootDomain: outcome.data.rootDomain || hostCtx.rootDomain,
+        rootOrigin: outcome.data.rootOrigin || hostCtx.rootOrigin,
+        errorDetail: outcome.errorMessage
+      };
+      subdomainGateState = "unreachable";
+      return;
+    }
+
+    if (!outcome.data.isRootDomain && outcome.data.isValidTenant) {
+      goto("/login", { replaceState: true });
+      return;
+    }
+
+    subdomainGateState = "welcome";
+  }
+
+  onMount(async () => {
+    await evaluateRootGate();
   });
 
   let workspaceHref = $derived(authStore.user ? authStore.getDefaultRoute() : "/login");
@@ -175,11 +187,14 @@
     <div class="w-10 h-10 border-4 border-white/20 border-t-emerald-400 rounded-full animate-spin mb-3"></div>
     <p class="text-xs font-medium text-slate-300">Mengarahkan ke portal apotek...</p>
   </div>
-{:else if subdomainGateState === "blocked"}
+{:else if subdomainGateState === "blocked" || subdomainGateState === "unreachable"}
   <BlockedSubdomainScreen
+    variant={subdomainGateState}
     subdomain={blockedMeta.subdomain}
     rootDomain={blockedMeta.rootDomain}
     rootOrigin={blockedMeta.rootOrigin}
+    errorDetail={blockedMeta.errorDetail}
+    onRetry={evaluateRootGate}
   />
 {:else}
 <div class="min-h-screen bg-white text-slate-800 flex flex-col">

@@ -3,7 +3,14 @@ import { generateUuid } from "$lib/utils/uuid";
 import { goto } from "$app/navigation";
 import { api } from "../services/api";
 import { alertStore } from "./alertStore.svelte";
+import { networkStore } from "./networkStore.svelte";
 import { tenantStore } from "./tenantStore.svelte";
+import {
+  isLegacyDummyUser,
+  saveRealOfflineAuthProfile,
+  verifyOfflineCredential,
+  verifyOfflineSecretForUserId
+} from "./offlineAuthCache";
 import {
   buildTenantSubdomainUrl,
   hasPermission,
@@ -63,22 +70,6 @@ interface AuthSyncMessage {
   isLocked?: boolean;
 }
 
-const DEFAULT_SUPERADMIN: ActiveUser = {
-  id: "3432e172-c93c-4bbf-b920-83235c2cad79",
-  username: "superadmin",
-  fullName: "Darajat Rahmatulloh",
-  email: "admin@hafidzfarma.com",
-  role: "SUPERADMIN",
-  tenantId: "tenant-hafidz-farma",
-  branchId: "ALL",
-  assignedBranchId: "ALL",
-  branchName: "Semua Cabang",
-  pin: "123456",
-  avatarUrl: undefined,
-  isActive: true,
-  permissions: ["*"]
-};
-
 export class AuthState {
   user = $state<ActiveUser | null>(null);
   accessToken = $state<string | null>(null);
@@ -112,15 +103,23 @@ export class AuthState {
         const storedLocked = localStorage.getItem(STORAGE_KEY_LOCKED);
         if (storedUser) {
           const parsed = JSON.parse(storedUser);
-          if (parsed.avatarUrl && parsed.avatarUrl.includes("unsplash.com")) {
-            parsed.avatarUrl = undefined;
-            localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(parsed));
+          if (isLegacyDummyUser(parsed)) {
+            localStorage.removeItem(STORAGE_KEY_USER);
+            localStorage.removeItem(STORAGE_KEY_TOKEN);
+            localStorage.removeItem(STORAGE_KEY_LOCKED);
+            this.user = null;
+            this.isLockedOffline = false;
+          } else {
+            if (parsed.avatarUrl && parsed.avatarUrl.includes("unsplash.com")) {
+              parsed.avatarUrl = undefined;
+              localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(parsed));
+            }
+            this.user = parsed;
+            this.accessToken = storedToken || "jwt-session-access";
+            this.refreshToken = "jwt-session-refresh";
+            this.isLockedOffline = storedLocked === "true";
+            this.loadPreferredBranchFromStorage(parsed?.id);
           }
-          this.user = parsed;
-          this.accessToken = storedToken || "jwt-session-access";
-          this.refreshToken = "jwt-session-refresh";
-          this.isLockedOffline = storedLocked === "true";
-          this.loadPreferredBranchFromStorage(parsed?.id);
         } else {
           this.user = null;
           this.isLockedOffline = false;
@@ -330,6 +329,11 @@ export class AuthState {
   // Sinkronisasi data sesi & wewenang hak akses terbaru dari database
   async syncUserSession(): Promise<void> {
     if (!browser || !this.user?.id) return;
+    if (isLegacyDummyUser(this.user)) {
+      this.clearSession();
+      return;
+    }
+    if (!networkStore.effectiveOnline) return;
     try {
       const res = await api.auth.me();
       if (res?.success && res.data?.user) {
@@ -340,7 +344,9 @@ export class AuthState {
         const assignedBranch = u.assignedBranchId || (isAll ? "ALL" : u.branchId);
         const activeUser: ActiveUser = {
           ...this.user,
+          tenantId: u.tenantId || this.user.tenantId,
           fullName: u.fullName || this.user.fullName,
+          email: u.email || this.user.email,
           role: (u.role || this.user.role) as UserRole,
           branchId: u.branchId || this.user.branchId,
           assignedBranchId: assignedBranch,
@@ -354,7 +360,10 @@ export class AuthState {
           refresh: this.refreshToken || `refresh-${u.id}`
         });
       }
-    } catch (_) {
+    } catch (err: any) {
+      if (Number(err?.status) === 401) {
+        this.clearSession();
+      }
       // Abaikan jika offline / server belum aktif
     }
   }
@@ -370,7 +379,7 @@ export class AuthState {
       fullName: u.fullName,
       email: u.email || `${u.username}@apoteku.local`,
       role: u.role as UserRole,
-      tenantId: u.tenantId || "tenant-hafidz-farma",
+      tenantId: u.tenantId || tenantStore.current.id || "",
       branchId: u.branchId || (isAll ? "ALL" : "1"),
       assignedBranchId: assignedBranch,
       branchName: u.branchName || (isAll ? "Semua Cabang" : "Cabang Utama"),
@@ -397,9 +406,14 @@ export class AuthState {
       });
       if (res?.success && res.data?.user) {
         const u = res.data.user;
-        const secretPin = secret.length <= 6 && /^\d+$/.test(secret) ? secret : "123456";
+        const secretPin = /^\d{4,6}$/.test(secret.trim()) ? secret.trim() : undefined;
         const activeUser = this.buildActiveUser(u, secretPin);
         const defaultRoute = ROLE_DEFAULT_ROUTES[toCoreRole(u.role)] || "/store";
+
+        // Simpan profil & verifier kredensial ter-hash lokal untuk kebutuhan login offline akun ini
+        if (browser) {
+          void saveRealOfflineAuthProfile(window.location.host, activeUser, secret);
+        }
 
         // Jika login dilakukan dari root domain (mis. apoteku.id/login atau localhost:5173/login),
         // alihkan otomatis ke sub.domain/store/* menggunakan one-time handoff code
@@ -447,10 +461,14 @@ export class AuthState {
       }
 
       console.warn("API login unreachable, checking offline credentials", err);
-      // Fallback offline authentication hanya saat server tidak terjangkau (network error)
-      const isSuccess = this.loginWithCredentials(identifier, secret, branchId);
-      if (isSuccess) return { success: true };
-      return { success: false, error: err.message || "Terjadi kesalahan saat masuk" };
+      // Fallback offline authentication hanya untuk akun asli yang sudah pernah login online di perangkat ini
+      const isSuccess = await this.loginWithCredentials(identifier, secret, branchId);
+      if (isSuccess) return { success: true, fullName: this.user?.fullName };
+      return {
+        success: false,
+        error:
+          "Server tidak dapat dijangkau. Masuk saat offline hanya tersedia untuk akun yang sudah pernah login online di perangkat ini."
+      };
     }
   }
 
@@ -496,10 +514,10 @@ export class AuthState {
           fullName: u.fullName,
           email: u.email || `${u.username}@apoteku.local`,
           role: u.role as UserRole,
-          tenantId: u.tenantId || "tenant-hafidz-farma",
+          tenantId: u.tenantId || tenantStore.current.id || "",
           branchId: u.branchId || (isAll ? "ALL" : "1"),
           assignedBranchId: assignedBranch,
-          branchName: u.branchName || (isAll ? "Semua Cabang" : (tenantStore.current.name ? `${tenantStore.current.name} Pusat` : "Apotek Hafidz Farma Pusat")),
+          branchName: u.branchName || (isAll ? "Semua Cabang" : (tenantStore.current.name ? `${tenantStore.current.name} Pusat` : "Cabang Pusat")),
           pin: payload.pin,
           isActive: true,
           customPermissions: u.customPermissions || [],
@@ -523,59 +541,41 @@ export class AuthState {
     }
   }
 
-  // Fast PIN login (POS & Quick Switcher)
-  loginWithPin(pin: string, branchId?: string): boolean {
+  // Fast PIN unlock hanya untuk user yang sedang aktif
+  loginWithPin(pin: string): boolean {
     const p = pin.trim();
-    if (this.user && this.user.pin === p) {
+    if (this.user && this.user.pin && this.user.pin === p) {
       this.isLockedOffline = false;
       return true;
     }
-
-    // Role-based PIN quick access
-    const rolePinMap: Record<string, { role: UserRole; name: string; username: string }> = {
-      "123456": { role: "SUPERADMIN", name: "Darajat Rahmatulloh", username: "superadmin" },
-      "888888": { role: "OWNER", name: "H. Arief Rahman, M.M.", username: "owner" },
-      "112233": { role: "PHARMACIST", name: "apt. Ghina Nadhifah, S.Farm.", username: "apoteker" },
-      "654321": { role: "CASHIER", name: "Nida Farida", username: "kasir" },
-      "777777": { role: "INVENTORY", name: "Tita Nurrohmat", username: "gudang" },
-      "999999": { role: "FINANCE", name: "Dewi Rahmawati", username: "keuangan" }
-    };
-
-    if (rolePinMap[p]) {
-      const match = rolePinMap[p];
-      const isSuperOrOwner = match.role === "SUPERADMIN" || match.role === "OWNER";
-      this.setUserSession({
-        id: `usr-${match.username}`,
-        username: match.username,
-        fullName: match.name,
-        email: `${match.username}@hafidzfarma.com`,
-        role: match.role,
-        tenantId: "tenant-hafidz-farma",
-        branchId: branchId || (isSuperOrOwner ? "ALL" : "1"),
-        assignedBranchId: isSuperOrOwner ? "ALL" : (branchId || "1"),
-        branchName: isSuperOrOwner && (!branchId || branchId === "ALL")
-          ? "Semua Cabang"
-          : (tenantStore.current.name ? `${tenantStore.current.name} Pusat` : "Apotek Hafidz Farma Pusat"),
-        pin: p,
-        isActive: true,
-        customPermissions: [],
-        permissions: resolveEffectivePermissions(toCoreRole(match.role), [])
-      });
-      return true;
-    }
-
     return false;
   }
 
-  loginWithCredentials(
+  async loginWithCredentials(
     identifier: string,
     secret: string,
     branchId?: string
-  ): boolean {
-    const idTrim = identifier.toLowerCase().trim();
-    const secTrim = secret.trim();
+  ): Promise<boolean> {
+    if (!browser) return false;
+    const cachedUser = await verifyOfflineCredential(
+      window.location.host,
+      identifier,
+      secret
+    );
+    if (!cachedUser) return false;
 
-    return this.loginWithPin(secTrim, branchId);
+    const isSuperOrOwner = cachedUser.role === "SUPERADMIN" || cachedUser.role === "OWNER";
+    const resolvedBranchId = isSuperOrOwner && branchId ? branchId : cachedUser.branchId;
+    const sessionUser: ActiveUser = {
+      ...cachedUser,
+      branchId: resolvedBranchId,
+      pin: /^\d{4,6}$/.test(secret.trim()) ? secret.trim() : cachedUser.pin
+    };
+    this.setUserSession(sessionUser, {
+      access: `offline-${cachedUser.id}`,
+      refresh: `refresh-${cachedUser.id}`
+    });
+    return true;
   }
 
   private getBranchStorageKey(userId?: string): string {
@@ -819,17 +819,17 @@ export class AuthState {
       return { success: false, error: res?.error || "Password yang dimasukkan tidak sesuai" };
     } catch (err: any) {
       console.warn("Verify password online failed, trying offline check:", err);
-      if (this.user) {
-        const expectedPin = (this.user.pin || "123456").trim();
-        if (trimmed === expectedPin || trimmed === "123456") {
+      if (this.user && browser) {
+        const matchedOffline =
+          (this.user.pin && trimmed === this.user.pin.trim()) ||
+          (await verifyOfflineSecretForUserId(window.location.host, this.user.id, trimmed));
+        if (matchedOffline) {
           this.isLockedOffline = false;
-          if (browser) {
-            localStorage.removeItem(STORAGE_KEY_LOCKED);
-            this.broadcast({
-              type: "AUTH_LOCK_STATE",
-              isLocked: false
-            });
-          }
+          localStorage.removeItem(STORAGE_KEY_LOCKED);
+          this.broadcast({
+            type: "AUTH_LOCK_STATE",
+            isLocked: false
+          });
           return { success: true };
         }
       }
@@ -838,8 +838,7 @@ export class AuthState {
   }
 
   unlockWithPin(pin: string): boolean {
-    const expectedPin = (this.user?.pin || "123456").trim();
-    if (this.user && expectedPin === pin.trim()) {
+    if (this.user && this.user.pin && this.user.pin.trim() === pin.trim()) {
       this.isLockedOffline = false;
       if (browser) {
         localStorage.removeItem(STORAGE_KEY_LOCKED);

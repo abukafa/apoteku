@@ -1,81 +1,199 @@
 import { browser } from "$app/environment";
-import { localDb, type LocalPendingSale } from "@apoteku/db/client-indexeddb";
-import { api } from "../services/api.js";
+import {
+  localDb,
+  type LocalPendingSale,
+  type LocalPendingShift
+} from "@apoteku/db/client-indexeddb";
+import { api, pingBackendHealth, setNetworkReachabilityReporter } from "../services/api.js";
 import { alertStore } from "./alertStore.svelte.js";
 import { generateUuid, isValidUuid } from "$lib/utils/uuid";
-
-function normalizeCustomerType(raw: any): "UMUM" | "RESEP" | "GROSIR" | "MEMBER" | "DELIVERY" {
-  if (!raw || typeof raw !== "string") return "UMUM";
-  const s = raw.toUpperCase().trim();
-  if (s.includes("RESEP") || s.includes("PRESCRIPTION")) return "RESEP";
-  if (s.includes("GROSIR") || s.includes("WHOLESALE")) return "GROSIR";
-  if (s.includes("MEMBER")) return "MEMBER";
-  if (s.includes("DELIVERY") || s.includes("ANTAR")) return "DELIVERY";
-  return "UMUM";
-}
-
-function normalizePaymentMethod(raw: any): "CASH" | "QRIS" | "EDC_DEBIT" | "EDC_CREDIT" | "TRANSFER" | "TEMPO" {
-  if (!raw || typeof raw !== "string") return "CASH";
-  const s = raw.toUpperCase().trim();
-  if (s === "QRIS") return "QRIS";
-  if (s === "DEBIT" || s === "EDC_DEBIT") return "EDC_DEBIT";
-  if (s === "CREDIT" || s === "EDC_CREDIT") return "EDC_CREDIT";
-  if (s === "TRANSFER") return "TRANSFER";
-  if (s === "TEMPO") return "TEMPO";
-  return "CASH";
-}
+import {
+  POS_ACTIVE_SHIFT_STORAGE_KEY,
+  evaluateCloseShiftReadiness,
+  groupPendingSalesForSync
+} from "./syncQueueBuilder.js";
 
 export class NetworkState {
   isOnline = $state(true);
+  isBackendReachable = $state(true);
   isSimulatedOffline = $state(false);
   isSyncing = $state(false);
   pendingCount = $state(0);
+  pendingSaleCount = $state(0);
+  pendingShiftCount = $state(0);
   lastSyncTime = $state<string | null>(null);
   syncMessage = $state("");
+  private healthCheckInFlight: Promise<boolean> | null = null;
+  private intervalTick = 0;
 
-  effectiveOnline = $derived(this.isOnline && !this.isSimulatedOffline);
+  effectiveOnline = $derived(this.isOnline && this.isBackendReachable && !this.isSimulatedOffline);
 
   constructor() {
     if (browser) {
       this.isOnline = navigator.onLine;
 
+      setNetworkReachabilityReporter({
+        reportReachable: () => this.markBackendReachable(),
+        reportUnreachable: () => this.markBackendUnreachable()
+      });
+
       window.addEventListener("online", () => {
         this.isOnline = true;
-        this.syncPendingSales();
+        void this.checkBackendHealth().then((ok) => {
+          if (ok && !this.isSimulatedOffline && !this.isSyncing) {
+            this.syncPendingSales();
+          }
+        });
       });
 
       window.addEventListener("offline", () => {
         this.isOnline = false;
       });
 
-      // Refresh pending count from Dexie
-      this.refreshPendingCount();
+      const recheckIfUnreachable = () => {
+        if (this.isOnline && !this.isSimulatedOffline && !this.isBackendReachable) {
+          void this.checkBackendHealth();
+        }
+      };
 
-      // Periodic sync check (every 30s)
+      window.addEventListener("focus", recheckIfUnreachable);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+          recheckIfUnreachable();
+        }
+      });
+
+      // Refresh pending count from Dexie & verifikasi jangkauan server awal
+      this.refreshPendingCount();
+      if (this.isOnline) {
+        void this.checkBackendHealth();
+      }
+
+      // Probe pemulihan koneksi setiap 10 detik saat server unreachable & auto-sync tiap ~30 detik saat online
       setInterval(() => {
-        if (this.effectiveOnline && this.pendingCount > 0 && !this.isSyncing) {
+        this.intervalTick++;
+        if (!this.isBackendReachable && this.isOnline && !this.isSimulatedOffline) {
+          void this.checkBackendHealth();
+          return;
+        }
+        if (this.intervalTick % 3 === 0 && this.effectiveOnline && this.pendingCount > 0 && !this.isSyncing) {
           this.syncPendingSales();
         }
-      }, 30000);
+      }, 10000);
     }
+  }
+
+  markBackendReachable() {
+    const wasUnreachable = !this.isBackendReachable;
+    if (wasUnreachable) {
+      this.isBackendReachable = true;
+      if (browser && this.isOnline && !this.isSimulatedOffline) {
+        window.dispatchEvent(new CustomEvent("apoteku:connection-restored"));
+        if (this.pendingCount > 0 && !this.isSyncing) {
+          this.syncPendingSales();
+        }
+      }
+    }
+  }
+
+  markBackendUnreachable() {
+    if (this.isBackendReachable) {
+      this.isBackendReachable = false;
+    }
+  }
+
+  async checkBackendHealth(): Promise<boolean> {
+    if (!browser || !this.isOnline || this.isSimulatedOffline) return false;
+    if (this.healthCheckInFlight) return this.healthCheckInFlight;
+
+    this.healthCheckInFlight = pingBackendHealth().finally(() => {
+      this.healthCheckInFlight = null;
+    });
+    return this.healthCheckInFlight;
   }
 
   async refreshPendingCount() {
     if (!browser) return;
     try {
-      this.pendingCount = await localDb.pendingSales
-        .where("synced")
-        .equals(0)
-        .count();
+      const [saleCount, shiftCount] = await Promise.all([
+        localDb.pendingSales.where("synced").equals(0).count(),
+        localDb.pendingShifts.where("synced").equals(0).count().catch(() => 0)
+      ]);
+      this.pendingSaleCount = saleCount;
+      this.pendingShiftCount = shiftCount;
+      this.pendingCount = saleCount + shiftCount;
     } catch (err) {
-      console.warn("Failed to query Dexie pendingSales count:", err);
+      console.warn("Failed to query Dexie pending counts:", err);
     }
+  }
+
+  async queueShiftOpen(payload: {
+    localShiftId: string;
+    branchId: string;
+    userId: string;
+    branchShiftId: string;
+    shiftNumber: number;
+    shiftName: string;
+    initialCash: number;
+    notes?: string;
+  }) {
+    if (!browser) return;
+    const item: LocalPendingShift = {
+      id: payload.localShiftId,
+      action: "OPEN",
+      localShiftId: payload.localShiftId,
+      serverShiftId: null,
+      branchId: payload.branchId,
+      userId: payload.userId,
+      branchShiftId: payload.branchShiftId,
+      shiftNumber: payload.shiftNumber,
+      shiftName: payload.shiftName,
+      initialCash: Number(payload.initialCash || 0),
+      notes: payload.notes,
+      createdAt: new Date().toISOString(),
+      synced: 0,
+      retryCount: 0,
+      lastError: null
+    };
+    await localDb.pendingShifts.put(item);
+    await this.refreshPendingCount();
+  }
+
+  async queueShiftClose(payload: {
+    localShiftId: string;
+    serverShiftId?: string | null;
+    branchId: string;
+    userId: string;
+    actualCash: number;
+    notes?: string;
+  }) {
+    if (!browser) return;
+    const item: LocalPendingShift = {
+      id: `${payload.localShiftId}_CLOSE_${Date.now()}`,
+      action: "CLOSE",
+      localShiftId: payload.localShiftId,
+      serverShiftId: payload.serverShiftId || null,
+      branchId: payload.branchId,
+      userId: payload.userId,
+      actualCash: Number(payload.actualCash || 0),
+      notes: payload.notes,
+      createdAt: new Date().toISOString(),
+      synced: 0,
+      retryCount: 0,
+      lastError: null
+    };
+    await localDb.pendingShifts.put(item);
+    await this.refreshPendingCount();
   }
 
   toggleOfflineSimulation() {
     this.isSimulatedOffline = !this.isSimulatedOffline;
     if (!this.isSimulatedOffline && this.isOnline) {
-      this.syncPendingSales();
+      void this.checkBackendHealth().then((ok) => {
+        if (ok && !this.isSyncing) {
+          this.syncPendingSales();
+        }
+      });
     }
   }
 
@@ -123,11 +241,21 @@ export class NetworkState {
           const multiplier = item.multiplier || 1;
           const totalQtyBase = (item.quantity || 1) * multiplier;
 
-          // 1. Potong batch lokal yang dialokasikan FEFO
+          // 1. Potong batch lokal yang dialokasikan FEFO (ter-scope locationId + productId bila tersedia)
+          const itemLocationId = item.locationId || cleanPayload.locationId || null;
           if (item.batches && Array.isArray(item.batches)) {
             for (const b of item.batches) {
               if (b.batchId && b.batchId !== "batch-local-01" && b.batchId !== "PENDING-RECON" && !b.batchId.startsWith("service-")) {
-                const batchRecord = await localDb.batchStocks.where("batchId").equals(b.batchId).first();
+                const candidateBatches =
+                  itemLocationId && item.productId
+                    ? await localDb.batchStocks
+                        .where("[locationId+productId]")
+                        .equals([itemLocationId, item.productId])
+                        .toArray()
+                    : await localDb.batchStocks.where("batchId").equals(b.batchId).toArray();
+                const batchRecord =
+                  candidateBatches.find((rec) => rec.batchId === b.batchId) ||
+                  (await localDb.batchStocks.where("batchId").equals(b.batchId).first());
                 if (batchRecord) {
                   const newQty = Math.max(0, batchRecord.qtyBase - (b.quantity || 0));
                   await localDb.batchStocks.update(batchRecord.id, {
@@ -141,7 +269,13 @@ export class NetworkState {
 
           // 2. Potong saldo total stok cabang lokal
           if (item.productId) {
-            const branchStock = await localDb.branchStocks.where("productId").equals(item.productId).first();
+            const branchStock = itemLocationId
+              ? (await localDb.branchStocks
+                  .where("[locationId+productId]")
+                  .equals([itemLocationId, item.productId])
+                  .first()) ||
+                (await localDb.branchStocks.where("productId").equals(item.productId).first())
+              : await localDb.branchStocks.where("productId").equals(item.productId).first();
             if (branchStock) {
               const newTotal = branchStock.totalQtyBase - totalQtyBase;
               await localDb.branchStocks.put({
@@ -181,18 +315,110 @@ export class NetworkState {
     this.isSyncing = true;
 
     try {
+      // 1. Sinkronkan shift OPEN terlebih dahulu agar transaksi offline terikat ke ID shift DB asli
+      const unsyncedShifts = await localDb.pendingShifts
+        .where("synced")
+        .equals(0)
+        .sortBy("createdAt");
+      const openShifts = unsyncedShifts.filter((s) => s.action === "OPEN");
+      const closeShifts = unsyncedShifts.filter((s) => s.action === "CLOSE");
+      const resolvedShiftMap = new Map<string, string>();
+      let syncedShiftCount = 0;
+
+      // Sertakan pemetaan shift OPEN yang sebelumnya sudah sempat sinkron ke server
+      const previouslySyncedOpenShifts = await localDb.pendingShifts
+        .where("synced")
+        .equals(1)
+        .toArray();
+      for (const prev of previouslySyncedOpenShifts) {
+        if (prev.action === "OPEN" && prev.localShiftId && prev.serverShiftId) {
+          resolvedShiftMap.set(prev.localShiftId, prev.serverShiftId);
+        }
+      }
+
+      for (const sh of openShifts) {
+        try {
+          const openRes = await api.pos.openShift({
+            branchId: sh.branchId,
+            branchShiftId: sh.branchShiftId,
+            shiftNumber: Number(sh.shiftNumber || 1),
+            shiftName: sh.shiftName,
+            initialCash: Number(sh.initialCash || 0),
+            notes: sh.notes
+          });
+          if (openRes?.success && openRes.shift?.id) {
+            const serverShiftId = String(openRes.shift.id);
+            resolvedShiftMap.set(sh.localShiftId, serverShiftId);
+            await localDb.pendingShifts.update(sh.id, {
+              synced: 1,
+              serverShiftId,
+              lastError: null
+            });
+            syncedShiftCount++;
+
+            // Petakan localShiftId -> serverShiftId pada seluruh antrean penjualan & close shift terkait
+            const allUnsyncedSales = await localDb.pendingSales.where("synced").equals(0).toArray();
+            for (const ps of allUnsyncedSales) {
+              if (ps.payload?.cashierShiftId === sh.localShiftId) {
+                ps.payload.cashierShiftId = serverShiftId;
+                await localDb.pendingSales.update(ps.id, { payload: ps.payload });
+              }
+            }
+            for (const cs of closeShifts) {
+              if (cs.localShiftId === sh.localShiftId) {
+                cs.serverShiftId = serverShiftId;
+                await localDb.pendingShifts.update(cs.id, { serverShiftId });
+              }
+            }
+            if (typeof window !== "undefined") {
+              try {
+                const rawActiveShift = localStorage.getItem(POS_ACTIVE_SHIFT_STORAGE_KEY);
+                if (rawActiveShift) {
+                  const parsedShift = JSON.parse(rawActiveShift);
+                  if (parsedShift?.id === sh.localShiftId) {
+                    parsedShift.id = serverShiftId;
+                    localStorage.setItem(POS_ACTIVE_SHIFT_STORAGE_KEY, JSON.stringify(parsedShift));
+                  }
+                }
+              } catch {}
+              window.dispatchEvent(
+                new CustomEvent("apoteku:pos-shift-synced", {
+                  detail: { localShiftId: sh.localShiftId, serverShiftId }
+                })
+              );
+            }
+          } else {
+            await localDb.pendingShifts.update(sh.id, {
+              retryCount: (sh.retryCount || 0) + 1,
+              lastError: openRes?.error || "Gagal sinkron buka shift"
+            });
+          }
+        } catch (shErr: any) {
+          await localDb.pendingShifts.update(sh.id, {
+            retryCount: (sh.retryCount || 0) + 1,
+            lastError: shErr?.message || "Gagal menghubungi server untuk buka shift"
+          });
+        }
+      }
+
       const unsynced = await localDb.pendingSales
         .where("synced")
         .equals(0)
         .toArray();
 
-      if (unsynced.length === 0) {
-        this.pendingCount = 0;
-        this.syncMessage = "Semua transaksi tersinkron";
+      if (unsynced.length === 0 && closeShifts.length === 0) {
+        await this.refreshPendingCount();
+        this.syncMessage =
+          syncedShiftCount > 0
+            ? `${syncedShiftCount} shift offline berhasil disinkronkan`
+            : "Semua transaksi tersinkron";
         if (isManual) {
           alertStore.toast({
             title: "Semua Tersinkron",
-            message: "Seluruh nota kasir sudah tersinkronisasi rapi ke server.",
+            message:
+              syncedShiftCount > 0
+                ? `${syncedShiftCount} shift kasir offline telah tersinkron ke server.`
+                : "Seluruh nota kasir sudah tersinkronisasi rapi ke server.",
             type: "success",
             duration: 2500
           });
@@ -200,279 +426,97 @@ export class NetworkState {
         return;
       }
 
-      this.syncMessage = "Menyinkronkan transaksi offline...";
-      alertStore.toast({
-        title: "Sinkronisasi POS",
-        message: `Menyinkronkan ${unsynced.length} transaksi offline ke server...`,
-        type: "info",
-        isSpinning: true,
-        duration: 2500
-      });
+      if (unsynced.length > 0) {
+        this.syncMessage = "Menyinkronkan transaksi offline...";
+        alertStore.toast({
+          title: "Sinkronisasi POS",
+          message: `Menyinkronkan ${unsynced.length} transaksi offline ke server...`,
+          type: "info",
+          isSpinning: true,
+          duration: 2500
+        });
+      }
 
-      // Convert unsynced items to backend SyncSalesRequestPayload format
-      const branchId =
-        unsynced[0].payload.branchId || "01931818-8000-7000-8000-000000000002";
-      const cashierShiftId =
-        unsynced[0].payload.cashierShiftId ||
-        "01931818-8000-7000-8000-000000000005";
-
-      const transactions = unsynced.map((u) => {
-        const p = u.payload;
-
-        // Pecah (split) item per nomor batch hasil alokasi FEFO
-        const trxItems: any[] = [];
-
-        for (const it of (p.items || [])) {
-          const itemLocationId =
-            it.locationId && !it.locationId.startsWith("01931818-8000")
-              ? it.locationId
-              : p.locationId && !p.locationId.startsWith("01931818-8000")
-              ? p.locationId
-              : null;
-          const mult = it.multiplier || 1;
-          const uPrice = it.unitPrice || 0;
-          const dosage = it.dosageInstruction || it.dosageRules || it.dosage || null;
-          const isServiceItem = Boolean(
-            it.sku === "SYS-JASA" ||
-            String(it.productId || "").startsWith("srv-") ||
-            String(it.productId || "").startsWith("service-")
-          );
-          const isItemVoided = Boolean(it.isVoided || Number(it.quantity || 0) <= 0);
-          const origQty = it.originalQty && Number(it.originalQty) > 0 ? Number(it.originalQty) : (it.quantity > 0 ? it.quantity : 1);
-          const vReason = it.voidReason || (isItemVoided ? "Dinolkan di keranjang kasir" : null);
-
-          // 1. KASUS KHUSUS: Baris obat dinolkan / di-void di keranjang kasir (Log Audit Fraud Prevention)
-          if (isItemVoided) {
-            trxItems.push({
-              id: generateUuid(),
-              productId: it.productId,
-              sku: it.sku,
-              productName: it.name,
-              isService: isServiceItem,
-              batchId: null,
-              locationId: itemLocationId,
-              unitName: it.selectedUnit || (isServiceItem ? "Tindakan" : "Tablet"),
-              conversionFactor: mult,
-              qty: 0,
-              qtyBase: 0,
-              unitPrice: uPrice,
-              discountPercent: it.discountPercent || 0,
-              discountAmount: 0,
-              subtotal: 0,
-              dosageRules: dosage,
-              isVoided: true,
-              originalQty: origQty,
-              voidReason: vReason
-            });
-            continue;
-          }
-
-          // 1b. KASUS KHUSUS: Virtual Service Item (Biaya Jasa & Tindakan Klinik — tanpa potongan stok)
-          if (isServiceItem) {
-            trxItems.push({
-              id: generateUuid(),
-              productId: it.productId,
-              sku: it.sku || "SYS-JASA",
-              productName: it.name || "Biaya Jasa & Tindakan",
-              isService: true,
-              batchId: "service-jasa",
-              locationId: itemLocationId,
-              unitName: it.selectedUnit || "Tindakan",
-              conversionFactor: 1,
-              qty: it.quantity || 1,
-              qtyBase: it.quantity || 1,
-              unitPrice: uPrice,
-              discountPercent: it.discountPercent || 0,
-              discountAmount: it.discountAmount || 0,
-              subtotal: it.subtotal || Math.round((it.quantity || 1) * uPrice) - (it.discountAmount || 0),
-              dosageRules: dosage,
-              isVoided: false,
-              originalQty: null,
-              voidReason: null
-            });
-            continue;
-          }
-
-          // 2. KASUS NORMAL: Item aktif dengan kuantitas > 0
-          const expectedTotalBase = (it.quantity || 1) * mult;
-
-          if (
-            it.batches &&
-            it.batches.length === 1 &&
-            (!it.batches[0].batchId || it.batches[0].batchId === "batch-local-01")
-          ) {
-            // Kasus single batch lokal/fallback: gunakan kuantitas utuh yang dibeli kasir
-            trxItems.push({
-              id: generateUuid(),
-              productId: it.productId,
-              batchId: null,
-              locationId: itemLocationId,
-              unitName: it.selectedUnit || "Tablet",
-              conversionFactor: mult,
-              qty: it.quantity || 1,
-              qtyBase: expectedTotalBase,
-              unitPrice: uPrice,
-              discountPercent: it.discountPercent || 0,
-              discountAmount: it.discountAmount || 0,
-              subtotal: it.subtotal || Math.round((it.quantity || 1) * uPrice),
-              dosageRules: dosage,
-              isVoided: false,
-              originalQty: null,
-              voidReason: null
-            });
-          } else if (it.batches && it.batches.length > 0) {
-            let totalBatchQtyBase = 0;
-            for (const b of it.batches) {
-              const batchQtyBase = b.quantity || 0;
-              if (batchQtyBase > 0) {
-                totalBatchQtyBase += batchQtyBase;
-                const itemQty = batchQtyBase / mult;
-                const batchSubtotal = Math.round(itemQty * uPrice);
-                trxItems.push({
-                  id: generateUuid(),
-                  productId: it.productId,
-                  batchId: b.batchId && b.batchId !== "batch-local-01" ? b.batchId : null,
-                  locationId: itemLocationId,
-                  unitName: it.selectedUnit || "Tablet",
-                  conversionFactor: mult,
-                  qty: itemQty,
-                  qtyBase: batchQtyBase,
-                  unitPrice: uPrice,
-                  discountPercent: it.discountPercent || 0,
-                  discountAmount: it.discountAmount || 0,
-                  subtotal: batchSubtotal,
-                  dosageRules: dosage,
-                  isVoided: false,
-                  originalQty: null,
-                  voidReason: null
-                });
-              }
-            }
-
-            // Jika total batch masih di bawah kebutuhan kasir (stok batch habis / defisit offline),
-            // tambahkan sisa kekurangan sebagai unbatched agar total QTY yang dibeli tetap utuh
-            if (expectedTotalBase > totalBatchQtyBase) {
-              const deficitBase = expectedTotalBase - totalBatchQtyBase;
-              const deficitQty = deficitBase / mult;
-              const deficitSubtotal = Math.round(deficitQty * uPrice);
-
-              trxItems.push({
-                id: generateUuid(),
-                productId: it.productId,
-                batchId: null,
-                locationId: itemLocationId,
-                unitName: it.selectedUnit || "Tablet",
-                conversionFactor: mult,
-                qty: deficitQty,
-                qtyBase: deficitBase,
-                unitPrice: uPrice,
-                discountPercent: it.discountPercent || 0,
-                discountAmount: it.discountAmount || 0,
-                subtotal: deficitSubtotal,
-                dosageRules: dosage,
-                isVoided: false,
-                originalQty: null,
-                voidReason: null
-              });
-            }
-          } else {
-            const singleQtyBase = (it.quantity || 1) * mult;
-            trxItems.push({
-              id: generateUuid(),
-              productId: it.productId,
-              batchId: null,
-              locationId: itemLocationId,
-              unitName: it.selectedUnit || "Tablet",
-              conversionFactor: mult,
-              qty: it.quantity !== undefined ? it.quantity : 1,
-              qtyBase: singleQtyBase,
-              unitPrice: uPrice,
-              discountPercent: it.discountPercent || 0,
-              discountAmount: it.discountAmount || 0,
-              subtotal: it.subtotal || 0,
-              dosageRules: dosage,
-              isVoided: false,
-              originalQty: null,
-              voidReason: null
-            });
-          }
-        }
-
-        return {
-          id: u.id,
-          invoiceNo: u.invoiceNo,
-          status: (p.status || "COMPLETED") as
-            | "COMPLETED"
-            | "VOID"
-            | "HOLD"
-            | "DRAFT"
-            | "PARKED"
-            | "CANCELLED",
-          cashierUserId:
-            p.cashierId || "01931818-8000-7000-8000-000000000003",
-          customerType: normalizeCustomerType(p.customerType),
-          customerId: p.customerId || null,
-          patientName: p.patientName || p.customerName || null,
-          doctorName: p.doctorName || null,
-          deliveryAddress: p.deliveryAddress || p.deliveryRecipientAddress || null,
-          deliveryPhone: p.deliveryRecipientPhone || p.deliveryPhone || null,
-          notes: p.notes || null,
-          shippingCost: Number(p.shippingCost || 0),
-          shippingCourier: p.shippingCourier || p.deliveryCourier || null,
-          serviceFee: Number(p.serviceFee || 0),
-          serviceFeeNote: p.serviceFeeNote || null,
-          paymentMethod: normalizePaymentMethod(p.paymentMethod),
-          subtotal: Number(p.subtotal || 0),
-          discountPercent: Number(p.discountPercent || 0),
-          discountAmount: Number(p.invoiceDiscount || p.discountAmount || 0),
-          taxPercent: Number(p.taxPercent || 11),
-          taxAmount: Number(p.taxAmount || 0),
-          tuslahAmount: Number(p.tuslahAmount || 0),
-          embalaseAmount: Number(p.embalaseAmount || 0),
-          grandTotal: Number(p.grandTotal || 0),
-          paidAmount:
-            p.paymentMethod === "TEMPO"
-              ? Number(p.cashPaid !== undefined && p.cashPaid !== null ? p.cashPaid : 0)
-              : p.paymentMethod === "QRIS"
-              ? Number(p.grandTotal || 0)
-              : Number(p.cashPaid ?? p.grandTotal ?? 0),
-          changeAmount: Number(p.changeAmount || 0),
-          createdAt: u.createdAt,
-          items: trxItems
-        };
-      });
-
-      const syncRes = await api.pos.syncSales({
-        branchId,
-        cashierShiftId,
-        transactions
-      });
-
-      const resultList: Array<any> = Array.isArray(syncRes?.results) ? syncRes.results : [];
-      const resultByClientId = new Map(resultList.map((r) => [r.clientTransactionId, r]));
-
+      // 2. Kelompokkan dan sinkronkan pendingSales per (branchId, cashierShiftId)
+      const groups = groupPendingSalesForSync(unsynced, resolvedShiftMap);
       let syncedOkCount = 0;
       let failedSyncCount = 0;
       let firstErrorMessage = "";
+      let lastSyncedBranchId = unsynced[0]?.payload?.branchId || "";
 
-      // Hanya tandai synced = 1 jika server benar-benar mengonfirmasi tersimpan
-      for (const item of unsynced) {
-        const resItem = resultByClientId.get(item.id);
-        const isConfirmed = resItem
-          ? resItem.status === "SYNCED" || resItem.status === "ALREADY_EXISTS" || resItem.status === "CANCELLED"
-          : syncRes?.success !== false;
+      for (const grp of groups) {
+        if (grp.blockedByUnsyncedShift) {
+          failedSyncCount += grp.items.length;
+          if (!firstErrorMessage) {
+            firstErrorMessage = "Menunggu shift kasir offline tersinkron lebih dulu";
+          }
+          continue;
+        }
 
-        if (isConfirmed) {
-          await localDb.pendingSales.update(item.id, { synced: 1, lastError: null });
-          syncedOkCount++;
-        } else {
-          failedSyncCount++;
-          const errMsg = resItem?.errorMessage || syncRes?.error || "Gagal menyimpan transaksi di server";
-          if (!firstErrorMessage) firstErrorMessage = errMsg;
-          await localDb.pendingSales.update(item.id, {
-            synced: 0,
-            retryCount: (item.retryCount || 0) + 1,
-            lastError: errMsg
+        const syncRes = await api.pos.syncSales({
+          branchId: grp.branchId,
+          cashierShiftId: grp.cashierShiftId,
+          transactions: grp.transactions
+        });
+
+        const resultList: Array<any> = Array.isArray(syncRes?.results) ? syncRes.results : [];
+        const resultByClientId = new Map(resultList.map((r) => [r.clientTransactionId, r]));
+
+        for (const item of grp.items) {
+          const resItem = resultByClientId.get(item.id);
+          const isConfirmed = resItem
+            ? resItem.status === "SYNCED" || resItem.status === "ALREADY_EXISTS" || resItem.status === "CANCELLED"
+            : syncRes?.success !== false;
+
+          if (isConfirmed) {
+            await localDb.pendingSales.update(item.id, { synced: 1, lastError: null });
+            syncedOkCount++;
+            lastSyncedBranchId = grp.branchId;
+          } else {
+            failedSyncCount++;
+            const errMsg = resItem?.errorMessage || syncRes?.error || "Gagal menyimpan transaksi di server";
+            if (!firstErrorMessage) firstErrorMessage = errMsg;
+            await localDb.pendingSales.update(item.id, {
+              synced: 0,
+              retryCount: (item.retryCount || 0) + 1,
+              lastError: errMsg
+            });
+          }
+        }
+      }
+
+      // 3. Sinkronkan event CLOSE shift HANYA jika tidak ada lagi pendingSales milik shift tsb
+      const remainingUnsyncedSales = await localDb.pendingSales
+        .where("synced")
+        .equals(0)
+        .toArray();
+      for (const cs of closeShifts) {
+        const readiness = evaluateCloseShiftReadiness(cs, remainingUnsyncedSales, resolvedShiftMap);
+        if (!readiness.ready || !readiness.targetServerShiftId) {
+          continue;
+        }
+        try {
+          const closeRes = await api.pos.closeShift(readiness.targetServerShiftId, {
+            actualCash: Number(cs.actualCash || 0),
+            notes: cs.notes
+          });
+          if (closeRes?.success !== false) {
+            await localDb.pendingShifts.update(cs.id, {
+              synced: 1,
+              serverShiftId: readiness.targetServerShiftId,
+              lastError: null
+            });
+            syncedShiftCount++;
+          } else {
+            await localDb.pendingShifts.update(cs.id, {
+              retryCount: (cs.retryCount || 0) + 1,
+              lastError: closeRes?.error || "Gagal sinkron tutup shift"
+            });
+          }
+        } catch (closeErr: any) {
+          await localDb.pendingShifts.update(cs.id, {
+            retryCount: (cs.retryCount || 0) + 1,
+            lastError: closeErr?.message || "Gagal menghubungi server saat tutup shift"
           });
         }
       }
@@ -481,7 +525,7 @@ export class NetworkState {
       if (failedSyncCount > 0) {
         this.syncMessage = `${failedSyncCount} transaksi gagal disinkronkan (${firstErrorMessage})`;
         alertStore.toast({
-          title: "Sinkronisasi Gagal",
+          title: "Sinkronisasi Tertunda",
           message: `${failedSyncCount} nota belum masuk ke server: ${firstErrorMessage}`,
           type: "warning",
           duration: 6000
@@ -492,7 +536,7 @@ export class NetworkState {
         if (syncedOkCount > 0 && typeof window !== "undefined") {
           window.dispatchEvent(
             new CustomEvent("apoteku:pos-sales-synced", {
-              detail: { branchId, syncedOkCount }
+              detail: { branchId: lastSyncedBranchId, syncedOkCount }
             })
           );
         }
@@ -505,7 +549,7 @@ export class NetworkState {
       }
     } catch (err: any) {
       console.warn("[NetworkStore] Sync error:", err);
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
+      if ((typeof navigator !== "undefined" && !navigator.onLine) || !this.isBackendReachable) {
         this.syncMessage = "Koneksi offline: Transaksi tersimpan aman di Lokal";
         alertStore.toast({
           title: "Mode Offline",

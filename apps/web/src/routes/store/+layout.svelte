@@ -8,8 +8,15 @@
   import Sidebar from "$lib/components/Sidebar.svelte";
   import Navbar from "$lib/components/Navbar.svelte";
   import BlockedSubdomainScreen from "$lib/components/ui/BlockedSubdomainScreen.svelte";
-  import { api } from "$lib/services/api";
-  import { canAccessRoute, parseHostContext, type UserRole as CoreUserRole } from "@apoteku/core";
+  import OfflineRestrictedScreen from "$lib/components/ui/OfflineRestrictedScreen.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
+  import { ensureOfflineCatalogPreSynced } from "./pos/catalogSync";
+  import {
+    canAccessRoute,
+    evaluateOfflineRouteAccess,
+    parseHostContext,
+    type UserRole as CoreUserRole
+  } from "@apoteku/core";
 
   let { children } = $props();
   let isMobileOpen = $state(false);
@@ -57,15 +64,17 @@
     if (typeof window !== "undefined") {
       const hostCtx = parseHostContext(window.location.host);
       if (hostCtx.isSubdomain) {
-        api.auth
-          .getDomainInfo()
-          .then((res) => {
-            if (res?.data?.isBlocked || !res?.data?.isValidTenant) {
+        import("$lib/stores/domainCache")
+          .then(({ resolveDomainContextWithFallback }) =>
+            resolveDomainContextWithFallback(window.location.host)
+          )
+          .then((outcome) => {
+            if (outcome.status === "blocked") {
               blockedDomain = {
                 blocked: true,
-                subdomain: res?.data?.subdomain || hostCtx.subdomain,
-                rootDomain: res?.data?.rootDomain || hostCtx.rootDomain,
-                rootOrigin: res?.data?.rootOrigin || hostCtx.rootOrigin
+                subdomain: outcome.data.subdomain || hostCtx.subdomain,
+                rootDomain: outcome.data.rootDomain || hostCtx.rootDomain,
+                rootOrigin: outcome.data.rootOrigin || hostCtx.rootOrigin
               };
             }
           })
@@ -74,10 +83,18 @@
     }
 
     const bootstrapStoreSession = () => {
-      tenantStore.fetchTenant(true);
+      if (networkStore.effectiveOnline) {
+        tenantStore.fetchTenant(true);
+        if (authStore.user) {
+          authStore.syncUserSession();
+          notificationStore.fetchNotifications();
+          if (authStore.canAny(["pos:access", "pos:checkout", "inventory:read"])) {
+            const branchId = authStore.getInitialBranchId({ allowAll: false, fallback: "" });
+            ensureOfflineCatalogPreSynced(branchId || undefined);
+          }
+        }
+      }
       if (authStore.user) {
-        authStore.syncUserSession();
-        notificationStore.fetchNotifications();
         notificationStore.startPolling(60000);
       }
     };
@@ -103,17 +120,37 @@
     }
 
     const onFocus = () => {
-      if (authStore.user) {
+      if (authStore.user && networkStore.effectiveOnline) {
         authStore.syncUserSession();
       }
     };
+    const onBackOnline = () => {
+      if (authStore.user && networkStore.effectiveOnline) {
+        tenantStore.fetchTenant(true);
+        notificationStore.fetchNotifications(true);
+        authStore.syncUserSession();
+        if (authStore.canAny(["pos:access", "pos:checkout", "inventory:read"])) {
+          const branchId = authStore.getInitialBranchId({ allowAll: false, fallback: "" });
+          ensureOfflineCatalogPreSynced(branchId || undefined);
+        }
+      }
+    };
     window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onBackOnline);
+    window.addEventListener("apoteku:connection-restored", onBackOnline);
 
     return () => {
       notificationStore.stopPolling();
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onBackOnline);
+      window.removeEventListener("apoteku:connection-restored", onBackOnline);
     };
   });
+
+  // Evaluasi kebijakan akses offline terpusat (@apoteku/core)
+  let offlineAccess = $derived(
+    evaluateOfflineRouteAccess($page.url.pathname, networkStore.effectiveOnline)
+  );
 
   // Standalone routes without sidebar and top navbar inside /store: /store/stok/opname and /store/pos (if permitted)
   let isStandaloneRoute = $derived(
@@ -161,7 +198,16 @@
   />
 {:else if isStandaloneRoute}
   <!-- UNBOUND STANDALONE FULLSCREEN LAYOUT (POS KASIR FULL SCREEN & OPNAME QR) -->
-  {@render children()}
+  {#if !offlineAccess.allowed}
+    <div class="min-h-screen bg-[#f0f4f9] flex items-center justify-center p-4">
+      <OfflineRestrictedScreen
+        title={offlineAccess.policy.offlineNoticeTitle}
+        reason={offlineAccess.policy.offlineNoticeReason}
+      />
+    </div>
+  {:else}
+    {@render children()}
+  {/if}
 {:else}
   <!-- AUTHENTICATED STORE APPLICATION SHELL -->
   <div class="min-h-screen bg-[#f0f4f9] text-slate-800 font-sans flex">
@@ -179,7 +225,14 @@
 
       <!-- STANDARD DASHBOARD / ERP PADDING -->
       <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">
-        {@render children()}
+        {#if !offlineAccess.allowed}
+          <OfflineRestrictedScreen
+            title={offlineAccess.policy.offlineNoticeTitle}
+            reason={offlineAccess.policy.offlineNoticeReason}
+          />
+        {:else}
+          {@render children()}
+        {/if}
       </main>
     </div>
   </div>

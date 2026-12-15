@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { FileText, X, Ban, Stethoscope, Printer, RotateCcw } from "lucide-svelte";
+  import { FileText, X, Ban, Stethoscope, Printer, RotateCcw, Lock } from "lucide-svelte";
   import { portal } from "$lib/actions/portal";
   import { formatRupiah } from "@apoteku/core";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import type { SalesState } from "../salesController.svelte";
 
   let { sales }: { sales: SalesState } = $props();
@@ -209,9 +210,15 @@
                 sales.isDetailModalOpen = false;
                 sales.handleGoToReturn(sales.selectedTransaction);
               }}
-              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold transition-colors cursor-pointer"
+              disabled={!networkStore.effectiveOnline}
+              title={networkStore.effectiveOnline ? "Ajukan Refund / Retur" : "Retur membutuhkan koneksi online"}
+              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 disabled:opacity-45 disabled:cursor-not-allowed text-amber-800 text-xs font-bold transition-colors cursor-pointer"
             >
-              <RotateCcw class="w-4 h-4 text-amber-600" />
+              {#if !networkStore.effectiveOnline}
+                <Lock class="w-3.5 h-3.5 text-amber-600" />
+              {:else}
+                <RotateCcw class="w-4 h-4 text-amber-600" />
+              {/if}
               <span>Refund / Retur</span>
             </button>
           {/if}
@@ -223,9 +230,15 @@
                 sales.isDetailModalOpen = false;
                 sales.openVoidModal(sales.selectedTransaction);
               }}
-              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition-colors cursor-pointer"
+              disabled={!networkStore.effectiveOnline}
+              title={networkStore.effectiveOnline ? "Batalkan Nota (Void)" : "Void transaksi membutuhkan koneksi online"}
+              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 disabled:opacity-45 disabled:cursor-not-allowed text-red-700 text-xs font-bold transition-colors cursor-pointer"
             >
-              <Ban class="w-4 h-4 text-red-600" />
+              {#if !networkStore.effectiveOnline}
+                <Lock class="w-3.5 h-3.5 text-red-500" />
+              {:else}
+                <Ban class="w-4 h-4 text-red-600" />
+              {/if}
               <span>Batalkan Nota (Void)</span>
             </button>
           {/if}

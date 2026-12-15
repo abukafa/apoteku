@@ -95,6 +95,42 @@ function humanizeApiError(status: number, statusText: string, errorText: string)
   return new Error(`API ${status} [${statusText}]: ${errorText}`);
 }
 
+export type NetworkReachabilityReporter = {
+  reportReachable: () => void;
+  reportUnreachable: () => void;
+};
+
+let reachabilityReporter: NetworkReachabilityReporter | null = null;
+
+export function setNetworkReachabilityReporter(reporter: NetworkReachabilityReporter | null) {
+  reachabilityReporter = reporter;
+}
+
+export async function pingBackendHealth(timeoutMs = 3500): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${API_BASE_URL}/health`, {
+      method: "GET",
+      cache: "no-store",
+      signal: controller.signal
+    });
+    if (res.ok) {
+      reachabilityReporter?.reportReachable();
+      return true;
+    }
+    if (res.status >= 500) {
+      reachabilityReporter?.reportUnreachable();
+    }
+    return false;
+  } catch {
+    reachabilityReporter?.reportUnreachable();
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   options: ApiFetchOptions = {}
@@ -119,18 +155,38 @@ export async function apiFetch<T>(
   const method = (rest.method || "GET").toUpperCase();
   const canRetryTransient = method === "GET" || method === "PUT" || method === "HEAD" || method === "OPTIONS";
 
-  let res = await fetch(url, {
-    ...rest,
-    headers: reqHeaders
-  });
+  const performFetch = async (): Promise<Response> => {
+    try {
+      return await fetch(url, {
+        ...rest,
+        headers: reqHeaders
+      });
+    } catch (err: any) {
+      const isCallerAborted = Boolean(
+        (rest.signal && rest.signal.aborted) || err?.name === "AbortError"
+      );
+      if (!isCallerAborted) {
+        reachabilityReporter?.reportUnreachable();
+      }
+      throw err;
+    }
+  };
+
+  let res = await performFetch();
 
   // Auto-retry 1x untuk gangguan gateway sementara (502/503/504 seperti stale keep-alive / ERR_NGROK_3004)
   if (!res.ok && canRetryTransient && (res.status === 502 || res.status === 503 || res.status === 504)) {
     await new Promise((r) => setTimeout(r, 350));
-    res = await fetch(url, {
-      ...rest,
-      headers: reqHeaders
-    });
+    res = await performFetch();
+  }
+
+  if (res.status === 502 || res.status === 503 || res.status === 504) {
+    reachabilityReporter?.reportUnreachable();
+  } else if (res.status < 500) {
+    reachabilityReporter?.reportReachable();
+  } else if (!res.headers.get("content-type")?.includes("application/json")) {
+    // Proxy lokal (vite preview / reverse proxy) sering mengembalikan 500 non-JSON saat backend mati
+    void pingBackendHealth();
   }
 
   if (!res.ok) {

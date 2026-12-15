@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { Stethoscope } from "lucide-svelte";
+  import { Stethoscope, Lock } from "lucide-svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
+  import { alertStore } from "$lib/stores/alertStore.svelte";
 
   let {
     heldCartsCount = 0,
@@ -75,10 +77,28 @@
 
     <button
       type="button"
-      onclick={onF5}
-      class="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] border border-slate-200 flex items-center gap-1 cursor-pointer"
+      onclick={() => {
+        if (!networkStore.effectiveOnline) {
+          alertStore.toast({
+            title: "Butuh Koneksi Internet",
+            message: "Input Kas Keluar (F5) dinonaktifkan sementara saat perangkat offline.",
+            type: "warning",
+            duration: 2800
+          });
+          return;
+        }
+        onF5();
+      }}
+      title={networkStore.effectiveOnline ? "Input Kas Keluar (F5)" : "Kas Keluar membutuhkan koneksi internet"}
+      class="px-2 py-1 rounded-md border font-bold text-[11px] flex items-center gap-1 {networkStore.effectiveOnline
+        ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200 cursor-pointer'
+        : 'bg-slate-100 text-slate-400 border-slate-200 opacity-55 cursor-not-allowed'}"
     >
-      <kbd class="font-mono text-[9px] bg-white px-1 py-0.2 rounded border">F5</kbd>
+      {#if !networkStore.effectiveOnline}
+        <Lock class="w-3 h-3 text-amber-500" />
+      {:else}
+        <kbd class="font-mono text-[9px] bg-white px-1 py-0.2 rounded border">F5</kbd>
+      {/if}
       <span>Kas Keluar</span>
     </button>
 
@@ -111,14 +131,32 @@
       <span>Pasien</span>
     </button>
 
-    <a
-      href="/store/retur"
-      class="px-2 py-1 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-700 font-bold text-[11px] border border-slate-200 flex items-center gap-1 cursor-pointer"
-      title="Buka Halaman Retur Penjualan (F9)"
-    >
-      <kbd class="font-mono text-[9px] bg-white px-1 py-0.2 rounded border">F9</kbd>
-      <span>Retur</span>
-    </a>
+    {#if networkStore.effectiveOnline}
+      <a
+        href="/store/retur"
+        class="px-2 py-1 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-700 font-bold text-[11px] border border-slate-200 flex items-center gap-1 cursor-pointer"
+        title="Buka Halaman Retur Penjualan (F9)"
+      >
+        <kbd class="font-mono text-[9px] bg-white px-1 py-0.2 rounded border">F9</kbd>
+        <span>Retur</span>
+      </a>
+    {:else}
+      <button
+        type="button"
+        onclick={() =>
+          alertStore.toast({
+            title: "Butuh Koneksi Internet",
+            message: "Modul Retur Penjualan dinonaktifkan sementara saat offline.",
+            type: "warning",
+            duration: 2800
+          })}
+        title="Retur penjualan membutuhkan koneksi internet"
+        class="px-2 py-1 rounded-md bg-slate-100 text-slate-400 font-bold text-[11px] border border-slate-200 flex items-center gap-1 opacity-60 cursor-not-allowed"
+      >
+        <Lock class="w-3 h-3 text-amber-500" />
+        <span>Retur</span>
+      </button>
+    {/if}
 
     <button
       type="button"

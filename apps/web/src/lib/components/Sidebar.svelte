@@ -23,11 +23,15 @@
     Cloud,
     ShieldCheck,
     ShieldAlert,
-    User
+    User,
+    Lock
   } from "lucide-svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
+  import { alertStore } from "$lib/stores/alertStore.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import {
+    evaluateOfflineRouteAccess,
     filterNavigationGroups,
     type PermissionKey,
     type UserRole as CoreUserRole
@@ -219,6 +223,13 @@
         src={tenantStore.current.logoUrl || "/img/brand.png"}
         alt={tenantStore.current.name || "Hafidz Farma Apotek"}
         class="absolute h-32 w-auto object-contain max-w-[200px]"
+        onerror={(e) => {
+          const img = e.currentTarget as HTMLImageElement;
+          if (!img.dataset.fallbackApplied) {
+            img.dataset.fallbackApplied = "1";
+            img.src = "/img/brand.png";
+          }
+        }}
       />
       <!-- Close button on mobile -->
       <button
@@ -267,23 +278,50 @@
           <!-- MENU ITEMS IN GROUP -->
           {#each group.items as item}
             {@const active = isActive(item.href)}
-            <a
-              href={item.href}
-              onclick={() => (isMobileOpen = false)}
-              class="flex items-center justify-between px-3.5 py-2.2 rounded-xl text-xs font-semibold tracking-wide transition-all duration-150 {active
-                ? 'bg-gradient-to-r from-[#df1c2d] from-60% to-[#073e92] text-white px-4 py-2 rounded-lg shadow-md'
-                : 'text-slate-200/90 hover:bg-white/10 hover:text-white px-4 py-1'}"
-            >
-              <div class="flex items-center gap-3 min-w-0">
-                <item.icon class="w-4 h-4 flex-shrink-0 {active ? 'text-white' : 'text-slate-300'}" />
-                <span class="truncate">{item.name}</span>
-              </div>
-              {#if item.badge}
-                <span class="ml-2 text-[9px] px-1.5 py-0.5 rounded-full uppercase font-bold tracking-wider {item.badgeVariant === 'kiosk' ? 'bg-amber-400 text-slate-900 shadow-sm' : 'bg-white/20 text-white'}">
-                  {item.badge}
+            {@const offlineEval = evaluateOfflineRouteAccess(item.href, networkStore.effectiveOnline)}
+            {@const isOfflineLocked = !offlineEval.allowed}
+            {#if isOfflineLocked}
+              <button
+                type="button"
+                onclick={() => {
+                  isMobileOpen = false;
+                  alertStore.toast({
+                    title: "Butuh Koneksi Internet",
+                    message: `Menu "${item.name}" dinonaktifkan sementara karena perangkat sedang offline.`,
+                    type: "warning",
+                    duration: 3000
+                  });
+                }}
+                title={`${item.name} membutuhkan koneksi internet`}
+                class="w-full flex items-center justify-between px-4 py-1.5 rounded-xl text-xs font-semibold tracking-wide transition-all duration-150 text-slate-300/50 hover:bg-white/[0.06] cursor-not-allowed"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <item.icon class="w-4 h-4 flex-shrink-0 text-slate-400/60" />
+                  <span class="truncate">{item.name}</span>
+                </div>
+                <span class="ml-2 inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded-full text-amber-200 font-bold shrink-0">
+                  <Lock class="w-2.5 h-2.5" />
                 </span>
-              {/if}
-            </a>
+              </button>
+            {:else}
+              <a
+                href={item.href}
+                onclick={() => (isMobileOpen = false)}
+                class="flex items-center justify-between px-3.5 py-2.2 rounded-xl text-xs font-semibold tracking-wide transition-all duration-150 {active
+                  ? 'bg-gradient-to-r from-[#df1c2d] from-60% to-[#073e92] text-white px-4 py-2 rounded-lg shadow-md'
+                  : 'text-slate-200/90 hover:bg-white/10 hover:text-white px-4 py-1'}"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <item.icon class="w-4 h-4 flex-shrink-0 {active ? 'text-white' : 'text-slate-300'}" />
+                  <span class="truncate">{item.name}</span>
+                </div>
+                {#if item.badge}
+                  <span class="ml-2 text-[9px] px-1.5 py-0.5 rounded-full uppercase font-bold tracking-wider {item.badgeVariant === 'kiosk' ? 'bg-amber-400 text-slate-900 shadow-sm' : 'bg-white/20 text-white'}">
+                    {item.badge}
+                  </span>
+                {/if}
+              </a>
+            {/if}
           {/each}
         </div>
       {/each}
@@ -294,10 +332,18 @@
   <div class="px-3 py-2.5 border-t border-white/10 bg-black/10 flex-shrink-0">
     <div class="flex items-center justify-between text-[11px] text-slate-300 px-2 py-1">
       <div class="flex items-center gap-2">
-        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span class="font-medium text-slate-200">Apoteku Sync v2.2</span>
+        <span class="w-2 h-2 rounded-full {networkStore.effectiveOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}"></span>
+        <span class="font-medium text-slate-200">
+          {networkStore.effectiveOnline ? "Online • Sync Siap" : "Mode Offline (Dexie)"}
+        </span>
       </div>
-      <span class="text-[10px] text-slate-400">Multi-Cabang</span>
+      {#if networkStore.pendingCount > 0}
+        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-900">
+          {networkStore.pendingCount} antre
+        </span>
+      {:else}
+        <span class="text-[10px] text-slate-400">Multi-Cabang</span>
+      {/if}
     </div>
   </div>
 </aside>

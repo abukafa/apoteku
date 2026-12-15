@@ -16,27 +16,13 @@
   } from "lucide-svelte";
   import { buildRootDomainUrl, parseHostContext } from "@apoteku/core";
   import { authStore } from "$lib/stores/authStore.svelte";
+  import { resolveDomainContextWithFallback, type ResolvedDomainInfo } from "$lib/stores/domainCache";
   import { api } from "$lib/services/api";
   import BlockedSubdomainScreen from "$lib/components/ui/BlockedSubdomainScreen.svelte";
   import RegisterForm from "./RegisterForm.svelte";
 
   type AuthMode = "login" | "register";
-
-  interface LoginDomainInfo {
-    isRootDomain: boolean;
-    isSubdomain: boolean;
-    isValidTenant: boolean;
-    isBlocked: boolean;
-    subdomain: string | null;
-    rootDomain: string;
-    rootOrigin: string;
-    tenantId: string | null;
-    domain: string;
-    website: string;
-    pharmacyName: string;
-    logoUrl?: string;
-    branches?: any[];
-  }
+  type LoginDomainInfo = ResolvedDomainInfo;
 
   const initialHostCtx =
     typeof window !== "undefined" ? parseHostContext(window.location.host) : null;
@@ -60,6 +46,10 @@
   });
 
   let isResolvingDomain = $state(Boolean(initialHostCtx?.isSubdomain));
+  let isBackendUnreachable = $state(false);
+  let backendUnreachableDetail = $state("");
+  let isOfflineCachedDomain = $state(false);
+  let logoLoadFailed = $state(false);
   let mode = $state<AuthMode>("login");
 
   // Login Form State
@@ -111,37 +101,39 @@
     goto(targetUrl, { replaceState: true, keepFocus: true, noScroll: true });
   }
 
-  onMount(async () => {
+  async function loadDomainMetadata() {
     if (typeof window === "undefined") return;
     const hostCtx = parseHostContext(window.location.host);
     isResolvingDomain = hostCtx.isSubdomain;
+    isBackendUnreachable = false;
+    backendUnreachableDetail = "";
+    isOfflineCachedDomain = false;
+    logoLoadFailed = false;
 
     try {
-      const [domainRes, statusRes] = await Promise.all([
-        api.auth.getDomainInfo().catch(() => null),
+      const [outcome, statusRes] = await Promise.all([
+        resolveDomainContextWithFallback(window.location.host),
         api.auth.getStatus().catch(() => null)
       ]);
 
-      if (domainRes?.success && domainRes.data) {
-        domainInfo = domainRes.data;
-        if (Array.isArray(domainRes.data.branches)) {
-          branches = domainRes.data.branches;
-        }
-      } else if (hostCtx.isSubdomain) {
-        domainInfo = {
-          ...domainInfo,
-          isRootDomain: false,
-          isSubdomain: true,
-          isValidTenant: false,
-          isBlocked: true,
-          subdomain: hostCtx.subdomain,
-          rootDomain: hostCtx.rootDomain,
-          rootOrigin: hostCtx.rootOrigin
-        };
+      domainInfo = outcome.data;
+      if (outcome.status === "unreachable") {
+        isBackendUnreachable = true;
+        backendUnreachableDetail = outcome.errorMessage;
+        return;
       }
 
-      // Hanya ambil cabang tambahan bila berada pada subdomain tenant valid dan daftar belum terisi
+      if (outcome.status === "offline_cached") {
+        isOfflineCachedDomain = true;
+      }
+
+      if (Array.isArray(outcome.data.branches)) {
+        branches = outcome.data.branches;
+      }
+
+      // Hanya ambil cabang tambahan bila online pada subdomain tenant valid dan daftar belum terisi
       if (
+        outcome.status === "online" &&
         !domainInfo.isBlocked &&
         !domainInfo.isRootDomain &&
         domainInfo.isValidTenant &&
@@ -162,10 +154,14 @@
       isResolvingDomain = false;
     }
 
-    // Pengguna yang sudah login langsung diarahkan ke workspace kecuali subdomain diblokir
-    if (!domainInfo.isBlocked && authStore.user) {
+    // Pengguna yang sudah login langsung diarahkan ke workspace kecuali subdomain diblokir / backend unreachable
+    if (!domainInfo.isBlocked && !isBackendUnreachable && authStore.user) {
       goto(authStore.getDefaultRoute(), { replaceState: true });
     }
+  }
+
+  onMount(async () => {
+    await loadDomainMetadata();
   });
 
   async function handleLogin(e: SubmitEvent) {
@@ -228,8 +224,18 @@
     <div class="w-10 h-10 border-4 border-white/20 border-t-emerald-400 rounded-full animate-spin mb-3"></div>
     <p class="text-xs font-medium text-slate-300">Memverifikasi subdomain apotek...</p>
   </div>
+{:else if isBackendUnreachable}
+  <BlockedSubdomainScreen
+    variant="unreachable"
+    subdomain={domainInfo.subdomain}
+    rootDomain={domainInfo.rootDomain}
+    rootOrigin={domainInfo.rootOrigin}
+    errorDetail={backendUnreachableDetail}
+    onRetry={loadDomainMetadata}
+  />
 {:else if domainInfo.isBlocked}
   <BlockedSubdomainScreen
+    variant="blocked"
     subdomain={domainInfo.subdomain}
     rootDomain={domainInfo.rootDomain}
     rootOrigin={domainInfo.rootOrigin}
@@ -267,12 +273,12 @@
             alt="apoteku.id"
             class="w-full h-full object-contain p-1.5"
           />
-        {:else if domainInfo.logoUrl}
+        {:else if domainInfo.logoUrl && !logoLoadFailed}
           <img
             src={domainInfo.logoUrl}
             alt={domainInfo.pharmacyName}
             class="w-full h-full object-cover"
-            onerror={(e) => ((e.currentTarget as HTMLElement).style.display = "none")}
+            onerror={() => (logoLoadFailed = true)}
           />
         {:else}
           <span class="text-[#0c2e7a] font-black">
@@ -334,6 +340,13 @@
       <div class="bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs p-3 rounded-2xl flex items-center gap-2.5 animate-in fade-in duration-200">
         <CheckCircle2 class="w-4 h-4 text-emerald-600 flex-shrink-0" />
         <span>{successMessage}</span>
+      </div>
+    {/if}
+
+    {#if isOfflineCachedDomain}
+      <div class="bg-amber-50 text-amber-800 border border-amber-200 text-[11px] p-2.5 rounded-xl flex items-center gap-2">
+        <AlertCircle class="w-4 h-4 text-amber-600 shrink-0" />
+        <span class="font-bold">Mode Offline:</span> memakai cache profil apotek untuk login lokal.
       </div>
     {/if}
 

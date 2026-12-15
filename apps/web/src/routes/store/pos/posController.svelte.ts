@@ -50,7 +50,9 @@ import {
   POS_ACTIVE_WORKSPACE_KEY
 } from "./cartOperations";
 
-export const POS_ACTIVE_SHIFT_KEY = "apoteku_active_cashier_shift";
+import { POS_ACTIVE_SHIFT_STORAGE_KEY } from "$lib/stores/syncQueueBuilder";
+
+export const POS_ACTIVE_SHIFT_KEY = POS_ACTIVE_SHIFT_STORAGE_KEY;
 
 export class PosState {
   // Master Data
@@ -771,6 +773,15 @@ export class PosState {
         payload: result.payload
       });
 
+      // Refresh katalog in-memory dari Dexie segera saat offline agar penjualan berikutnya melihat stok & batch terbaru
+      if (!networkStore.effectiveOnline) {
+        const updatedLocal = await loadLocalProducts(this.selectedBranchId);
+        if (updatedLocal) {
+          this.allCatalogProducts = updatedLocal.allCatalogProducts;
+          this.productMap = updatedLocal.productMap;
+        }
+      }
+
       this.lastCheckoutResult = result;
       this.activeThermalReceipt = mapCheckoutToThermalReceipt(result, this.selectedBranch);
       if (this.selectedPaymentMethod === "CASH") {
@@ -871,45 +882,67 @@ export class PosState {
       status: "OPEN"
     };
 
-    try {
-      const res = await api.pos.openShift({
+    if (!networkStore.effectiveOnline) {
+      await networkStore.queueShiftOpen({
+        localShiftId: createdShift.id,
         branchId: this.selectedBranchId,
+        userId: authStore.user?.id || "usr-1",
         branchShiftId: chosenShift.id,
         shiftNumber: shiftNum,
         shiftName,
-        initialCash: Number(this.shiftInitialCash) || 0,
+        initialCash: createdShift.startingCash,
         notes: this.shiftNotes || shiftName
       });
+    } else {
+      try {
+        const res = await api.pos.openShift({
+          branchId: this.selectedBranchId,
+          branchShiftId: chosenShift.id,
+          shiftNumber: shiftNum,
+          shiftName,
+          initialCash: Number(this.shiftInitialCash) || 0,
+          notes: this.shiftNotes || shiftName
+        });
 
-      if (res && res.success === false) {
-        alertStore.danger(
-          "Gagal Membuka Shift",
-          res.error || "Permintaan buka shift ditolak oleh server."
-        );
-        return;
-      }
+        if (res && res.success === false) {
+          alertStore.danger(
+            "Gagal Membuka Shift",
+            res.error || "Permintaan buka shift ditolak oleh server."
+          );
+          return;
+        }
 
-      if (res?.shift) {
-        createdShift = {
-          id: res.shift.id,
-          branchId: res.shift.branchId || this.selectedBranchId,
-          cashierId: res.shift.userId || authStore.user?.id || "usr-1",
-          cashierName: authStore.user?.fullName || "Kasir",
-          shiftName: res.shift.shiftName || shiftName,
-          startTime: res.shift.startTime || new Date().toISOString(),
-          startingCash: Number(res.shift.startingCash ?? res.shift.initialCash ?? this.shiftInitialCash),
-          status: "OPEN"
-        };
+        if (res?.shift) {
+          createdShift = {
+            id: res.shift.id,
+            branchId: res.shift.branchId || this.selectedBranchId,
+            cashierId: res.shift.userId || authStore.user?.id || "usr-1",
+            cashierName: authStore.user?.fullName || "Kasir",
+            shiftName: res.shift.shiftName || shiftName,
+            startTime: res.shift.startTime || new Date().toISOString(),
+            startingCash: Number(res.shift.startingCash ?? res.shift.initialCash ?? this.shiftInitialCash),
+            status: "OPEN"
+          };
+        }
+      } catch (err: any) {
+        if (networkStore.effectiveOnline) {
+          alertStore.danger(
+            "Gagal Membuka Shift",
+            err?.message || "Terjadi kesalahan saat membuka shift kasir."
+          );
+          return;
+        }
+        await networkStore.queueShiftOpen({
+          localShiftId: createdShift.id,
+          branchId: this.selectedBranchId,
+          userId: authStore.user?.id || "usr-1",
+          branchShiftId: chosenShift.id,
+          shiftNumber: shiftNum,
+          shiftName,
+          initialCash: createdShift.startingCash,
+          notes: this.shiftNotes || shiftName
+        });
       }
-    } catch (err: any) {
-      if (networkStore.effectiveOnline) {
-        alertStore.danger(
-          "Gagal Membuka Shift",
-          err?.message || "Terjadi kesalahan saat membuka shift kasir."
-        );
-        return;
-      }
-      console.warn("[POS] Mode offline: membuka shift lokal dari cache jadwal cabang:", err);
     }
 
     this.activeShift = createdShift;
@@ -925,14 +958,37 @@ export class PosState {
 
   async closeCashierShift() {
     const shiftToClose = this.activeShift;
-    if (shiftToClose && shiftToClose.id && !shiftToClose.id.startsWith("shift-")) {
-      try {
-        await api.pos.closeShift(shiftToClose.id, {
-          actualCash: Number(this.shiftActualCash) || 0,
-          notes: `Tutup shift kasir. Selisih kas: Rp ${this.shiftDiscrepancy.toLocaleString("id-ID")}`
+    const closeNotes = `Tutup shift kasir. Selisih kas: Rp ${this.shiftDiscrepancy.toLocaleString("id-ID")}`;
+    const actualCash = Number(this.shiftActualCash) || 0;
+
+    if (shiftToClose) {
+      const isLocalOnlyShift = !shiftToClose.id || shiftToClose.id.startsWith("shift-");
+      if (!networkStore.effectiveOnline || isLocalOnlyShift) {
+        await networkStore.queueShiftClose({
+          localShiftId: shiftToClose.id,
+          serverShiftId: isLocalOnlyShift ? null : shiftToClose.id,
+          branchId: shiftToClose.branchId || this.selectedBranchId,
+          userId: shiftToClose.cashierId || authStore.user?.id || "usr-1",
+          actualCash,
+          notes: closeNotes
         });
-      } catch (err) {
-        console.warn("[POS] Gagal tutup shift ke server:", err);
+      } else {
+        try {
+          await api.pos.closeShift(shiftToClose.id, {
+            actualCash,
+            notes: closeNotes
+          });
+        } catch (err) {
+          console.warn("[POS] Gagal tutup shift ke server, menyimpan ke antrean offline:", err);
+          await networkStore.queueShiftClose({
+            localShiftId: shiftToClose.id,
+            serverShiftId: shiftToClose.id,
+            branchId: shiftToClose.branchId || this.selectedBranchId,
+            userId: shiftToClose.cashierId || authStore.user?.id || "usr-1",
+            actualCash,
+            notes: closeNotes
+          });
+        }
       }
     }
 
@@ -949,7 +1005,7 @@ export class PosState {
   }
 
   async refreshShiftSummary() {
-    if (!this.activeShift) return;
+    if (!this.activeShift || !networkStore.effectiveOnline || this.activeShift.id.startsWith("shift-")) return;
     try {
       const res = await api.pos.getActiveShift(this.selectedBranchId);
       if (res?.success && res.shift) {

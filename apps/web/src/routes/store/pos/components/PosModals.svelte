@@ -1,6 +1,7 @@
 <script lang="ts">
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import { api } from "$lib/services/api";
   import ThermalReceiptSheet, { triggerThermalPrint } from "$lib/components/ui/ThermalReceiptSheet.svelte";
   import { toValidPriceTier } from "../utils";
@@ -126,6 +127,10 @@
   isSubmittingPettyCash={pos.isSubmittingPettyCash}
   selectedBranch={pos.selectedBranch}
   onSave={async () => {
+    if (!networkStore.effectiveOnline) {
+      alertStore.toast("Kas keluar (Petty Cash) membutuhkan koneksi online ke server.", "warning", "Mode Offline");
+      return;
+    }
     if (pos.pettyCashAmount <= 0) return;
     const amount = pos.pettyCashAmount;
     const category = pos.pettyCashCategory;

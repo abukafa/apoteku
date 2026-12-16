@@ -20,6 +20,7 @@ if [ "${SKIP_GIT_PULL:-0}" != "1" ]; then
   git checkout "$BRANCH"
   git reset --hard "origin/$BRANCH"
   rm -rf "$APP_DIR/docs"
+  chmod +x "$APP_DIR"/deploy/*.sh 2>/dev/null || true
 else
   echo "=== [1/5] Skipping git pull (SKIP_GIT_PULL=1, using $(git rev-parse --short HEAD)) ==="
 fi

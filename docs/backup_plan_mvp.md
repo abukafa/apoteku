@@ -1,7 +1,7 @@
 # PANDUAN & OTOMASI BACKUP TAHAP AWAL (MVP) — APOTEKU.ID
 
 **Target Infrastruktur:** Single VPS Dockerized (`/opt/apoteku`, container `apoteku-postgres` + `./uploads`)  
-**Off-Site Storage (Double Cloud):** Google Drive (`gdrive:apoteku-backups`) + Cloudflare R2 (`r2:apoteku-backups`) via `rclone`  
+**Off-Site Storage (Double Cloud):** Google Drive (`gdrive:apoteku-backups`) + MEGA (`mega:apoteku-backups`) via `rclone`  
 **Tujuan:** Menjamin keamanan data transaksi kasir, kartu stok BPOM, dan dokumen resep/faktur PBF dengan biaya Rp 0 dan konsumsi RAM minimal.
 
 ---
@@ -15,7 +15,7 @@ Karena sistem menyimpan gambar/dokumen ke disk lokal (`./uploads`), proses backu
 
 **Kebijakan Retensi & Off-Site:**
 * **Lokal VPS (`/opt/backups/apoteku`):** Menyimpan arsip `.dump`, `.tar.gz`, dan config selama **7 hari** (restore cepat < 2 menit).
-* **Off-Site (`gdrive:apoteku-backups` & `r2:apoteku-backups`):**
+* **Off-Site (`gdrive:apoteku-backups` & `mega:apoteku-backups`):**
   * `db/` → Arsip `.dump` harian disimpan **30 hari** (`--min-age 30d`).
   * `uploads/` → Disinkronkan langsung (`rclone copy`) hanya untuk file baru/berubah agar hemat kuota.
 
@@ -60,24 +60,19 @@ Karena VPS tidak memiliki browser untuk login Google OAuth:
    ```
    Pilih: `n` (New remote) → nama: **`gdrive`** → pilih **`drive`** (Google Drive) → masukkan `client_id` & `client_secret`, `scope` (`1` = full access), `service_account_file` (Enter) → saat ditanya *"Use web browser to automatically authenticate"*, ketik **`n`** → paste JSON token dari laptop → Shared Drive `n` → `y`.
 
-### B. Cloudflare R2 (`r2`) — Gratis 10 GB/bulan & Bebas Egress
-1. Di **Cloudflare Dashboard → R2 Object Storage**, buat bucket bernama **`apoteku-backups`**.
-2. Buka **Manage R2 API Tokens → Create API Token** (permission **Object Read & Write** pada bucket `apoteku-backups`), lalu catat **`Access Key ID`**, **`Secret Access Key`**, dan **S3 Endpoint** (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`).
-3. **Di VPS** (`ssh semangkamedia@139.190.110.21`), jalankan `rclone config`:
-   - `n` (New remote) → nama: **`r2`**
-   - Storage: pilih **`s3`** (`Amazon S3 Compliant Storage Providers`)
-   - Provider: pilih **`Cloudflare`**
-   - `env_auth`: **`false`** (`1`)
-   - `access_key_id`: tempel **Access Key ID**
-   - `secret_access_key`: tempel **Secret Access Key**
-   - `region`: **`auto`**
-   - `endpoint`: tempel **`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`**
-   - Sisanya tekan Enter (default) → konfirmasi `y` untuk simpan.
-4. **Uji koneksi:**
+### B. MEGA (`mega`) — 20 GB Gratis Tanpa Kartu Kredit
+1. Daftar akun gratis di https://mega.nz menggunakan email Anda (verifikasi email hingga aktif).
+2. **Di VPS** (`ssh semangkamedia@139.190.110.21`), jalankan `rclone config`:
+   - `n` (New remote) → nama: **`mega`**
+   - Storage: ketik **`mega`** (`Mega`)
+   - `user>` masukkan **email akun MEGA** Anda
+   - `pass>` pilih **`y`** (Yes, type in my own password) → masukkan **password MEGA** Anda
+   - Edit advanced config? **`n`** → Keep this `"mega"` remote? **`y`** → **`q`** untuk keluar.
+3. **Uji koneksi:**
    ```bash
    rclone lsd gdrive:apoteku-backups
-   rclone lsd r2:apoteku-backups
-   /opt/apoteku/deploy/backup_apoteku.sh
+   rclone lsd mega:
+   /opt/apoteku/deploy/backup_apoteku.sh && tail -n 12 /opt/backups/apoteku/backup.log
    ```
 
 ---

@@ -7,7 +7,7 @@ BACKUP_LOCAL_DIR="${BACKUP_LOCAL_DIR:-/opt/backups/apoteku}"
 RETENTION_LOCAL_DAYS="${RETENTION_LOCAL_DAYS:-7}"
 RETENTION_CLOUD_DAYS="${RETENTION_CLOUD_DAYS:-30}"
 DB_CONTAINER="${DB_CONTAINER:-apoteku-postgres}"
-RCLONE_REMOTES="${RCLONE_REMOTES:-${RCLONE_REMOTE:-gdrive:apoteku-backups,r2:apoteku-backups}}"
+RCLONE_REMOTES="${RCLONE_REMOTES:-${RCLONE_REMOTE:-gdrive:apoteku-backups,mega:apoteku-backups}}"
 TIMESTAMP="$(date +"%Y-%m-%d_%H-%M-%S")"
 LOG_FILE="$BACKUP_LOCAL_DIR/backup.log"
 
@@ -79,7 +79,7 @@ trap 'on_error $LINENO' ERR
   chmod 600 "$CONFIG_FILE" 2>/dev/null || true
   echo "[OK] Konfigurasi (.env & Caddyfile) dicadangkan lokal: $CONFIG_FILE"
 
-  # 4. Upload ke Off-Site Storage (Google Drive & Cloudflare R2 via rclone)
+  # 4. Upload ke Off-Site Storage (Google Drive & MEGA via rclone)
   if command -v rclone >/dev/null 2>&1; then
     AVAILABLE_REMOTES=$(rclone listremotes 2>/dev/null || true)
     UPLOADED_ANY=0

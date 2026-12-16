@@ -28,14 +28,14 @@
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
   <MetricCard
     title="Total Pembelian"
-    value={formatRupiah(totalPurchases)}
+    value={formatRupiah(totalPurchases, false)}
     subtext={`${purchasesCount} Faktur PBF • ${directPurchasesCount} Langsung`}
     icon={ShoppingBag}
     variant="brand"
   />
   <MetricCard
     title="Hutang Belum Lunas"
-    value={formatRupiah(totalUnpaidDebt)}
+    value={formatRupiah(totalUnpaidDebt, false)}
     subtext={`${unpaidInvoicesCount} Faktur kredit berjalan`}
     icon={Clock}
     variant="warning"
@@ -49,7 +49,7 @@
   />
   <MetricCard
     title="Setoran Konsinyasi"
-    value={formatRupiah(totalConsignmentUnsettled)}
+    value={formatRupiah(totalConsignmentUnsettled, false)}
     subtext={`${activeConsignmentsCount} item titipan aktif`}
     icon={Building2}
     variant="default"

@@ -2,7 +2,6 @@
   import { onMount } from "svelte";
   import {
     ShieldAlert,
-    DollarSign,
     Package,
     AlertTriangle,
     CheckCircle2,
@@ -43,6 +42,7 @@
   import { networkStore } from "$lib/stores/networkStore.svelte";
   import { bindUrlTab } from "$lib/utils/useUrlTab.svelte";
   import { formatRupiah } from "@apoteku/core";
+    import { CircleRupiahSign, RupiahSign } from "$lib/components/icons";
 
   // Interfaces
   interface ShiftAuditRow {
@@ -1071,12 +1071,12 @@
       <div class="flex items-center justify-between">
         <span class="text-xs font-bold text-slate-600">Selisih Kas Laci</span>
         <div class="p-1.5 rounded-lg {totalCashDiscrepancy < 0 ? 'bg-rose-100 text-rose-700' : totalCashDiscrepancy > 0 ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}">
-          <DollarSign class="w-4 h-4" />
+          <RupiahSign class="w-4 h-4" />
         </div>
       </div>
       <div class="mt-2">
         <div class="text-2xl font-black font-mono tracking-tight {totalCashDiscrepancy < 0 ? 'text-rose-700' : totalCashDiscrepancy > 0 ? 'text-amber-700' : 'text-emerald-700'}">
-          {totalCashDiscrepancy === 0 ? "Rp 0 (Pas)" : `${totalCashDiscrepancy > 0 ? '+' : ''}${formatRupiah(totalCashDiscrepancy)}`}
+          {totalCashDiscrepancy === 0 ? "0 (Pas)" : `${totalCashDiscrepancy > 0 ? '+' : ''}${formatRupiah(totalCashDiscrepancy, false)}`}
         </div>
         <div class="text-[11px] text-slate-500 mt-0.5">
           {totalCashDiscrepancy < 0 ? 'Kas fisik laci tekor dari sistem' : totalCashDiscrepancy > 0 ? 'Uang fisik laci surplus' : 'Kas laci seimbang klop'}
@@ -1204,7 +1204,7 @@
       class="pb-3 px-3 transition-colors relative whitespace-nowrap {activeTab === 'CASH' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'}"
     >
       <div class="flex items-center gap-2">
-        <DollarSign class="w-4 h-4" />
+        <CircleRupiahSign class="w-4 h-4" />
         <span>Rekonsiliasi</span>
         {#if totalCashDiscrepancy !== 0}
           <span class="px-2 py-0.5 rounded-full text-[10px] bg-rose-100 text-rose-700 font-bold">selisih</span>
@@ -1390,7 +1390,7 @@
       onSearchChange={() => {}}
       isLoading={isLoading}
       emptyText={searchQuery ? `Tidak ada riwayat shift yang cocok dengan "${searchQuery}".` : "Belum ada riwayat shift kasir tercatat."}
-      emptyIcon={DollarSign}
+      emptyIcon={RupiahSign}
     >
       {#snippet header()}
         <th class="py-3 px-4 text-left">Shift & Kasir</th>
@@ -2018,7 +2018,7 @@
       <div class="p-4 bg-emerald-50/80 border-b border-emerald-100 flex items-center justify-between shrink-0">
         <div class="flex items-center gap-2.5">
           <div class="p-2 rounded-xl bg-emerald-600 text-white">
-            <DollarSign class="w-5 h-5" />
+            <RupiahSign class="w-5 h-5" />
           </div>
           <div>
             <h3 class="font-bold text-slate-900 text-sm">Rincian Rekonsiliasi Kas Laci</h3>

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Package, DollarSign, Scale, AlertTriangle } from "lucide-svelte";
+  import { Package, Scale, AlertTriangle } from "lucide-svelte";
+  import { RupiahSign, CircleRupiahSign } from "$lib/components/icons";
   import MetricCard from "$lib/components/ui/MetricCard.svelte";
   import { formatRupiah } from "@apoteku/core";
   import type { OpnameDiscrepancySummary } from "../types";
@@ -48,9 +49,9 @@
   />
   <MetricCard
     title="Nilai Inventori"
-    value={formatRupiah(totalInventoryValue)}
+    value={formatRupiah(totalInventoryValue, false)}
     subtext="Valuasi HPP saldo sistem"
-    icon={DollarSign}
+    icon={CircleRupiahSign}
     variant="default"
   />
   <MetricCard

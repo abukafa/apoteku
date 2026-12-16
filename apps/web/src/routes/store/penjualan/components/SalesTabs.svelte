@@ -35,7 +35,7 @@
     class="pb-3 px-3 transition-colors relative whitespace-nowrap cursor-pointer {sales.activeTab === 'VOID' ? 'text-red-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/penjualan', 'VOID', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
   >
     <div class="flex items-center gap-2">
-      <Ban class="w-4 h-4 text-red-600" />
+      <Ban class="w-4 h-4" />
       <span>Void (Dibatalkan)</span>
       {#if !isOfflineTabAllowed('/store/penjualan', 'VOID', networkStore.effectiveOnline)}
         <Lock class="w-3 h-3 text-amber-500" />
@@ -57,7 +57,7 @@
     class="pb-3 px-3 transition-colors relative whitespace-nowrap cursor-pointer {sales.activeTab === 'HOLD' ? 'text-amber-700' : 'text-slate-500 hover:text-slate-800'}"
   >
     <div class="flex items-center gap-2">
-      <PauseCircle class="w-4 h-4 text-amber-600" />
+      <PauseCircle class="w-4 h-4" />
       <span>Antrean (Draft)</span>
       <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {sales.activeTab === 'HOLD' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-slate-100 text-slate-500'}">
         {sales.unifiedHeldList.length}
@@ -75,7 +75,7 @@
     class="pb-3 px-3 transition-colors relative whitespace-nowrap cursor-pointer {sales.activeTab === 'VOID_ITEMS' ? 'text-purple-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/penjualan', 'VOID_ITEMS', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
   >
     <div class="flex items-center gap-2">
-      <ShieldAlert class="w-4 h-4 text-purple-600" />
+      <ShieldAlert class="w-4 h-4" />
       <span>Item NOL</span>
       {#if !isOfflineTabAllowed('/store/penjualan', 'VOID_ITEMS', networkStore.effectiveOnline)}
         <Lock class="w-3 h-3 text-amber-500" />

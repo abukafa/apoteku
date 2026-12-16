@@ -11,7 +11,6 @@
     Truck,
     ArrowLeftRight,
     Building2,
-    CircleDollarSign,
     BarChart3,
     Settings,
     LogOut,
@@ -36,6 +35,7 @@
     type PermissionKey,
     type UserRole as CoreUserRole
   } from "@apoteku/core";
+    import { CircleRupiahSign } from "./icons";
 
   interface Props {
     isMobileOpen?: boolean;
@@ -160,7 +160,7 @@
           name: "Keuangan & Kas",
           href: "/store/keuangan",
           permission: ["finance:read", "finance:cashflow:manage", "finance:debt:pay"] as const,
-          icon: CircleDollarSign
+          icon: CircleRupiahSign
         },
         {
           name: "Laporan & SIPNAP",

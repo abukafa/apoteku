@@ -14,10 +14,12 @@ fi
 cd "$APP_DIR"
 
 if [ "${SKIP_GIT_PULL:-0}" != "1" ]; then
-  echo "=== [1/5] Pulling latest code ($BRANCH) ==="
+  echo "=== [1/5] Pulling latest code ($BRANCH) (excluding docs/) ==="
+  git sparse-checkout set --no-cone '/*' '!/docs/'
   git fetch origin "$BRANCH"
   git checkout "$BRANCH"
   git reset --hard "origin/$BRANCH"
+  rm -rf "$APP_DIR/docs"
 else
   echo "=== [1/5] Skipping git pull (SKIP_GIT_PULL=1, using $(git rev-parse --short HEAD)) ==="
 fi

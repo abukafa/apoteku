@@ -25,14 +25,14 @@
     />
     <MetricCard
       title="Piutang Berjalan"
-      value={formatRupiah(ctrl.totalReceivables)}
+      value={formatRupiah(ctrl.totalReceivables, false)}
       subtext="{ctrl.debtCustomers.length} Akun bon tempo"
       icon={CreditCard}
       variant="warning"
     />
     <MetricCard
       title="Jatuh Tempo"
-      value={formatRupiah(ctrl.dueSoonReceivables)}
+      value={formatRupiah(ctrl.dueSoonReceivables, false)}
       subtext={ctrl.dueSoonReceivables > 0 ? "Segera jatuh tempo" : "Tidak ada piutang jatuh tempo"}
       icon={AlertCircle}
       variant="danger"

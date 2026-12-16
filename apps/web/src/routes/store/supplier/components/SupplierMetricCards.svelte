@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Building2, DollarSign, Clock, AlertCircle } from "lucide-svelte";
+  import { Building2, Clock, AlertCircle } from "lucide-svelte";
   import MetricCard from "$lib/components/ui/MetricCard.svelte";
   import { formatRupiah } from "@apoteku/core";
   import type { SupplierState } from "../supplierController.svelte";
+    import { CircleRupiahSign, RupiahSign } from "$lib/components/icons";
 
   let { ctrl }: { ctrl: SupplierState } = $props();
 </script>
@@ -17,9 +18,9 @@
   />
   <MetricCard
     title="Hutang Dagang"
-    value={formatRupiah(ctrl.totalPayables)}
+    value={formatRupiah(ctrl.totalPayables, false)}
     subtext="{ctrl.pbfDebts.length} Faktur belum lunas"
-    icon={DollarSign}
+    icon={CircleRupiahSign}
     variant="warning"
   />
   <MetricCard

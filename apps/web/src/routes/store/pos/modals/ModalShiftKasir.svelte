@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { Clock, X, CheckCircle2, AlertCircle, Banknote, DollarSign, Settings } from "lucide-svelte";
+  import { Clock, X, CheckCircle2, AlertCircle, Banknote, Settings } from "lucide-svelte";
   import { formatBranchShiftLabel } from "@apoteku/core";
   import { portal } from "$lib/actions/portal";
   import Select from "$lib/components/ui/Select.svelte";
   import CashDenominationCounter from "$lib/components/pos/CashDenominationCounter.svelte";
   import type { BranchShiftOption, CashierShift, DenominationCounts } from "../types";
+    import { RupiahSign } from "$lib/components/icons";
 
   let {
     open = $bindable(false),
@@ -294,7 +295,7 @@
               onclick={() => (shiftCloseMode = "DIRECT")}
               class="flex-1 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer {shiftCloseMode === 'DIRECT' ? 'bg-white text-blue-800 shadow-sm' : 'text-slate-600 hover:text-slate-900'}"
             >
-              <DollarSign class="w-3.5 h-3.5" />
+              <RupiahSign class="w-3.5 h-3.5" />
               Input Manual
             </button>
           </div>

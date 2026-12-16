@@ -146,7 +146,7 @@
         class="pb-3 px-2.5 sm:px-3 transition-colors relative shrink-0 whitespace-nowrap cursor-pointer {ctrl.activeTab === 'cabang' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/pengaturan', 'cabang', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
       >
         <div class="flex items-center gap-2">
-          <Store class="w-4 h-4 text-emerald-600 shrink-0" />
+          <Store class="w-4 h-4 shrink-0" />
           <span>{ctrl.canViewBranchList ? "Daftar Cabang" : "Data Cabang"}</span>
           {#if !isOfflineTabAllowed('/store/pengaturan', 'cabang', networkStore.effectiveOnline)}
             <Lock class="w-3 h-3 text-amber-500 shrink-0" />
@@ -165,7 +165,7 @@
         class="pb-3 px-2.5 sm:px-3 transition-colors relative shrink-0 whitespace-nowrap cursor-pointer {ctrl.activeTab === 'layanan_kurir' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'} {!isOfflineTabAllowed('/store/pengaturan', 'layanan_kurir', networkStore.effectiveOnline) ? 'opacity-50' : ''}"
       >
         <div class="flex items-center gap-2">
-          <Truck class="w-4 h-4 text-orange-600 shrink-0" />
+          <Truck class="w-4 h-4 shrink-0" />
           <span>Jasa & Kurir</span>
           {#if !isOfflineTabAllowed('/store/pengaturan', 'layanan_kurir', networkStore.effectiveOnline)}
             <Lock class="w-3 h-3 text-amber-500 shrink-0" />
@@ -219,7 +219,7 @@
         class="pb-3 px-2.5 sm:px-3 transition-colors relative shrink-0 whitespace-nowrap cursor-pointer {ctrl.activeTab === 'diagnostik' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
       >
         <div class="flex items-center gap-2">
-          <HardDrive class="w-4 h-4 text-emerald-600 shrink-0" />
+          <HardDrive class="w-4 h-4 shrink-0" />
           <span>Storage</span>
         </div>
         {#if ctrl.activeTab === "diagnostik"}

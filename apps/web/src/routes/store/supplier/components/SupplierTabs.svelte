@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Building2, DollarSign, Clock } from "lucide-svelte";
+  import { Building2, Clock } from "lucide-svelte";
   import type { SupplierState } from "../supplierController.svelte";
+    import { CircleRupiahSign } from "$lib/components/icons";
 
   let { ctrl }: { ctrl: SupplierState } = $props();
 </script>
@@ -29,7 +30,7 @@
     class="pb-3 px-3 transition-colors relative whitespace-nowrap {ctrl.activeTab === 'hutang' ? 'text-brand-blue-700' : 'text-slate-500 hover:text-slate-800'}"
   >
     <div class="flex items-center gap-2">
-      <DollarSign class="w-4 h-4" />
+      <CircleRupiahSign class="w-4 h-4" />
       <span>Hutang Dagang</span>
       <span class="px-2 py-0.5 rounded-full text-[10px] {ctrl.activeTab === 'hutang' ? 'bg-brand-blue-50 text-brand-blue-700' : 'bg-slate-100 text-slate-600'}">
         {ctrl.pbfDebts.length}

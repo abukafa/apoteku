@@ -137,9 +137,6 @@
     <div class="flex items-center gap-2">
       <AlertTriangle class="w-4 h-4" />
       <span>ED &amp; Defekta</span>
-      <span class="px-2 py-0.5 rounded-full text-[10px] bg-red-100 text-brand-red-700 font-bold">
-        {edDefektaCount}
-      </span>
     </div>
     {#if activeTab === "ed_defekta"}
       <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-blue-700 rounded-full"></div>

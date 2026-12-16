@@ -16,14 +16,14 @@
   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
     <MetricCard
       title="Retur Pelanggan"
-      value={formatRupiah(ctrl.totalCustomerRefunds)}
+      value={formatRupiah(ctrl.totalCustomerRefunds, false)}
       subtext="{ctrl.branchCustomerReturns.length} Transaksi dibatalkan/ditukar"
       icon={ShoppingCart}
       variant="warning"
     />
     <MetricCard
       title="Retur ke PBF"
-      value={formatRupiah(ctrl.totalSupplierCredit)}
+      value={formatRupiah(ctrl.totalSupplierCredit, false)}
       subtext="{ctrl.branchSupplierReturns.length} Klaim pengurang hutang"
       icon={ShoppingBag}
       variant="brand"

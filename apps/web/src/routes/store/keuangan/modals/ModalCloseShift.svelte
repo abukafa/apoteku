@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Lock, X, Banknote, DollarSign } from "lucide-svelte";
+  import { Lock, X, Banknote } from "lucide-svelte";
   import { portal } from "$lib/actions/portal";
   import CashDenominationCounter from "$lib/components/pos/CashDenominationCounter.svelte";
   import { formatRupiah } from "@apoteku/core";
   import type { FinanceState } from "../financeController.svelte";
+    import { RupiahSign } from "$lib/components/icons";
 
   let { finance }: { finance: FinanceState } = $props();
 </script>
@@ -90,7 +91,7 @@
             onclick={() => (finance.closeShiftMode = "DIRECT")}
             class="flex-1 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer {finance.closeShiftMode === 'DIRECT' ? 'bg-white text-blue-800 shadow-sm' : 'text-slate-600 hover:text-slate-900'}"
           >
-            <DollarSign class="w-3.5 h-3.5" />
+            <RupiahSign class="w-3.5 h-3.5" />
             Input Manual
           </button>
         </div>

@@ -1,12 +1,10 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
   import { portal } from "$lib/actions/portal";
   import { formatRupiah } from "@apoteku/core";
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { api } from "$lib/services/api";
   import Select from "$lib/components/ui/Select.svelte";
-  import Badge from "$lib/components/ui/Badge.svelte";
   import {
     X,
     RotateCcw,
@@ -17,7 +15,6 @@
     CheckCircle2,
     Package,
     ShoppingCart,
-    DollarSign,
     Check,
     Printer,
     QrCode,
@@ -28,6 +25,7 @@
     FileText
   } from "lucide-svelte";
     import NumberInput from "../ui/NumberInput.svelte";
+    import { RupiahSign } from "../icons";
 
   interface ReplacementItem {
     id: string;
@@ -939,7 +937,7 @@
               class="p-3 rounded-xl border text-left transition-all flex items-start gap-2.5 {compensationType === 'REFUND_TUNAI' ? 'border-emerald-500 bg-emerald-50/60 ring-2 ring-emerald-500/20 shadow-xs' : 'border-slate-200 bg-white hover:bg-slate-50'}"
             >
               <div class="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold mt-0.5 shrink-0">
-                <DollarSign class="w-3.5 h-3.5" />
+                <RupiahSign class="w-3.5 h-3.5" />
               </div>
               <div>
                 <div class="font-bold text-slate-900">Pengembalian Uang Tunai</div>
@@ -1161,7 +1159,7 @@
               <div class="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3">
                 <div class="flex items-center justify-between text-xs">
                   <span class="font-bold text-brand-blue flex items-center gap-1.5">
-                    <DollarSign class="w-4 h-4" />
+                    <RupiahSign class="w-4 h-4" />
                     <span>Pembayaran Selisih Kekurangan:</span>
                   </span>
                   <span class="text-sm font-mono font-black text-brand-blue">{formatRupiah(valueDifference)}</span>
@@ -1169,7 +1167,7 @@
 
                 <div class="grid grid-cols-4 gap-2 text-xs">
                   {#each [
-                    { id: "CASH", label: "Tunai", icon: DollarSign },
+                    { id: "CASH", label: "Tunai", icon: RupiahSign },
                     { id: "QRIS", label: "QRIS", icon: QrCode },
                     { id: "TRANSFER", label: "Transfer", icon: CreditCard },
                     { id: "DEBIT", label: "Debit Card", icon: CreditCard }

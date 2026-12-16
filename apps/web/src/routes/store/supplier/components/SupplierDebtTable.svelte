@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { DollarSign } from "lucide-svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import SortableTh from "$lib/components/ui/SortableTh.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import { formatRupiah } from "@apoteku/core";
   import type { SupplierState } from "../supplierController.svelte";
+    import { CircleRupiahSign, RupiahSign } from "$lib/components/icons";
 
   let { ctrl }: { ctrl: SupplierState } = $props();
 </script>
@@ -20,12 +20,12 @@
   pageSize={ctrl.pageSize}
   onPageChange={(p) => (ctrl.debtPage = p)}
   emptyText="Tidak ada hutang dagang PBF yang belum lunas"
-  emptyIcon={DollarSign}
+  emptyIcon={RupiahSign}
 >
   {#snippet titleContent()}
     <div class="flex items-center gap-2.5">
       <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
-        <DollarSign class="w-5 h-5" />
+        <CircleRupiahSign class="w-5 h-5" />
       </div>
       <div>
         <h3 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
@@ -49,7 +49,7 @@
     {#if ctrl.paginatedPbfDebts.length === 0}
       <tr>
         <td colspan="6" class="text-center py-12 text-slate-400">
-          <DollarSign class="w-10 h-10 mx-auto mb-2 opacity-30" />
+          <RupiahSign class="w-10 h-10 mx-auto mb-2 opacity-30" />
           <p class="font-medium text-sm">Tidak ada hutang dagang PBF yang belum lunas</p>
           <p class="text-xs text-slate-400">Semua faktur pembelian tempo telah diselesaikan.</p>
         </td>

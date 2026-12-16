@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { CircleDollarSign, Plus, Store } from "lucide-svelte";
+  import { Plus, Store } from "lucide-svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import type { FinanceState } from "../financeController.svelte";
+    import { CircleRupiahSign } from "$lib/components/icons";
 
   let { finance }: { finance: FinanceState } = $props();
 </script>
@@ -12,7 +13,7 @@
 <PageHeader
   title="Keuangan & Arus Kas"
   subtitle="Operasional harian, kasir, dan beban"
-  icon={CircleDollarSign}
+  icon={CircleRupiahSign}
   breadcrumbs={[{ label: "Keuangan" }]}
 >
   {#snippet actions()}

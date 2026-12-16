@@ -7,7 +7,7 @@ BACKUP_LOCAL_DIR="${BACKUP_LOCAL_DIR:-/opt/backups/apoteku}"
 RETENTION_LOCAL_DAYS="${RETENTION_LOCAL_DAYS:-7}"
 RETENTION_CLOUD_DAYS="${RETENTION_CLOUD_DAYS:-30}"
 DB_CONTAINER="${DB_CONTAINER:-apoteku-postgres}"
-RCLONE_REMOTE="${RCLONE_REMOTE:-gdrive:apoteku-backups}"
+RCLONE_REMOTES="${RCLONE_REMOTES:-${RCLONE_REMOTE:-gdrive:apoteku-backups,r2:apoteku-backups}}"
 TIMESTAMP="$(date +"%Y-%m-%d_%H-%M-%S")"
 LOG_FILE="$BACKUP_LOCAL_DIR/backup.log"
 
@@ -79,18 +79,29 @@ trap 'on_error $LINENO' ERR
   chmod 600 "$CONFIG_FILE" 2>/dev/null || true
   echo "[OK] Konfigurasi (.env & Caddyfile) dicadangkan lokal: $CONFIG_FILE"
 
-  # 4. Upload ke Google Drive (via rclone) jika remote sudah terkonfigurasi
-  REMOTE_NAME="${RCLONE_REMOTE%%:*}"
+  # 4. Upload ke Off-Site Storage (Google Drive & Cloudflare R2 via rclone)
   if command -v rclone >/dev/null 2>&1; then
-    if rclone listremotes 2>/dev/null | grep -qx "${REMOTE_NAME}:"; then
-      rclone copy "$DB_FILE" "$RCLONE_REMOTE/db/"
-      rclone delete "$RCLONE_REMOTE/db/" --min-age "${RETENTION_CLOUD_DAYS}d"
-      if [ -d "$PROJECT_DIR/uploads" ]; then
-        rclone copy "$PROJECT_DIR/uploads" "$RCLONE_REMOTE/uploads/"
+    AVAILABLE_REMOTES=$(rclone listremotes 2>/dev/null || true)
+    UPLOADED_ANY=0
+    IFS=',' read -ra TARGET_REMOTES <<< "$RCLONE_REMOTES"
+    for TARGET_REMOTE in "${TARGET_REMOTES[@]}"; do
+      TARGET_REMOTE="$(echo "$TARGET_REMOTE" | xargs)"
+      [ -z "$TARGET_REMOTE" ] && continue
+      REMOTE_NAME="${TARGET_REMOTE%%:*}"
+      if echo "$AVAILABLE_REMOTES" | grep -qx "${REMOTE_NAME}:"; then
+        rclone copy "$DB_FILE" "$TARGET_REMOTE/db/"
+        rclone delete "$TARGET_REMOTE/db/" --min-age "${RETENTION_CLOUD_DAYS}d"
+        if [ -d "$PROJECT_DIR/uploads" ]; then
+          rclone copy "$PROJECT_DIR/uploads" "$TARGET_REMOTE/uploads/"
+        fi
+        echo "[OK] Backup berhasil diunggah ke off-site ($TARGET_REMOTE, retensi DB ${RETENTION_CLOUD_DAYS} hari)."
+        UPLOADED_ANY=1
+      else
+        echo "[INFO] rclone remote '${REMOTE_NAME}:' belum dikonfigurasi, dilewati."
       fi
-      echo "[OK] Backup berhasil diunggah ke off-site ($RCLONE_REMOTE, retensi DB ${RETENTION_CLOUD_DAYS} hari)."
-    else
-      echo "[WARN] rclone remote '${REMOTE_NAME}:' belum dikonfigurasi. Jalankan setup Google Drive OAuth terlebih dahulu."
+    done
+    if [ "$UPLOADED_ANY" -eq 0 ]; then
+      echo "[WARN] Belum ada remote rclone aktif. Backup hanya tersimpan lokal di VPS!"
     fi
   else
     echo "[WARN] rclone belum terinstal, backup hanya tersimpan lokal di VPS."

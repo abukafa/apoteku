@@ -1,7 +1,7 @@
 <script lang="ts">
   import { CheckCircle2, Printer } from "lucide-svelte";
   import Select from "$lib/components/ui/Select.svelte";
-  import ThermalReceiptPaper from "$lib/components/ui/ThermalReceiptPaper.svelte";
+  import ThermalReceiptSheet from "$lib/components/ui/ThermalReceiptSheet.svelte";
   import type { PengaturanState } from "../pengaturanController.svelte";
 
   let { ctrl }: { ctrl: PengaturanState } = $props();
@@ -131,7 +131,7 @@
     </div>
 
     <div class="overflow-y-auto max-h-[520px] flex justify-center items-start py-2 no-scrollbar">
-      <ThermalReceiptPaper receipt={ctrl.testReceiptData} paperWidth={ctrl.printerPaperWidth} />
+      <ThermalReceiptSheet mode="preview" receipt={ctrl.testReceiptData} paperWidth={ctrl.printerPaperWidth} />
     </div>
   </div>
 </div>

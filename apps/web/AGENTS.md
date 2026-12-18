@@ -18,7 +18,7 @@ description: Frontend rules for apps/web — mandatory reusable UI component cat
 | Dropdown dengan pencarian | `SearchableSelect.svelte` | `$lib/components/ui/SearchableSelect.svelte` | ❌ Bikin custom dropdown search sendiri di tiap halaman |
 | Badge status / golongan obat | `Badge.svelte` | `$lib/components/ui/Badge.svelte` | ❌ Hardcode warna badge golongan berulang |
 | Dialog / Modal | `Modal.svelte` atau `use:portal` | `$lib/components/ui/Modal.svelte`, `$lib/actions/portal.ts` | ❌ Modal tanpa portal yang terpotong `overflow-hidden` |
-| Cetak struk thermal | `ThermalReceiptSheet.svelte` & `ThermalReceiptPaper.svelte` | `$lib/components/ui/` | ❌ Template struk thermal duplikat |
+| Cetak & preview struk thermal | `ThermalReceiptSheet.svelte` (`mode="print" \| "preview"`) | `$lib/components/ui/` | ❌ Template struk thermal duplikat |
 
 ---
 

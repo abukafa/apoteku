@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Printer, X, Pill, Truck, FileText } from "lucide-svelte";
   import { portal } from "$lib/actions/portal";
-  import ThermalReceiptPaper from "$lib/components/ui/ThermalReceiptPaper.svelte";
+  import ThermalReceiptSheet from "$lib/components/ui/ThermalReceiptSheet.svelte";
   import type { CheckoutResult, ThermalReceiptData } from "../types";
   import { MODE_CONFIG } from "../utils";
 
@@ -98,7 +98,7 @@
 
       <!-- Thermal Paper Box -->
       <div class="bg-slate-100 p-3 rounded-xl overflow-y-auto max-h-[50vh] flex justify-center border border-slate-200">
-        <ThermalReceiptPaper receipt={activeThermalReceipt} paperWidth="80mm" />
+        <ThermalReceiptSheet mode="preview" receipt={activeThermalReceipt} paperWidth="80mm" />
       </div>
 
       <!-- DYNAMIC OUTPUT BUTTONS BERDASARKAN KATEGORI -->

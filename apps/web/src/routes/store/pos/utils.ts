@@ -1,4 +1,4 @@
-import type { PriceTier, CheckoutResult, ClinicService, Product } from "./types";
+import type { PriceTier, ClinicService, Product } from "./types";
 
 export function generateInvoiceNo(tier?: PriceTier): string {
   const d = new Date();
@@ -111,68 +111,6 @@ export function formatTime(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
-}
-
-export function buildReceiptPreviewText(
-  res: CheckoutResult,
-  tenantName = "APOTEK HAFIDZ FARMA",
-  branch?: any
-): string {
-  const p = res.payload;
-  const branchPharmacist = Array.isArray(branch?.pharmacistName)
-    ? (branch.pharmacistName[0] || "-")
-    : (branch?.pharmacistName || "-");
-  const lines = [
-    "========================================",
-    `          ${(tenantName || "APOTEK HAFIDZ FARMA").toUpperCase()}          `,
-    `      ${branch?.name || "KOTA TASIKMALAYA"}      `,
-    `Telp: ${branch?.phone || "-"}`,
-    `SIA: ${branch?.siaNumber || branch?.sia || "-"}`,
-    `Apoteker: ${branchPharmacist}`,
-    "========================================",
-    `No. Faktur: ${res.invoiceNumber}`,
-    `Waktu     : ${new Date(res.transactionTime).toLocaleString("id-ID")}`,
-    `Kasir     : ${p.cashierName}`,
-    `Mode / Tier: ${p.customerType}`,
-    `Pelanggan : ${p.customerName || "Umum"}`,
-    p.doctorName ? `Dokter    : ${p.doctorName.toLowerCase().startsWith("dr") ? p.doctorName : "dr. " + p.doctorName}` : "",
-    "----------------------------------------",
-    ...p.items
-      .filter((i: any) => !i.isVoided && Number(i.quantity || 0) > 0)
-      .map((i) => {
-        const line1 = `${i.name.slice(0, 24)} (${i.selectedUnit})`;
-        const line2 = `${i.quantity} x Rp ${i.unitPrice.toLocaleString("id-ID")} = Rp ${i.subtotal.toLocaleString("id-ID")}`;
-        const signa = (i.dosageRules || i.dosageInstruction) ? `   Signa: ${i.dosageRules || i.dosageInstruction}` : "";
-        return `${line1}\n  ${line2}${signa ? "\n" + signa : ""}`;
-      }),
-    "----------------------------------------",
-    `Subtotal       : Rp ${p.subtotal.toLocaleString("id-ID")}`,
-    p.invoiceDiscount > 0 ? `Diskon Faktur  : -Rp ${p.invoiceDiscount.toLocaleString("id-ID")}` : "",
-    (p.tuslahAmount || 0) > 0 ? `Tuslah (Jasa)  : Rp ${(p.tuslahAmount || 0).toLocaleString("id-ID")}` : "",
-    (p.embalaseAmount || 0) > 0 ? `Embalase       : Rp ${(p.embalaseAmount || 0).toLocaleString("id-ID")}` : "",
-    (p.serviceFee || 0) > 0 ? `Biaya Jasa     : Rp ${(p.serviceFee || 0).toLocaleString("id-ID")}${p.serviceFeeNote ? " (" + p.serviceFeeNote + ")" : ""}` : "",
-    (p.shippingCost || 0) > 0 ? `Ongkir (${p.shippingCourier || "Kurir"}): Rp ${(p.shippingCost || 0).toLocaleString("id-ID")}` : "",
-    p.taxAmount > 0 ? `PPN (11%)      : Rp ${p.taxAmount.toLocaleString("id-ID")}` : "",
-    p.roundingAmount !== 0 ? `Pembulatan     : Rp ${p.roundingAmount.toLocaleString("id-ID")}` : "",
-    "----------------------------------------",
-    `TOTAL AKHIR    : Rp ${p.grandTotal.toLocaleString("id-ID")}`,
-    ...(p.paymentMethod === "TEMPO"
-      ? [
-          `METODE         : BON / TEMPO (PIUTANG)`,
-          `Uang Muka (DP) : Rp ${(p.cashPaid || 0).toLocaleString("id-ID")}`,
-          `Sisa Piutang   : Rp ${Math.max(0, p.grandTotal - (p.cashPaid || 0)).toLocaleString("id-ID")}`
-        ]
-      : [
-          `Pembayaran     : Rp ${p.cashPaid.toLocaleString("id-ID")} (${p.paymentMethod})`,
-          `Kembalian      : Rp ${p.changeAmount.toLocaleString("id-ID")}`
-        ]),
-    "========================================",
-    "    Terima kasih atas kunjungan Anda    ",
-    "         Semoga Lekas Sembuh            ",
-    "========================================"
-  ].filter(Boolean);
-
-  return lines.join("\n");
 }
 
 export function playBeep(success = true): void {

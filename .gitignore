@@ -9,6 +9,9 @@ node_modules/
 build/
 dist/
 out/
+docs/legacy_database/
+docs/key_gdrive.json
+docs/key_mega.txt
 .vercel
 .output
 

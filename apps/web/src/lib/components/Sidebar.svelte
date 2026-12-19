@@ -208,7 +208,7 @@
 
 <!-- SIDEBAR ASIDE -->
 <aside
-  class="fixed top-0 bottom-0 left-0 z-50 w-64 bg-gradient-to-b from-[#023075] via-[#2b5394] from-60% to-[#3f639b] text-white flex flex-col justify-between shadow-2xl transition-all duration-300 ease-in-out {isDesktopOpen ? 'lg:translate-x-0' : 'lg:-translate-x-full'} {isMobileOpen ? 'translate-x-0' : '-translate-x-full'}"
+  class="fixed {authStore.getSupportMode() ? 'top-8' : 'top-0'} bottom-0 left-0 z-50 w-64 bg-gradient-to-b from-[#023075] via-[#2b5394] from-60% to-[#3f639b] text-white flex flex-col justify-between shadow-2xl transition-all duration-300 ease-in-out {isDesktopOpen ? 'lg:translate-x-0' : 'lg:-translate-x-full'} {isMobileOpen ? 'translate-x-0' : '-translate-x-full'}"
 >
   <!-- TOP: BRAND LOGO CONTAINER -->
   <div class="flex flex-col items-center flex-shrink-0">

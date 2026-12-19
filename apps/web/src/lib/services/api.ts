@@ -16,11 +16,16 @@ function getStoredAuthHeaders(): Record<string, string> {
   if (!browser) return {};
   const authHeaders: Record<string, string> = {};
   try {
-    const rawToken = localStorage.getItem("apoteku_session_token");
+    const isSupportTab = Boolean(sessionStorage.getItem("apoteku_support_mode"));
+    const rawToken = isSupportTab
+      ? sessionStorage.getItem("apoteku_support_token")
+      : localStorage.getItem("apoteku_session_token");
     if (rawToken) {
       authHeaders["Authorization"] = `Bearer ${rawToken}`;
     }
-    const rawUser = localStorage.getItem("apoteku_session_user");
+    const rawUser = isSupportTab
+      ? sessionStorage.getItem("apoteku_support_user")
+      : localStorage.getItem("apoteku_session_user");
     if (rawUser) {
       const parsed = JSON.parse(rawUser);
       if (parsed?.tenantId) authHeaders["x-tenant-id"] = String(parsed.tenantId);
@@ -1373,6 +1378,196 @@ export const api = {
       return await apiFetch<{ success: boolean; error?: string }>(
         "/api/notifications/clear-all",
         { method: "POST" }
+      );
+    }
+  },
+  console: {
+    async getOverview() {
+      return await apiFetch<{ success: boolean; data: any; error?: string }>("/api/console/overview");
+    },
+    async listTenants(params?: {
+      search?: string;
+      planCode?: string;
+      status?: string;
+      page?: number;
+      limit?: number;
+    }) {
+      const qs = new URLSearchParams();
+      if (params?.search) qs.set("search", params.search);
+      if (params?.planCode) qs.set("planCode", params.planCode);
+      if (params?.status) qs.set("status", params.status);
+      if (params?.page) qs.set("page", String(params.page));
+      if (params?.limit) qs.set("limit", String(params.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return await apiFetch<{ success: boolean; data: any; error?: string }>(`/api/console/tenants${suffix}`);
+    },
+    async createTenant(payload: {
+      name: string;
+      subdomain: string;
+      planCode: string;
+      ownerName: string;
+      ownerEmail: string;
+      ownerUsername: string;
+      ownerPassword: string;
+      branchName?: string;
+      phone?: string;
+    }) {
+      return await apiFetch<{ success: boolean; message?: string; data?: any; error?: string }>(
+        "/api/console/tenants",
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+    async updateTenant(
+      tenantId: string,
+      payload: {
+        name?: string;
+        planCode?: string;
+        subscriptionStatus?: string;
+        maxBranches?: number;
+        isActive?: boolean;
+      }
+    ) {
+      return await apiFetch<{ success: boolean; message?: string; error?: string }>(
+        `/api/console/tenants/${tenantId}`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      );
+    },
+    async impersonateTenant(tenantId: string) {
+      return await apiFetch<{
+        success: boolean;
+        data?: { handoffCode: string; targetSubdomain: string; tenantName: string };
+        error?: string;
+      }>(`/api/console/tenants/${tenantId}/impersonate`, { method: "POST" });
+    },
+    async listTenantInvoices(tenantId: string) {
+      return await apiFetch<{ success: boolean; data?: any[]; error?: string }>(
+        `/api/console/billing/tenants/${tenantId}/invoices`
+      );
+    },
+    async verifyInvoice(invoiceId: string) {
+      return await apiFetch<{ success: boolean; message?: string; error?: string }>(
+        `/api/console/billing/invoices/${invoiceId}/verify`,
+        { method: "POST" }
+      );
+    },
+    async getSystemHealth() {
+      return await apiFetch<{ success: boolean; data: any; error?: string }>("/api/console/system/health");
+    },
+    async setMaintenanceMode(payload: {
+      maintenanceMode: boolean;
+      maintenanceMessage?: string;
+      maintenanceScheduledAt?: string | null;
+    }) {
+      return await apiFetch<{ success: boolean; data: any; error?: string }>(
+        "/api/console/system/maintenance",
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+    async runSystemAction(action: "docker-check" | "backup-db" | "clear-cache") {
+      return await apiFetch<{ success: boolean; data: any; error?: string }>(
+        `/api/console/system/action/${action}`,
+        { method: "POST" }
+      );
+    },
+    async getAuditLogs() {
+      return await apiFetch<{ success: boolean; data: any[]; error?: string }>(
+        "/api/console/system/audit-logs"
+      );
+    },
+    async getOnboarding(search?: string) {
+      const suffix = search ? `?search=${encodeURIComponent(search)}` : "";
+      return await apiFetch<{ success: boolean; data: any; error?: string }>(
+        `/api/console/onboarding${suffix}`
+      );
+    },
+    async getBillingOverview(params?: { search?: string; status?: string }) {
+      const qs = new URLSearchParams();
+      if (params?.search) qs.set("search", params.search);
+      if (params?.status) qs.set("status", params.status);
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return await apiFetch<{ success: boolean; data: any; error?: string }>(
+        `/api/console/billing/overview${suffix}`
+      );
+    },
+    async createInvoice(payload: {
+      tenantId: string;
+      amount: number;
+      paymentMethod?: string;
+      notes?: string;
+    }) {
+      return await apiFetch<{ success: boolean; message?: string; data?: any; error?: string }>(
+        "/api/console/billing/invoices",
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+    async submitInvoicePayment(
+      invoiceId: string,
+      payload: { paymentMethod?: string; gatewayRef?: string; notes?: string }
+    ) {
+      return await apiFetch<{ success: boolean; message?: string; data?: any; error?: string }>(
+        `/api/console/billing/invoices/${invoiceId}/submit-payment`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+    async getBranchesOverview(search?: string) {
+      const suffix = search ? `?search=${encodeURIComponent(search)}` : "";
+      return await apiFetch<{ success: boolean; data: any; error?: string }>(
+        `/api/console/branches${suffix}`
+      );
+    },
+    async createPlan(payload: {
+      code: string;
+      name: string;
+      billingCycle: string;
+      price: number;
+      maxBranches: number;
+      trialDays?: number;
+    }) {
+      return await apiFetch<{ success: boolean; message?: string; data?: any; error?: string }>(
+        "/api/console/billing/plans",
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+    async updatePlan(
+      planId: string,
+      payload: {
+        name?: string;
+        price?: number;
+        maxBranches?: number;
+        trialDays?: number;
+        isActive?: boolean;
+      }
+    ) {
+      return await apiFetch<{ success: boolean; message?: string; data?: any; error?: string }>(
+        `/api/console/billing/plans/${planId}`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      );
+    },
+    async updateQrisConfig(payload: {
+      qrisStaticPayload: string;
+      qrisMerchantName?: string;
+      billingAutoGenerateDaysBefore?: number;
+    }) {
+      return await apiFetch<{ success: boolean; message?: string; data?: any; error?: string }>(
+        "/api/console/billing/qris-config",
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+    async autoGenerateInvoices() {
+      return await apiFetch<{ success: boolean; message?: string; data?: any; error?: string }>(
+        "/api/console/billing/auto-generate",
+        { method: "POST" }
+      );
+    },
+    async upgradePlan(payload: { tenantId?: string; planId: string; paymentMethod?: string }) {
+      return await apiFetch<{ success: boolean; data?: any; error?: string }>(
+        "/api/console/billing/upgrade",
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+    async getInvoiceQris(invoiceId: string) {
+      return await apiFetch<{ success: boolean; data?: any; error?: string }>(
+        `/api/console/billing/invoices/${invoiceId}/qris`
       );
     }
   }

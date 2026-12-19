@@ -56,7 +56,11 @@ export const PERMISSION_KEYS = [
   "settings:view",
   "settings:tenant:edit",
   "settings:users:manage",
-  "settings:devices:manage"
+  "settings:devices:manage",
+
+  // Platform Console (SaaS & Owner Portal)
+  "console:access",
+  "console:platform:manage"
 ] as const;
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[number] | "*";
@@ -71,7 +75,8 @@ export type PermissionCategory =
   | "CUSTOMER"
   | "FINANCE"
   | "REPORTS"
-  | "SETTINGS";
+  | "SETTINGS"
+  | "CONSOLE";
 
 export interface PermissionDefinition {
   key: (typeof PERMISSION_KEYS)[number];
@@ -394,6 +399,24 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
     description: "Atur printer thermal ESC/POS dan trigger laci uang",
     category: "SETTINGS",
     categoryLabel: "Pengaturan Sistem"
+  },
+
+  // Platform Console
+  {
+    key: "console:access",
+    label: "Akses Apoteku Console",
+    description: "Membuka halaman /console (Owner melihat tenant sendiri, Superadmin melihat seluruh platform)",
+    category: "CONSOLE",
+    categoryLabel: "Platform Console"
+  },
+  {
+    key: "console:platform:manage",
+    label: "Manajemen Platform & Maintenance Server",
+    description: "Kelola seluruh tenant, verifikasi billing, impersonasi support, dan maintenance VPS (Khusus Superadmin)",
+    category: "CONSOLE",
+    categoryLabel: "Platform Console",
+    isHighRisk: true,
+    nonDelegable: true
   }
 ];
 

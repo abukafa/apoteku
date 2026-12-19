@@ -396,3 +396,67 @@ export function buildTenantSubdomainUrl(
   }
   return `${ctx.protocol}://${cleanSub}.${ctx.rootDomain}${portSuffix}${cleanPath}`;
 }
+
+export interface TenantUserVisibilityContext {
+  tenantId: string | null | undefined;
+  subdomain?: string | null;
+  rootDomains?: readonly string[];
+}
+
+export interface TenantUserCandidate {
+  tenantId?: string | null;
+  role?: string | null;
+  email?: string | null;
+}
+
+/**
+ * Menentukan apakah sebuah akun pengguna boleh ditampilkan pada tabel
+ * "Manajemen Staf & Hak Akses" milik tenant aktif (subdomain tenant):
+ * 1. Bukan akun platform SUPERADMIN.
+ * 2. Memiliki tenantId yang sama persis dengan tenant aktif (tidak null & bukan tenant lain).
+ * 3. Email tidak menggunakan root domain platform (mis. admin@apoteku.id) dan,
+ *    bila menggunakan subdomain platform, subdomain-nya wajib cocok dengan tenant aktif.
+ */
+export function isUserVisibleInTenantManagement(
+  user: TenantUserCandidate,
+  context: TenantUserVisibilityContext
+): boolean {
+  const activeTenantId = String(context.tenantId || "").trim();
+  if (!activeTenantId) return false;
+
+  const role = String(user.role || "").trim().toUpperCase();
+  if (role === "SUPERADMIN") return false;
+
+  const userTenantId = String(user.tenantId || "").trim();
+  if (!userTenantId || userTenantId !== activeTenantId) return false;
+
+  const rawEmail = String(user.email || "").trim().toLowerCase();
+  if (rawEmail.includes("@")) {
+    const emailDomain = rawEmail.split("@").pop()?.trim() || "";
+    if (emailDomain) {
+      const extraRoots = [...(context.rootDomains || [])];
+      const knownRoots = new Set(
+        [...DEFAULT_ROOT_DOMAINS, ...extraRoots]
+          .map((d) => String(d || "").trim().toLowerCase().replace(/^www\./, ""))
+          .filter(Boolean)
+      );
+      const bareEmailDomain = emailDomain.replace(/^www\./, "");
+      if (knownRoots.has(bareEmailDomain)) {
+        return false;
+      }
+
+      const activeSub = normalizeSubdomainSlug(context.subdomain);
+      if (activeSub) {
+        const emailCtx = parseHostContext(emailDomain, extraRoots);
+        if (emailCtx.isSubdomain && emailCtx.subdomain) {
+          const emailSub = normalizeSubdomainSlug(emailCtx.subdomain);
+          if (emailSub && emailSub !== activeSub) {
+            return false;
+          }
+        }
+      }
+    }
+  }
+
+  return true;
+}

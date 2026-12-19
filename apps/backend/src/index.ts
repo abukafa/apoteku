@@ -18,7 +18,10 @@ import { returnsRoutes } from "./modules/returns/returns.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { reportsRoutes } from "./modules/reports/reports.routes.js";
 import { notificationRoutes } from "./modules/notifications/notification.routes.js";
+import { consoleRoutes } from "./modules/console/console.routes.js";
 import { rbacGuard } from "./middleware/rbac.guard.js";
+import { telemetryMiddleware } from "./middleware/telemetry.js";
+import { maintenanceGuard } from "./middleware/maintenance.guard.js";
 
 const PORT = Number(process.env.PORT || 3001);
 
@@ -121,7 +124,10 @@ export const app = new Elysia()
     set.status = 403;
     return "denied";
   })
+  .use(telemetryMiddleware)
+  .use(maintenanceGuard)
   .use(rbacGuard)
+  .use(consoleRoutes)
   .use(posRoutes)
   .use(mediaRoutes)
   .use(erpRoutes)

@@ -209,6 +209,127 @@ const MIGRATIONS: SchemaMigration[] = [
           WHERE subdomain IS NOT NULL;
       `);
     }
+  },
+  {
+    id: "20261219_01_platform_console_tables",
+    description:
+      "Create subscription_plans, tenant_subscriptions, billing_invoices, platform_settings, and platform_audit_logs with default seed",
+    up: async () => {
+      await queryClient.unsafe(`
+        CREATE TABLE IF NOT EXISTS subscription_plans (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          code varchar(50) NOT NULL UNIQUE,
+          name varchar(120) NOT NULL,
+          billing_cycle varchar(30) NOT NULL,
+          price numeric(14, 2) NOT NULL DEFAULT 0.00,
+          max_branches integer NOT NULL DEFAULT 1,
+          trial_days integer NOT NULL DEFAULT 0,
+          is_active boolean NOT NULL DEFAULT true,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS tenant_subscriptions (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          tenant_id uuid NOT NULL UNIQUE REFERENCES tenants(id) ON DELETE CASCADE,
+          plan_id uuid NOT NULL REFERENCES subscription_plans(id),
+          status varchar(40) NOT NULL DEFAULT 'ACTIVE',
+          payment_gateway varchar(40) NOT NULL DEFAULT 'MANUAL_QRIS',
+          max_branches integer NOT NULL DEFAULT 1,
+          current_period_start timestamptz NOT NULL DEFAULT now(),
+          current_period_end timestamptz,
+          auto_renew boolean NOT NULL DEFAULT true,
+          created_at timestamptz NOT NULL DEFAULT now(),
+          updated_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_tenant_sub_status ON tenant_subscriptions (status);
+
+        CREATE TABLE IF NOT EXISTS billing_invoices (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+          subscription_id uuid REFERENCES tenant_subscriptions(id) ON DELETE SET NULL,
+          invoice_no varchar(80) NOT NULL UNIQUE,
+          amount numeric(14, 2) NOT NULL DEFAULT 0.00,
+          status varchar(40) NOT NULL DEFAULT 'UNPAID',
+          payment_method varchar(50) NOT NULL DEFAULT 'QRIS',
+          gateway_ref varchar(120),
+          paid_at timestamptz,
+          verified_by uuid REFERENCES users(id) ON DELETE SET NULL,
+          notes text,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_billing_inv_tenant ON billing_invoices (tenant_id);
+        CREATE INDEX IF NOT EXISTS idx_billing_inv_status ON billing_invoices (status);
+
+        CREATE TABLE IF NOT EXISTS platform_settings (
+          id varchar(30) PRIMARY KEY DEFAULT 'global',
+          maintenance_mode boolean NOT NULL DEFAULT false,
+          maintenance_message text NOT NULL DEFAULT 'Sistem sedang dalam pemeliharaan terjadwal. Silakan coba beberapa saat lagi.',
+          maintenance_scheduled_at timestamptz,
+          updated_by uuid REFERENCES users(id) ON DELETE SET NULL,
+          updated_at timestamptz NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS platform_audit_logs (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          actor_user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+          actor_role varchar(50) NOT NULL,
+          action varchar(60) NOT NULL,
+          target_tenant_id uuid REFERENCES tenants(id) ON DELETE SET NULL,
+          metadata jsonb DEFAULT '{}'::jsonb,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_platform_audit_action ON platform_audit_logs (action);
+        CREATE INDEX IF NOT EXISTS idx_platform_audit_created ON platform_audit_logs (created_at);
+
+        INSERT INTO subscription_plans (code, name, billing_cycle, price, max_branches, trial_days, is_active)
+        VALUES
+          ('FOUNDING_LIFETIME', 'Founding (Lifetime)', 'LIFETIME', 0.00, 10, 0, true),
+          ('BASIC_MONTHLY', 'Basic Monthly', 'MONTHLY', 299000.00, 1, 0, true),
+          ('PREMIUM_ANNUAL', 'Premium Annual', 'ANNUAL', 5988000.00, 5, 0, true),
+          ('TRIAL_7D', 'Trial (7 Hari)', 'TRIAL', 0.00, 1, 7, true)
+        ON CONFLICT (code) DO NOTHING;
+
+        INSERT INTO platform_settings (id, maintenance_mode, maintenance_message)
+        VALUES ('global', false, 'Sistem sedang dalam pemeliharaan terjadwal. Silakan coba beberapa saat lagi.')
+        ON CONFLICT (id) DO NOTHING;
+
+        INSERT INTO tenant_subscriptions (tenant_id, plan_id, status, payment_gateway, max_branches)
+        SELECT
+          t.id,
+          sp.id,
+          CASE WHEN t.is_active THEN 'ACTIVE' ELSE 'SUSPENDED' END,
+          'MANUAL_QRIS',
+          GREATEST(1, COALESCE((SELECT count(*)::int FROM branches b WHERE b.tenant_id = t.id), 1))
+        FROM tenants t
+        CROSS JOIN LATERAL (
+          SELECT id FROM subscription_plans WHERE code = 'BASIC_MONTHLY' LIMIT 1
+        ) sp
+        WHERE NOT EXISTS (
+          SELECT 1 FROM tenant_subscriptions ts WHERE ts.tenant_id = t.id
+        );
+      `);
+    }
+  },
+  {
+    id: "20261219_02_superadmin_nullable_tenant",
+    description: "Allow NULL tenant_id on users for root-domain platform SUPERADMIN accounts",
+    up: async () => {
+      await queryClient.unsafe(`
+        ALTER TABLE users ALTER COLUMN tenant_id DROP NOT NULL;
+      `);
+    }
+  },
+  {
+    id: "20261219_03_platform_qris_billing_config",
+    description: "Add dynamic QRIS static payload and auto-billing config to platform_settings",
+    up: async () => {
+      await queryClient.unsafe(`
+        ALTER TABLE platform_settings
+          ADD COLUMN IF NOT EXISTS qris_static_payload text,
+          ADD COLUMN IF NOT EXISTS qris_merchant_name varchar(120) DEFAULT 'APOTEKU INDONESIA',
+          ADD COLUMN IF NOT EXISTS billing_auto_generate_days_before integer NOT NULL DEFAULT 7;
+      `);
+    }
   }
 ];
 

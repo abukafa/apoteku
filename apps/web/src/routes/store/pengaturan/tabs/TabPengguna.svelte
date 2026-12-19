@@ -61,8 +61,7 @@
         <td colspan="6" class="py-12 text-center text-xs text-slate-400">
           <div class="flex flex-col items-center justify-center gap-2">
             <Users class="w-8 h-8 text-slate-300" />
-            <span class="font-bold">Belum ada pengguna terdaftar di database PostgreSQL</span>
-            <a href="/login?mode=register" class="text-brand-blue hover:underline font-semibold mt-1">Daftarkan akun Super Admin pertama &rarr;</a>
+            <span class="font-bold">Belum ada staf terdaftar pada apotek ini</span>
           </div>
         </td>
       </tr>

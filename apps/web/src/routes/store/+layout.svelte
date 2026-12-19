@@ -7,6 +7,7 @@
   import { notificationStore } from "$lib/stores/notificationStore.svelte";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import Navbar from "$lib/components/Navbar.svelte";
+  import SupportModeBanner from "$lib/components/SupportModeBanner.svelte";
   import BlockedSubdomainScreen from "$lib/components/ui/BlockedSubdomainScreen.svelte";
   import OfflineRestrictedScreen from "$lib/components/ui/OfflineRestrictedScreen.svelte";
   import { networkStore } from "$lib/stores/networkStore.svelte";
@@ -115,6 +116,7 @@
           if (typeof window !== "undefined") {
             const url = new URL(window.location.href);
             url.searchParams.delete("handoff");
+            url.searchParams.delete("support_mode");
             window.history.replaceState({}, "", url.pathname + url.search + url.hash);
           }
           if (res.success) {
@@ -228,7 +230,9 @@
   {/if}
 {:else}
   <!-- AUTHENTICATED STORE APPLICATION SHELL -->
-  <div class="min-h-screen bg-[#f0f4f9] text-slate-800 font-sans flex">
+  {@const sm = authStore.getSupportMode()}
+  <SupportModeBanner />
+  <div class="min-h-screen bg-[#f0f4f9] text-slate-800 font-sans flex {sm ? 'pt-8' : ''}">
     <!-- LEFT FIXED SIDEBAR -->
     <Sidebar bind:isMobileOpen {isDesktopOpen} />
 

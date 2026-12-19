@@ -1,0 +1,141 @@
+<script lang="ts">
+  import { api } from "$lib/services/api";
+  import { alertStore } from "$lib/stores/alertStore.svelte";
+  import type { ConsolePlan } from "../types";
+
+  interface Props {
+    open: boolean;
+    editPlan: ConsolePlan | null;
+    onClose: () => void;
+    onSuccess: () => void;
+  }
+
+  let { open, editPlan, onClose, onSuccess }: Props = $props();
+
+  let code = $state("");
+  let name = $state("");
+  let billingCycle = $state("MONTHLY");
+  let price = $state(299000);
+  let maxBranches = $state(1);
+  let trialDays = $state(0);
+  let isActive = $state(true);
+  let isSaving = $state(false);
+
+  $effect(() => {
+    if (open) {
+      if (editPlan) {
+        code = editPlan.code;
+        name = editPlan.name;
+        billingCycle = editPlan.billingCycle;
+        price = Number(editPlan.price || 0);
+        maxBranches = editPlan.maxBranches;
+        trialDays = editPlan.trialDays;
+        isActive = true;
+      } else {
+        code = "";
+        name = "";
+        billingCycle = "MONTHLY";
+        price = 299000;
+        maxBranches = 1;
+        trialDays = 0;
+        isActive = true;
+      }
+    }
+  });
+
+  async function handleSubmit(e: Event) {
+    e.preventDefault();
+    isSaving = true;
+    try {
+      const res = editPlan
+        ? await api.console.updatePlan(editPlan.id, {
+            name,
+            price: Number(price),
+            maxBranches: Number(maxBranches),
+            trialDays: Number(trialDays),
+            isActive
+          })
+        : await api.console.createPlan({
+            code,
+            name,
+            billingCycle,
+            price: Number(price),
+            maxBranches: Number(maxBranches),
+            trialDays: Number(trialDays)
+          });
+
+      if (res?.success) {
+        alertStore.success("Paket Disimpan", `Paket ${name} berhasil diperbarui.`);
+        onSuccess();
+        onClose();
+      } else {
+        alertStore.danger("Gagal menyimpan paket", res?.error || "Periksa kembali input Anda.");
+      }
+    } catch (err: any) {
+      alertStore.danger("Gagal menyimpan paket", err?.message || "Terjadi kesalahan");
+    } finally {
+      isSaving = false;
+    }
+  }
+</script>
+
+{#if open}
+  <div class="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900">
+          {editPlan ? `Edit Paket: ${editPlan.name}` : "Tambah Paket Subscription Baru"}
+        </h3>
+        <button type="button" onclick={onClose} class="text-slate-400 hover:text-slate-600 text-sm">✕</button>
+      </div>
+
+      <form onsubmit={handleSubmit} class="p-5 space-y-3 text-xs">
+        {#if !editPlan}
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1" for="p-code">Kode Paket</label>
+            <input id="p-code" required bind:value={code} placeholder="PRO_MONTHLY" class="w-full px-3 py-2 rounded-lg border border-slate-200 uppercase font-mono" />
+          </div>
+        {/if}
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1" for="p-name">Nama Paket</label>
+          <input id="p-name" required bind:value={name} placeholder="Pro Monthly (3 Cabang)" class="w-full px-3 py-2 rounded-lg border border-slate-200" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1" for="p-cycle">Siklus Tagihan</label>
+            <select id="p-cycle" disabled={Boolean(editPlan)} bind:value={billingCycle} class="w-full px-3 py-2 rounded-lg border border-slate-200 disabled:bg-slate-100">
+              <option value="MONTHLY">MONTHLY</option>
+              <option value="ANNUAL">ANNUAL</option>
+              <option value="LIFETIME">LIFETIME</option>
+              <option value="TRIAL">TRIAL</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1" for="p-price">Harga (Rp)</label>
+            <input id="p-price" type="number" min="0" required bind:value={price} class="w-full px-3 py-2 rounded-lg border border-slate-200" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1" for="p-branch">Maks. Cabang</label>
+            <input id="p-branch" type="number" min="1" max="100" required bind:value={maxBranches} class="w-full px-3 py-2 rounded-lg border border-slate-200" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1" for="p-trial">Masa Trial (Hari)</label>
+            <input id="p-trial" type="number" min="0" bind:value={trialDays} class="w-full px-3 py-2 rounded-lg border border-slate-200" />
+          </div>
+        </div>
+
+        <div class="pt-3 flex justify-end gap-2">
+          <button type="button" onclick={onClose} class="px-4 py-2 rounded-lg border border-slate-200 text-slate-600">Batal</button>
+          <button type="submit" disabled={isSaving} class="px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white font-semibold disabled:opacity-60">
+            {isSaving ? "Menyimpan..." : "Simpan Paket"}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}

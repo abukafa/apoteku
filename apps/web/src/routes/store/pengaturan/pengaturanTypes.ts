@@ -1,4 +1,8 @@
-import { PERMISSION_DEFINITIONS } from "@apoteku/core";
+import {
+  PERMISSION_DEFINITIONS,
+  isUserVisibleInTenantManagement,
+  type TenantUserVisibilityContext
+} from "@apoteku/core";
 import { compareTableValues, type SortDirection } from "$lib/components/ui/DataTable.types";
 import type { ThermalReceiptData } from "$lib/components/ui/ThermalReceiptSheet.svelte";
 
@@ -198,11 +202,16 @@ export function filterAndSortUsersList(
   branches: any[],
   searchQuery: string,
   sortKey: string,
-  sortDirection: SortDirection
+  sortDirection: SortDirection,
+  tenantScope?: TenantUserVisibilityContext
 ): any[] {
+  const scopedUsers = tenantScope?.tenantId
+    ? users.filter((u) => isUserVisibleInTenantManagement(u, tenantScope))
+    : users.filter((u) => String(u?.role || "").toUpperCase() !== "SUPERADMIN");
+
   const q = searchQuery.toLowerCase();
   const filtered = q
-    ? users.filter((u) => {
+    ? scopedUsers.filter((u) => {
         const bName = branches.find((b) => b.id === u.branchId)?.name || u.branchName || "";
         return (
           (u.fullName || "").toLowerCase().includes(q) ||
@@ -213,7 +222,7 @@ export function filterAndSortUsersList(
           bName.toLowerCase().includes(q)
         );
       })
-    : users;
+    : scopedUsers;
 
   if (!sortKey || !sortDirection) return filtered;
   return [...filtered].sort((a, b) => {

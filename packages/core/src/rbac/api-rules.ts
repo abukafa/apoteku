@@ -266,7 +266,25 @@ export const API_ACCESS_RULES: ApiRule[] = [
   { pathPrefix: "/branch-shifts", method: "POST", requiredPermission: "settings:tenant:edit", description: "Tambah atau import jadwal shift cabang" },
   { pathPrefix: "/branch-shifts", method: "PUT", requiredPermission: "settings:tenant:edit", description: "Ubah jadwal shift cabang" },
   { pathPrefix: "/branch-shifts", method: "DELETE", requiredPermission: "settings:tenant:edit", description: "Hapus jadwal shift cabang" },
-  { pathPrefix: "/branch-shifts", requiredPermission: ["pos:access", "pos:shift:open", "settings:view", "settings:tenant:edit"] as const, description: "Baca daftar jadwal shift per cabang" }
+  { pathPrefix: "/branch-shifts", requiredPermission: ["pos:access", "pos:shift:open", "settings:view", "settings:tenant:edit"] as const, description: "Baca daftar jadwal shift per cabang" },
+
+  // Platform Console (/console)
+  { pathPrefix: "/console/system", requiredPermission: "console:platform:manage", description: "VPS Health, Maintenance Mode, Docker/Backup/Cache (Superadmin)" },
+  { pathPrefix: "/console/tenants", method: "POST", requiredPermission: "console:platform:manage", description: "Provisioning tenant apotek baru (Superadmin)" },
+  { pathPrefix: "/console/tenants", method: "PATCH", requiredPermission: "console:platform:manage", description: "Kelola paket/status tenant (Superadmin)" },
+  { pathPrefix: "/console/billing/plans", method: "POST", requiredPermission: "console:platform:manage", description: "Tambah paket subscription baru (Superadmin)" },
+  { pathPrefix: "/console/billing/plans", method: "PATCH", requiredPermission: "console:platform:manage", description: "Edit paket subscription (Superadmin)" },
+  { pathPrefix: "/console/billing/qris-config", method: "POST", requiredPermission: "console:platform:manage", description: "Simpan konfigurasi QRIS Statis & Auto-Billing (Superadmin)" },
+  { pathPrefix: "/console/billing/auto-generate", method: "POST", requiredPermission: "console:platform:manage", description: "Generate tagihan jatuh tempo otomatis (Superadmin)" },
+  { pathPrefix: "/console/billing/upgrade", method: "POST", requiredPermission: ["console:access", "console:platform:manage"] as const, description: "Upgrade / ganti paket langganan tenant" },
+  { pathPrefix: "/console/billing/invoices", method: "POST", exact: true, requiredPermission: "console:platform:manage", description: "Buat invoice tagihan manual (Superadmin)" },
+  { pathPrefix: "/console/billing/invoices", method: "POST", requiredPermission: ["console:access", "console:platform:manage"] as const, description: "Verifikasi pembayaran (Superadmin) atau konfirmasi bayar QRIS (Owner)" },
+  { pathPrefix: "/console/onboarding", requiredPermission: ["console:access", "console:platform:manage"] as const, description: "Progress onboarding & sub-akun tenant" },
+  { pathPrefix: "/console/branches", requiredPermission: ["console:access", "console:platform:manage"] as const, description: "Daftar cabang & kuota langganan tenant" },
+  { pathPrefix: "/console/overview", requiredPermission: ["console:access", "console:platform:manage"] as const, description: "Overview KPIs & status langganan Console" },
+  { pathPrefix: "/console/tenants", requiredPermission: ["console:access", "console:platform:manage"] as const, description: "Daftar tenant & detail store di Console" },
+  { pathPrefix: "/console/billing", requiredPermission: ["console:access", "console:platform:manage"] as const, description: "Daftar paket & tagihan tenant di Console" },
+  { pathPrefix: "/console", requiredPermission: ["console:access", "console:platform:manage"] as const, description: "Endpoint Platform Console" }
 ];
 
 /**
@@ -277,5 +295,6 @@ export const PUBLIC_API_PREFIXES = [
   "/swagger",
   "/auth",
   "/media/stream",
-  "/uploads"
+  "/uploads",
+  "/console/billing/webhook"
 ];

@@ -77,14 +77,15 @@ export const ROUTE_ACCESS_RULES: RouteRule[] = [
   },
   { pathPrefix: "/store/pengaturan", requiredPermission: "settings:view", description: "Pengaturan Sistem Apotek" },
   { pathPrefix: "/store/manual", requiredPermission: "*", description: "Panduan Pengguna Internal (User Manual)" },
-  { pathPrefix: "/store", exact: true, requiredPermission: "dashboard:view", description: "Dashboard Utama Store" }
+  { pathPrefix: "/store", exact: true, requiredPermission: "dashboard:view", description: "Dashboard Utama Store" },
+  { pathPrefix: "/console", requiredPermission: ["console:access", "console:platform:manage"] as const, description: "Apoteku Platform Console" }
 ];
 
 /**
  * Rute Default saat pertama kali login / saat diarahkan dari rute terlarang
  */
 export const ROLE_DEFAULT_ROUTES: Record<UserRole, string> = {
-  SUPERADMIN: "/store",
+  SUPERADMIN: "/console",
   OWNER: "/store",
   PHARMACIST: "/store",
   CASHIER: "/store/pos",
@@ -117,7 +118,7 @@ export function normalizeStoreActionUrl(actionUrl?: string | null): string {
   const trimmed = (actionUrl ?? "").trim();
   if (!trimmed || trimmed === "/") return "/store";
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (trimmed.startsWith("/store") || trimmed.startsWith("/login") || trimmed.startsWith("/tenant") || trimmed.startsWith("/maintenance")) {
+  if (trimmed.startsWith("/store") || trimmed.startsWith("/console") || trimmed.startsWith("/login") || trimmed.startsWith("/tenant") || trimmed.startsWith("/maintenance")) {
     return trimmed;
   }
   if (trimmed.startsWith("/#") || trimmed.startsWith("/?")) {

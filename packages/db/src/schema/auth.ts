@@ -89,8 +89,7 @@ export const users = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     tenantId: uuid("tenant_id")
-      .references(() => tenants.id, { onDelete: "cascade" })
-      .notNull(),
+      .references(() => tenants.id, { onDelete: "cascade" }),
     branchId: uuid("branch_id")
       .references(() => branches.id, { onDelete: "set null" }),
     username: varchar("username", { length: 100 }).notNull(),

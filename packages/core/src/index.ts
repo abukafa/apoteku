@@ -15,6 +15,8 @@ export * from "./calculations/pareto.js";
 export * from "./procurement/order-type.js";
 export * from "./formatters/packs.js";
 export * from "./formatters/domain.js";
+export * from "./formatters/qris.js";
 export * from "./offline/policy.js";
+export * from "./calculations/console.js";
 export * from "./rbac/index.js";
 

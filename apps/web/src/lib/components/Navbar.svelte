@@ -4,6 +4,7 @@
   import {
     Bell,
     ChevronDown,
+    SquareChevronRight,
     Calendar,
     Menu,
     LogOut,
@@ -170,7 +171,7 @@
   });
 </script>
 
-<header class="bg-white border-b border-surface-border sticky top-0 z-30 px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-4 shadow-sm">
+<header class="bg-white border-b border-surface-border sticky {authStore.getSupportMode() ? 'top-8' : 'top-0'} z-30 px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-4 shadow-sm">
   <!-- LEFT: Sidebar Toggle Hamburger Button -->
   <div class="flex items-center gap-3">
     <button
@@ -356,6 +357,16 @@
             >
               <BookOpen class="w-4 h-4 text-slate-400" />
               <span>User Manual</span>
+            </a>
+          {/if}
+          {#if authStore.user?.role === "SUPERADMIN" || authStore.user?.role === "OWNER"}
+            <a
+              href="/console"
+              onclick={() => (showProfileMenu = false)}
+              class="flex items-center gap-2 px-3 py-2 hover:bg-indigo-50 text-indigo-700 font-semibold transition-colors"
+            >
+              <SquareChevronRight class="w-4 h-4 text-indigo-500" />
+              <span>Apoteku Console</span>
             </a>
           {/if}
           {#if authStore.can("settings:tenant:edit") || authStore.can("settings:users:manage") || authStore.user?.role === "SUPERADMIN" || authStore.user?.role === "OWNER"}

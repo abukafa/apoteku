@@ -99,9 +99,14 @@ export class AuthState {
   constructor() {
     if (browser) {
       try {
-        const storedUser = localStorage.getItem(STORAGE_KEY_USER);
-        const storedToken = localStorage.getItem(STORAGE_KEY_TOKEN);
-        const storedLocked = localStorage.getItem(STORAGE_KEY_LOCKED);
+        const isSupportTab = Boolean(sessionStorage.getItem("apoteku_support_mode"));
+        const storedUser = isSupportTab
+          ? sessionStorage.getItem("apoteku_support_user")
+          : localStorage.getItem(STORAGE_KEY_USER);
+        const storedToken = isSupportTab
+          ? sessionStorage.getItem("apoteku_support_token")
+          : localStorage.getItem(STORAGE_KEY_TOKEN);
+        const storedLocked = isSupportTab ? null : localStorage.getItem(STORAGE_KEY_LOCKED);
         if (storedUser) {
           const parsed = JSON.parse(storedUser);
           if (isLegacyDummyUser(parsed)) {
@@ -474,17 +479,37 @@ export class AuthState {
   }
 
   // Tukar one-time handoff code dari root domain menjadi sesi aktif di subdomain tenant
-  async exchangeHandoff(code: string): Promise<{ success: boolean; error?: string }> {
+  async exchangeHandoff(code: string): Promise<{ success: boolean; supportMode?: any; error?: string }> {
     try {
       const res = await api.auth.exchangeHandoff(code);
       if (res?.success && res.data?.user) {
         const u = res.data.user;
         const activeUser = this.buildActiveUser(u);
-        this.setUserSession(activeUser, {
-          access: res.data.token || `token-${u.id}`,
-          refresh: `refresh-${u.id}`
-        });
-        return { success: true };
+        const accessToken = res.data.token || `token-${u.id}`;
+        const supportModeData = (res.data as any).supportMode ?? null;
+
+        if (supportModeData && typeof sessionStorage !== "undefined") {
+          // Isolasi sesi Support Mode di sessionStorage per-tab agar sesi SUPERADMIN di localStorage & tab lain tidak tertimpa
+          sessionStorage.setItem("apoteku_support_mode", JSON.stringify(supportModeData));
+          sessionStorage.setItem("apoteku_support_user", JSON.stringify(activeUser));
+          sessionStorage.setItem("apoteku_support_token", accessToken);
+          this.user = activeUser;
+          this.accessToken = accessToken;
+          this.refreshToken = `refresh-${u.id}`;
+          this.isLockedOffline = false;
+          this.loadPreferredBranchFromStorage(activeUser.id);
+        } else {
+          if (typeof sessionStorage !== "undefined") {
+            sessionStorage.removeItem("apoteku_support_mode");
+            sessionStorage.removeItem("apoteku_support_user");
+            sessionStorage.removeItem("apoteku_support_token");
+          }
+          this.setUserSession(activeUser, {
+            access: accessToken,
+            refresh: `refresh-${u.id}`
+          });
+        }
+        return { success: true, supportMode: supportModeData };
       }
       return { success: false, error: res?.error || "Sesi pengalihan tidak valid" };
     } catch (err: any) {
@@ -492,7 +517,35 @@ export class AuthState {
     }
   }
 
-  // Register new user (Pengguna pertama otomatis SUPERADMIN / Level Teratas)
+  getSupportMode(): { actorUserId: string; actorName: string; tenantName: string; returnUrl?: string } | null {
+    if (typeof sessionStorage === "undefined") return null;
+    try {
+      const raw = sessionStorage.getItem("apoteku_support_mode");
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  clearSupportMode() {
+    if (typeof sessionStorage !== "undefined") {
+      sessionStorage.removeItem("apoteku_support_mode");
+      sessionStorage.removeItem("apoteku_support_user");
+      sessionStorage.removeItem("apoteku_support_token");
+    }
+    if (browser) {
+      try {
+        const storedUser = localStorage.getItem(STORAGE_KEY_USER);
+        const storedToken = localStorage.getItem(STORAGE_KEY_TOKEN);
+        this.user = storedUser ? JSON.parse(storedUser) : null;
+        this.accessToken = storedToken || null;
+      } catch {
+        this.user = null;
+      }
+    }
+  }
+
+  // Register new user (Pengguna pertama pada tenant otomatis OWNER)
   async register(payload: {
     fullName: string;
     username: string;

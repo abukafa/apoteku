@@ -157,6 +157,12 @@ export interface AuthHandoffPayload {
   tenantId: string;
   targetSubdomain: string;
   activeBranchId: string | null;
+  supportMode?: {
+    actorUserId: string;
+    actorName: string;
+    tenantName: string;
+    returnUrl?: string;
+  };
   expiresAt: number;
 }
 

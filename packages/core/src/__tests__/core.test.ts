@@ -80,7 +80,8 @@ import {
   normalizeSubdomainSlug,
   extractSubdomainFromUrlOrHost,
   buildRootDomainUrl,
-  buildTenantSubdomainUrl
+  buildTenantSubdomainUrl,
+  isUserVisibleInTenantManagement
 } from "../formatters/domain.js";
 
 describe("calculateCartTotals", () => {
@@ -961,6 +962,78 @@ describe("domain formatting & user email synthesis", () => {
     expect(buildTenantSubdomainUrl("hafidzfarma", "/login?mode=register", "http://localhost:5173")).toBe(
       "http://hafidzfarma.localhost:5173/login?mode=register"
     );
+  });
+
+  it("filters users strictly to active tenant & subdomain while hiding SUPERADMIN and root-domain accounts", () => {
+    const ctx = {
+      tenantId: "tenant-hafidz",
+      subdomain: "hafidzfarma",
+      rootDomains: ["apoteku.id", "localhost"]
+    };
+
+    // Positif: staf tenant aktif dengan email subdomain yang cocok
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-hafidz", role: "OWNER", email: "owner@hafidzfarma.apoteku.id" },
+        ctx
+      )
+    ).toBe(true);
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-hafidz", role: "CASHIER", email: "kasir@hafidzfarma.com" },
+        ctx
+      )
+    ).toBe(true);
+
+    // Negatif: SUPERADMIN dengan tenantId null atau bahkan tenantId sama harus disembunyikan
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: null, role: "SUPERADMIN", email: "superadmin@apoteku.id" },
+        ctx
+      )
+    ).toBe(false);
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-hafidz", role: "SUPERADMIN", email: "admin@hafidzfarma.apoteku.id" },
+        ctx
+      )
+    ).toBe(false);
+
+    // Negatif: user non-superadmin tapi memakai root domain platform
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-hafidz", role: "OWNER", email: "admin@apoteku.id" },
+        ctx
+      )
+    ).toBe(false);
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-hafidz", role: "OWNER", email: "admin@localhost" },
+        ctx
+      )
+    ).toBe(false);
+
+    // Negatif: user dari tenant lain atau subdomain tenant lain
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-berkah", role: "CASHIER", email: "kasir@berkah.apoteku.id" },
+        ctx
+      )
+    ).toBe(false);
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-hafidz", role: "CASHIER", email: "kasir@berkah.apoteku.id" },
+        ctx
+      )
+    ).toBe(false);
+
+    // Negatif: context tanpa tenantId (misal root domain tanpa tenant aktif)
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-hafidz", role: "CASHIER", email: "kasir@hafidzfarma.apoteku.id" },
+        { tenantId: null, subdomain: null }
+      )
+    ).toBe(false);
   });
 });
 

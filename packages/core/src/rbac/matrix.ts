@@ -46,7 +46,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "settings:view",
     "settings:tenant:edit",
     "settings:users:manage",
-    "settings:devices:manage"
+    "settings:devices:manage",
+    "console:access"
   ],
 
   // PHARMACIST: Apoteker Penanggung Jawab (APA / TTK)

@@ -1,4 +1,9 @@
-import { PERMISSION_DEFINITIONS } from "@apoteku/core";
+import {
+  PERMISSION_DEFINITIONS,
+  extractSubdomainFromUrlOrHost,
+  parseHostContext,
+  type TenantUserVisibilityContext
+} from "@apoteku/core";
 import { authStore } from "$lib/stores/authStore.svelte";
 import { alertStore } from "$lib/stores/alertStore.svelte";
 import { networkStore } from "$lib/stores/networkStore.svelte";
@@ -126,8 +131,31 @@ export class PengaturanState {
   userPage = $state(1);
   readonly USER_PAGE_SIZE = 15;
 
-  filteredUsers = $derived(filterAndSortUsersList(this.users, this.branches, this.userSearchQuery, "", null));
-  sortedUsers = $derived(filterAndSortUsersList(this.users, this.branches, this.userSearchQuery, this.userSortKey, this.userSortDirection));
+  activeTenantUserScope = $derived.by<TenantUserVisibilityContext>(() => {
+    const hostCtx = typeof window !== "undefined" ? parseHostContext(window.location.host) : null;
+    const tenantId = tenantStore.current?.id || authStore.user?.tenantId || null;
+    const subdomain =
+      hostCtx?.subdomain ||
+      (tenantStore.current as any)?.subdomain ||
+      extractSubdomainFromUrlOrHost(tenantStore.current?.website) ||
+      null;
+    const rootDomains = hostCtx?.rootDomain ? [hostCtx.rootDomain] : [];
+    return { tenantId, subdomain, rootDomains };
+  });
+
+  filteredUsers = $derived(
+    filterAndSortUsersList(this.users, this.branches, this.userSearchQuery, "", null, this.activeTenantUserScope)
+  );
+  sortedUsers = $derived(
+    filterAndSortUsersList(
+      this.users,
+      this.branches,
+      this.userSearchQuery,
+      this.userSortKey,
+      this.userSortDirection,
+      this.activeTenantUserScope
+    )
+  );
   userTotalPages = $derived(Math.max(1, Math.ceil(this.sortedUsers.length / this.USER_PAGE_SIZE)));
   paginatedUsers = $derived(this.sortedUsers.slice((this.userPage - 1) * this.USER_PAGE_SIZE, this.userPage * this.USER_PAGE_SIZE));
 
@@ -258,7 +286,7 @@ export class PengaturanState {
           if (assigned && (!this.isBranchModalOpen || this.editingBranchId !== assigned.id)) this.openEditBranchModal(assigned);
         }
       }
-      if (userRes?.success && Array.isArray(userRes.data) && userRes.data.length > 0) this.users = userRes.data;
+      if (userRes?.success && Array.isArray(userRes.data)) this.users = userRes.data;
     } catch (e) {
       console.warn("Gagal memuat data pengaturan dari backend:", e);
     } finally {

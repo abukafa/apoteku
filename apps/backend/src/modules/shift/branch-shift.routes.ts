@@ -2,15 +2,16 @@ import { Elysia, t } from "elysia";
 import { branchShiftService } from "./branch-shift.service.js";
 
 export const branchShiftRoutes = new Elysia({ prefix: "/api/branch-shifts" })
-  .derive(({ headers }) => {
-    const tenantId = (headers["x-tenant-id"] as string) || undefined;
-    const branchId = (headers["x-branch-id"] as string) || undefined;
+  .derive((ctx: any) => {
+    const tenantId = ctx.tenant?.tenantId || (ctx.headers?.["x-tenant-id"] as string) || undefined;
+    const assignedBranchId = ctx.tenant?.assignedBranchId || null;
+    const branchId = assignedBranchId || (ctx.headers?.["x-branch-id"] as string) || undefined;
     return { tenantId, branchId };
   })
   // 1. LIST JADWAL SHIFT PER CABANG
   .get(
     "",
-    async ({ query, branchId, set }) => {
+    async ({ query, tenantId, branchId, set }) => {
       try {
         const targetBranch = (query.branch_id || query.branchId || branchId || "").trim();
         if (!targetBranch || targetBranch === "ALL") {
@@ -18,7 +19,7 @@ export const branchShiftRoutes = new Elysia({ prefix: "/api/branch-shifts" })
           return { success: false, error: "Parameter branch_id wajib diisi.", data: [] };
         }
         const activeOnly = query.active_only === "true" || query.active_only === "1";
-        const data = await branchShiftService.listByBranch(targetBranch, activeOnly);
+        const data = await branchShiftService.listByBranch(targetBranch, activeOnly, tenantId);
         return { success: true, data };
       } catch (err: any) {
         set.status = 400;
@@ -81,11 +82,12 @@ export const branchShiftRoutes = new Elysia({ prefix: "/api/branch-shifts" })
   // 3. IMPORT JADWAL SHIFT DARI CABANG LAIN (GABUNG / SKIP DUPLIKAT)
   .post(
     "/import",
-    async ({ body, set }) => {
+    async ({ body, tenantId, set }) => {
       try {
         const result = await branchShiftService.importFromBranch(
           body.sourceBranchId,
-          body.targetBranchId
+          body.targetBranchId,
+          tenantId
         );
         const msg =
           result.importedCount > 0
@@ -116,7 +118,7 @@ export const branchShiftRoutes = new Elysia({ prefix: "/api/branch-shifts" })
   // 4. EDIT JADWAL SHIFT CABANG
   .put(
     "/:id",
-    async ({ params, body, set }) => {
+    async ({ params, body, tenantId, set }) => {
       try {
         const updated = await branchShiftService.updateShift(params.id, {
           name: body.name,
@@ -124,7 +126,7 @@ export const branchShiftRoutes = new Elysia({ prefix: "/api/branch-shifts" })
           endTime: body.endTime,
           sortOrder: body.sortOrder,
           isActive: body.isActive
-        });
+        }, tenantId);
         return {
           success: true,
           message: `Jadwal shift "${updated.name}" berhasil diperbarui.`,
@@ -153,9 +155,9 @@ export const branchShiftRoutes = new Elysia({ prefix: "/api/branch-shifts" })
   // 5. HAPUS JADWAL SHIFT CABANG
   .delete(
     "/:id",
-    async ({ params, set }) => {
+    async ({ params, tenantId, set }) => {
       try {
-        const deleted = await branchShiftService.deleteShift(params.id);
+        const deleted = await branchShiftService.deleteShift(params.id, tenantId);
         return {
           success: true,
           message: `Jadwal shift "${deleted.name}" berhasil dihapus.`,

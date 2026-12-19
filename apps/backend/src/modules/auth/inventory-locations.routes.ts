@@ -1,6 +1,6 @@
 import { Elysia, t } from "elysia";
 import { db, schema } from "@apoteku/db";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import {
   resolveActiveManagementTenant,
   verifyBranchScopeAccess
@@ -10,9 +10,27 @@ export const inventoryLocationsRoutes = new Elysia({ name: "inventory-locations-
   // 6. INVENTORY LOCATIONS (LOKASI SIMPAN STOK PER CABANG)
   .get(
     "/inventory-locations",
-    async ({ query }) => {
+    async ({ query, headers, tenant, set }: any) => {
       try {
+        const resolved = await resolveActiveManagementTenant(
+          headers as Record<string, string | undefined>
+        );
+        if (resolved.blocked) {
+          set.status = 403;
+          return { success: false, error: "Subdomain tidak terdaftar", data: [] };
+        }
+        const activeTenantId = tenant?.tenantId || resolved.tenant?.id;
+        if (!activeTenantId) {
+          set.status = 400;
+          return { success: false, error: "Tenant tidak ditemukan", data: [] };
+        }
+
         const branchId = query.branch_id;
+        const conditions = [eq(schema.inventoryLocations.tenantId, activeTenantId)];
+        if (branchId && branchId !== "ALL") {
+          conditions.push(eq(schema.inventoryLocations.branchId, branchId));
+        }
+
         const rows = await db
           .select({
             id: schema.inventoryLocations.id,
@@ -27,7 +45,7 @@ export const inventoryLocationsRoutes = new Elysia({ name: "inventory-locations-
           })
           .from(schema.inventoryLocations)
           .leftJoin(schema.branches, eq(schema.inventoryLocations.branchId, schema.branches.id))
-          .where(branchId ? eq(schema.inventoryLocations.branchId, branchId) : undefined)
+          .where(and(...conditions))
           .orderBy(schema.inventoryLocations.code);
 
         return {
@@ -66,27 +84,25 @@ export const inventoryLocationsRoutes = new Elysia({ name: "inventory-locations-
           return { success: false, error: "Cabang, kode lokasi, dan nama lokasi wajib diisi" };
         }
 
-        // Resolusi tenantId dari cabang tujuan terlebih dahulu agar konsisten lintas tenant
+        // Resolusi tenantId terverifikasi dari tenant aktif + verifikasi cabang milik tenant tersebut
+        const resolved = await resolveActiveManagementTenant(
+          headers as Record<string, string | undefined>
+        );
+        if (resolved.blocked || !resolved.tenant?.id) {
+          set.status = 403;
+          return { success: false, error: "Tenant aktif tidak valid" };
+        }
+        const tenantId = resolved.tenant.id;
+
         const [branchRow] = await db
-          .select({ tenantId: schema.branches.tenantId })
+          .select({ id: schema.branches.id })
           .from(schema.branches)
-          .where(eq(schema.branches.id, body.branchId))
+          .where(and(eq(schema.branches.id, body.branchId), eq(schema.branches.tenantId, tenantId)))
           .limit(1);
 
-        let tenantId: string | undefined = branchRow?.tenantId;
-        if (!tenantId) {
-          const resolved = await resolveActiveManagementTenant(
-            headers as Record<string, string | undefined>
-          );
-          tenantId = resolved.tenant?.id;
-        }
-        if (!tenantId) {
-          const [firstTenant] = await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1);
-          tenantId = firstTenant?.id;
-        }
-        if (!tenantId) {
-          set.status = 400;
-          return { success: false, error: "Tenant tidak ditemukan" };
+        if (!branchRow) {
+          set.status = 403;
+          return { success: false, error: "Cabang tujuan tidak ditemukan atau bukan milik tenant ini" };
         }
 
         if (body.isDefault) {

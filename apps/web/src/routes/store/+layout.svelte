@@ -205,6 +205,12 @@
   });
 </script>
 
+<svelte:head>
+  {#if tenantStore.suspended}
+    <title>Langganan Ditangguhkan &bull; apoteku.id</title>
+  {/if}
+</svelte:head>
+
 {#if isExchangingHandoff}
   <div class="min-h-screen bg-slate-900 flex flex-col items-center justify-center p-6 text-white">
     <div class="w-10 h-10 border-4 border-white/20 border-t-emerald-400 rounded-full animate-spin mb-3"></div>
@@ -216,6 +222,44 @@
     rootDomain={blockedDomain.rootDomain}
     rootOrigin={blockedDomain.rootOrigin}
   />
+{:else if tenantStore.suspended}
+  <div class="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+    <div class="max-w-lg w-full rounded-2xl bg-slate-900 border border-amber-500/30 p-7 shadow-2xl space-y-5">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-semibold">
+        {tenantStore.suspendedCode === "TENANT_INACTIVE" ? "APOTEK NONAKTIF" : "LANGGANAN DITANGGUHKAN (SUSPENDED)"}
+      </div>
+      <div class="space-y-2">
+        <h1 class="text-xl font-bold text-white">
+          Akses Operasional Apotek Dibekukan Sementara
+        </h1>
+        <p class="text-sm text-slate-300 leading-relaxed">
+          {tenantStore.suspendedMessage ||
+            "Langganan apotek sedang ditangguhkan sehingga seluruh modul kasir, stok, pembelian, dan laporan tidak dapat diakses."}
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-3 pt-2">
+        {#if (authStore.user?.role === "OWNER" || authStore.user?.role === "SUPERADMIN") && tenantStore.suspendedCode !== "TENANT_INACTIVE"}
+          <a
+            href="/console/billing"
+            class="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition-colors"
+          >
+            Buka Billing Console
+          </a>
+        {/if}
+        <button
+          type="button"
+          onclick={() => {
+            tenantStore.suspended = false;
+            authStore.clearSession();
+            goto("/login", { replaceState: true });
+          }}
+          class="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-sm transition-colors"
+        >
+          Keluar Akun
+        </button>
+      </div>
+    </div>
+  </div>
 {:else if isStandaloneRoute}
   <!-- UNBOUND STANDALONE FULLSCREEN LAYOUT (POS KASIR FULL SCREEN & OPNAME QR) -->
   {#if !offlineAccess.allowed}

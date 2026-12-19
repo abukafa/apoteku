@@ -7,7 +7,8 @@ import {
   type UserRole,
   extractDomainFromUrl,
   validateUsername,
-  synthesizeUserEmail
+  synthesizeUserEmail,
+  sanitizeSelfRegisterRole
 } from "@apoteku/core";
 
 export const authAccountRoutes = new Elysia({ name: "auth-account-routes" })
@@ -68,16 +69,33 @@ export const authAccountRoutes = new Elysia({ name: "auth-account-routes" })
               : null)
         };
 
+        // Pastikan tenant tidak sedang SUSPENDED sebelum pendaftaran baru
+        const [tenantSub] = await db
+          .select({ status: schema.tenantSubscriptions.status })
+          .from(schema.tenantSubscriptions)
+          .where(eq(schema.tenantSubscriptions.tenantId, tenantCtx.tenant.id))
+          .limit(1);
+        if (tenantSub && String(tenantSub.status || "").toUpperCase() === "SUSPENDED") {
+          set.status = 403;
+          return {
+            success: false,
+            error: "Pendaftaran akun baru ditolak: langganan apotek sedang ditangguhkan (SUSPENDED)."
+          };
+        }
+
         // Sintesis email resmi self-domain apotek secara otomatis
         const synthesizedEmail = synthesizeUserEmail(username, tenant.website, "hafidzfarma.com");
 
-        // Periksa apakah username atau synthesized email sudah terdaftar
+        // Cek duplikasi username scoped ke tenant ini + keunikan email global (1 email = 1 akun)
         const [existing] = await db
           .select({ id: schema.users.id })
           .from(schema.users)
           .where(
             or(
-              eq(sql`LOWER(${schema.users.username})`, username),
+              and(
+                eq(schema.users.tenantId, tenant.id),
+                eq(sql`LOWER(${schema.users.username})`, username)
+              ),
               eq(sql`LOWER(${schema.users.email})`, synthesizedEmail)
             )
           )
@@ -87,7 +105,7 @@ export const authAccountRoutes = new Elysia({ name: "auth-account-routes" })
           set.status = 400;
           return {
             success: false,
-            error: `Username "${username}" atau email ${synthesizedEmail} sudah terdaftar di sistem`
+            error: `Username "${username}" atau email ${synthesizedEmail} sudah terdaftar`
           };
         }
 
@@ -98,7 +116,7 @@ export const authAccountRoutes = new Elysia({ name: "auth-account-routes" })
           .where(eq(schema.users.tenantId, tenant.id));
 
         const isFirstUser = totalUsers === 0;
-        const assignedRole = isFirstUser ? "OWNER" : (body.role || "GUEST");
+        const assignedRole = sanitizeSelfRegisterRole(isFirstUser);
 
         // Tentukan cabang default (validasi UUID & pastikan cabang milik tenant aktif)
         const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -425,8 +443,8 @@ export const authAccountRoutes = new Elysia({ name: "auth-account-routes" })
     "/auth/verify-password",
     async ({ headers, body, set }) => {
       try {
-        const userId = (headers["x-user-id"] || body.userId || "").trim();
-        if (!userId) {
+        const callerId = (headers["x-user-id"] || "").trim();
+        if (!callerId) {
           set.status = 401;
           return { success: false, error: "Sesi kasir tidak valid atau pengguna belum login" };
         }
@@ -437,19 +455,37 @@ export const authAccountRoutes = new Elysia({ name: "auth-account-routes" })
           return { success: false, error: "Password wajib dimasukkan" };
         }
 
+        const targetUserId = (body.userId || callerId).trim();
+        const [caller] = await db
+          .select({ id: schema.users.id, tenantId: schema.users.tenantId, role: schema.users.role })
+          .from(schema.users)
+          .where(eq(schema.users.id, callerId))
+          .limit(1);
+
+        if (!caller) {
+          set.status = 401;
+          return { success: false, error: "Sesi pengguna tidak valid" };
+        }
+
         const [user] = await db
           .select({
             id: schema.users.id,
+            tenantId: schema.users.tenantId,
             passwordHash: schema.users.passwordHash,
             pin: schema.users.pin
           })
           .from(schema.users)
-          .where(eq(schema.users.id, userId))
+          .where(eq(schema.users.id, targetUserId))
           .limit(1);
 
         if (!user) {
           set.status = 404;
           return { success: false, error: "Pengguna tidak ditemukan di database" };
+        }
+
+        if (caller.role !== "SUPERADMIN" && user.tenantId !== caller.tenantId) {
+          set.status = 403;
+          return { success: false, error: "Akses ditolak: pengguna bukan bagian dari tenant ini" };
         }
 
         let isValid = false;

@@ -11,6 +11,7 @@ import {
   index,
   jsonb
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export interface BankAccountItem {
   id?: string;
@@ -106,6 +107,8 @@ export const users = pgTable(
   },
   (t) => [
     uniqueIndex("uq_user_tenant_username").on(t.tenantId, t.username),
+    uniqueIndex("uq_users_email_lower").on(sql`lower(${t.email})`).where(sql`${t.email} IS NOT NULL`),
+    index("idx_user_tenant").on(t.tenantId),
     index("idx_user_branch").on(t.branchId)
   ]
 );

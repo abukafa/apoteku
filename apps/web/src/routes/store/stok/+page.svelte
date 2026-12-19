@@ -63,7 +63,7 @@
       activeTab = tab;
     }
   });
-  let selectedBranchId = $state(authStore.getInitialBranchId({ allowAll: false, fallback: "1" }));
+  let selectedBranchId = $state(authStore.getInitialBranchId({ allowAll: false, fallback: "" }));
   let selectedProductIdForCard = $state<string>("");
   let expiryWarningDays = $state<number>(90);
   let deficitReconItems = $state<any[]>([]);

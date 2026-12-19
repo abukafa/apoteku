@@ -84,15 +84,15 @@ export const tenantRoutes = new Elysia({ name: "tenant-routes" })
   // 4. TENANT (GET & UPDATE MASTER ORGANISASI)
   .get(
     "/tenant",
-    async ({ headers }) => {
+    async ({ headers, tenant, set }: any) => {
       try {
-        const headerTenantId = headers["x-tenant-id"];
+        const activeTenantId = tenant?.tenantId;
         let tenantRow: typeof schema.tenants.$inferSelect | undefined;
-        if (headerTenantId && /^[0-9a-fA-F-]{36}$/.test(headerTenantId)) {
+        if (activeTenantId && /^[0-9a-fA-F-]{36}$/.test(activeTenantId)) {
           const [found] = await db
             .select()
             .from(schema.tenants)
-            .where(eq(schema.tenants.id, headerTenantId))
+            .where(eq(schema.tenants.id, activeTenantId))
             .limit(1);
           tenantRow = found;
         }
@@ -105,11 +105,8 @@ export const tenantRoutes = new Elysia({ name: "tenant-routes" })
           }
         }
         if (!tenantRow) {
-          const [first] = await db.select().from(schema.tenants).limit(1);
-          tenantRow = first;
-        }
-        if (!tenantRow) {
-          return { success: false, error: "Data tenant belum ditemukan di database" };
+          set.status = 404;
+          return { success: false, error: "Data tenant aktif tidak ditemukan di database" };
         }
 
         return {
@@ -130,17 +127,20 @@ export const tenantRoutes = new Elysia({ name: "tenant-routes" })
 
   .put(
     "/tenant",
-    async ({ body, set }) => {
+    async ({ body, tenant, set }: any) => {
       try {
-        let targetId = body.id;
-        if (!targetId || !/^[0-9a-fA-F-]{36}$/.test(targetId)) {
-          const [first] = await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1);
-          if (!first) {
-            set.status = 404;
-            return { success: false, error: "Tenant tidak ditemukan" };
-          }
-          targetId = first.id;
+        const resolvedTargetId = tenant?.isSuperAdmin
+          ? body.id || tenant?.tenantId
+          : tenant?.tenantId;
+        if (!resolvedTargetId || !/^[0-9a-fA-F-]{36}$/.test(resolvedTargetId)) {
+          set.status = 403;
+          return { success: false, error: "Tenant aktif tidak terverifikasi untuk perubahan profil." };
         }
+        if (!tenant?.isSuperAdmin && body.id && body.id !== resolvedTargetId) {
+          set.status = 403;
+          return { success: false, error: "Akses ditolak: tidak dapat mengubah profil tenant lain." };
+        }
+        const targetId = resolvedTargetId;
 
         const updatePayload: Record<string, any> = {};
         if (body.code !== undefined) updatePayload.code = body.code.trim().toUpperCase();

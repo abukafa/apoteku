@@ -3,8 +3,17 @@ import { canAccessApi, isValidRole, type UserRole } from "@apoteku/core";
 import { db, schema } from "@apoteku/db";
 import { eq } from "drizzle-orm";
 
-const userPermsCache = new Map<string, { role?: UserRole; perms: string[]; ts: number }>();
-const CACHE_TTL_MS = 30000; // 30 detik
+interface CachedUserAuth {
+  role: UserRole;
+  perms: string[];
+  tenantId: string | null;
+  branchId: string | null;
+  isActive: boolean;
+  ts: number;
+}
+
+const userPermsCache = new Map<string, CachedUserAuth>();
+const CACHE_TTL_MS = 15000; // 15 detik
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function invalidateUserPermsCache(userId?: string) {
@@ -51,32 +60,47 @@ export const rbacGuard = new Elysia({ name: "rbac-guard" })
     let perms: string[] = [];
     let dbLoaded = false;
 
-    // Ambil role & izin kustom yang valid dari cache/DB untuk SEMUA role termasuk SUPERADMIN
-    // (Database sebagai Source of Truth agar perubahan role & customPermissions langsung berlaku)
     const normPath = pathname.startsWith("/api") ? pathname.slice(4) || "/" : pathname;
     const isPublic =
       pathname === "/health" ||
       pathname.startsWith("/health/") ||
-      pathname === "/auth" ||
-      pathname.startsWith("/auth/") ||
+      pathname === "/internal" ||
+      pathname.startsWith("/internal/") ||
       normPath === "/health" ||
       normPath.startsWith("/health/") ||
-      normPath === "/auth" ||
-      normPath.startsWith("/auth/");
+      normPath.startsWith("/swagger") ||
+      normPath.startsWith("/uploads") ||
+      normPath.startsWith("/media/stream") ||
+      normPath.startsWith("/console/billing/webhook") ||
+      normPath === "/auth/login" ||
+      normPath === "/auth/register" ||
+      normPath === "/auth/domain" ||
+      normPath === "/auth/status" ||
+      normPath === "/auth/handoff";
+
+    let userDbTenantId: string | null = null;
+    let userDbBranchId: string | null = null;
+    let userIsActive = false;
 
     if (!isPublic && currentUserId && UUID_REGEX.test(currentUserId)) {
       const cached = userPermsCache.get(currentUserId);
       const now = Date.now();
       if (cached && now - cached.ts < CACHE_TTL_MS) {
-        if (cached.role) effectiveRole = cached.role;
+        effectiveRole = cached.role;
         perms = cached.perms;
+        userDbTenantId = cached.tenantId;
+        userDbBranchId = cached.branchId;
+        userIsActive = cached.isActive;
         dbLoaded = true;
       } else {
         try {
           const [u] = await db
             .select({
               role: schema.users.role,
-              customPermissions: schema.users.customPermissions
+              customPermissions: schema.users.customPermissions,
+              tenantId: schema.users.tenantId,
+              branchId: schema.users.branchId,
+              isActive: schema.users.isActive
             })
             .from(schema.users)
             .where(eq(schema.users.id, currentUserId))
@@ -86,15 +110,34 @@ export const rbacGuard = new Elysia({ name: "rbac-guard" })
             const dbRole = isValidRole(dbRoleRaw) ? (dbRoleRaw as UserRole) : currentUserRole;
             effectiveRole = dbRole;
             perms = Array.isArray(u.customPermissions) ? (u.customPermissions as string[]) : [];
-            userPermsCache.set(currentUserId, { role: dbRole, perms, ts: now });
+            userDbTenantId = u.tenantId || null;
+            userDbBranchId = u.branchId || null;
+            userIsActive = Boolean(u.isActive);
+            userPermsCache.set(currentUserId, {
+              role: dbRole,
+              perms,
+              tenantId: userDbTenantId,
+              branchId: userDbBranchId,
+              isActive: userIsActive,
+              ts: now
+            });
             dbLoaded = true;
           }
         } catch (_) {}
       }
+
+      if (dbLoaded && !userIsActive) {
+        set.status = 401;
+        return {
+          success: false,
+          error: "ACCOUNT_INACTIVE",
+          message: "Akun Anda tidak aktif atau telah dihapus. Silakan hubungi administrator."
+        };
+      }
     }
 
-    // Fallback ke permissions dari header session hanya jika DB tidak ditemukan / offline session
-    if (!dbLoaded && perms.length === 0 && currentUserPermissions.length > 0) {
+    // Hanya fallback ke header permissions bila mode public; pada rute terproteksi gunakan DB sebagai Source of Truth
+    if (!dbLoaded && isPublic && currentUserPermissions.length > 0) {
       perms = currentUserPermissions;
     }
 

@@ -2,25 +2,30 @@ import { Elysia, t } from "elysia";
 import { db, schema } from "@apoteku/db";
 import { eq } from "drizzle-orm";
 import { returnsService } from "./returns.service.js";
+import { requireTenantId } from "../auth/tenant-scope.js";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const returnsRoutes = new Elysia({ prefix: "/api/returns" })
-  .derive(({ headers }) => {
-    const tenantId = (headers["x-tenant-id"] as string) || undefined;
-    const branchId = (headers["x-branch-id"] as string) || undefined;
-    const userId = (headers["x-user-id"] as string) || undefined;
-    const userRole = (headers["x-user-role"] as string) || undefined;
-    return { tenantId, branchId, userId, userRole };
+  .derive((ctx: any) => {
+    const tenantId = ctx.tenant?.tenantId || (ctx.headers?.["x-tenant-id"] as string) || undefined;
+    const assignedBranchId = ctx.tenant?.assignedBranchId || null;
+    const branchId = assignedBranchId || (ctx.headers?.["x-branch-id"] as string) || undefined;
+    const userId = ctx.tenant?.userId || (ctx.headers?.["x-user-id"] as string) || undefined;
+    const userRole = ctx.tenant?.role || (ctx.headers?.["x-user-role"] as string) || undefined;
+    return { tenantId, assignedBranchId, branchId, userId, userRole };
   })
   // 1. GET CUSTOMER RETURNS
   .get(
     "/customer",
-    async ({ query, branchId, userRole }) => {
+    async ({ query, tenantId, assignedBranchId, branchId, userRole }) => {
       try {
-        const isMultiBranchUser = userRole === "OWNER" || userRole === "SUPERADMIN" || !branchId || branchId === "ALL";
+        const resolvedTenantId = requireTenantId(tenantId, "daftar retur pelanggan");
+        const isMultiBranchUser = !assignedBranchId && (userRole === "OWNER" || userRole === "SUPERADMIN" || !branchId || branchId === "ALL");
         const rawBranch = query.branch_id || (query as any).branchId;
-        const targetBranch = isMultiBranchUser ? (rawBranch || "ALL") : branchId;
+        const targetBranch = isMultiBranchUser ? (rawBranch || "ALL") : (assignedBranchId || branchId);
         const limit = query.limit ? Number(query.limit) : 50;
-        const data = await returnsService.getCustomerReturns(targetBranch, limit);
+        const data = await returnsService.getCustomerReturns(targetBranch, limit, resolvedTenantId);
         return { success: true, data };
       } catch (err: any) {
         return { success: false, error: err.message };
@@ -46,12 +51,11 @@ export const returnsRoutes = new Elysia({ prefix: "/api/returns" })
         const targetBranch = body.branchId || branchId;
         if (!targetBranch) throw new Error("branchId is required");
         let cashierName = body.cashier;
-        if (!cashierName && userId) {
-          const resolvedUserId = userId === "usr-superadmin" ? "3432e172-c93c-4bbf-b920-83235c2cad79" : userId;
+        if (!cashierName && userId && UUID_RE.test(userId)) {
           const [u] = await db
             .select({ fullName: schema.users.fullName })
             .from(schema.users)
-            .where(eq(schema.users.id, resolvedUserId))
+            .where(eq(schema.users.id, userId))
             .limit(1);
           if (u) cashierName = u.fullName;
         }
@@ -108,9 +112,9 @@ export const returnsRoutes = new Elysia({ prefix: "/api/returns" })
   // 2b. APPROVE CUSTOMER RETURN
   .post(
     "/customer/:id/approve",
-    async ({ params }) => {
+    async ({ params, tenantId }) => {
       try {
-        const res = await returnsService.approveCustomerReturn(params.id);
+        const res = await returnsService.approveCustomerReturn(params.id, tenantId);
         return res;
       } catch (err: any) {
         return { success: false, error: err.message };
@@ -130,13 +134,14 @@ export const returnsRoutes = new Elysia({ prefix: "/api/returns" })
   // 3. GET SUPPLIER RETURNS
   .get(
     "/supplier",
-    async ({ query, branchId, userRole }) => {
+    async ({ query, tenantId, assignedBranchId, branchId, userRole }) => {
       try {
-        const isMultiBranchUser = userRole === "OWNER" || userRole === "SUPERADMIN" || !branchId || branchId === "ALL";
+        const resolvedTenantId = requireTenantId(tenantId, "daftar retur PBF");
+        const isMultiBranchUser = !assignedBranchId && (userRole === "OWNER" || userRole === "SUPERADMIN" || !branchId || branchId === "ALL");
         const rawBranch = query.branch_id || (query as any).branchId;
-        const targetBranch = isMultiBranchUser ? (rawBranch || "ALL") : branchId;
+        const targetBranch = isMultiBranchUser ? (rawBranch || "ALL") : (assignedBranchId || branchId);
         const limit = query.limit ? Number(query.limit) : 50;
-        const data = await returnsService.getSupplierReturns(targetBranch, limit);
+        const data = await returnsService.getSupplierReturns(targetBranch, limit, resolvedTenantId);
         return { success: true, data };
       } catch (err: any) {
         return { success: false, error: err.message };
@@ -162,12 +167,11 @@ export const returnsRoutes = new Elysia({ prefix: "/api/returns" })
         const targetBranch = body.branchId || branchId;
         if (!targetBranch) throw new Error("branchId is required");
         let picName = body.pic;
-        if (!picName && userId) {
-          const resolvedUserId = userId === "usr-superadmin" ? "3432e172-c93c-4bbf-b920-83235c2cad79" : userId;
+        if (!picName && userId && UUID_RE.test(userId)) {
           const [u] = await db
             .select({ fullName: schema.users.fullName })
             .from(schema.users)
-            .where(eq(schema.users.id, resolvedUserId))
+            .where(eq(schema.users.id, userId))
             .limit(1);
           if (u) picName = u.fullName;
         }
@@ -208,12 +212,13 @@ export const returnsRoutes = new Elysia({ prefix: "/api/returns" })
   // 5. RESOLVE SUPPLIER RETURN
   .post(
     "/supplier/:id/resolve",
-    async ({ params, body }) => {
+    async ({ params, body, tenantId }) => {
       try {
         const res = await returnsService.resolveSupplierReturn(
           params.id,
           body?.settlementType,
-          body?.creditNoteNo
+          body?.creditNoteNo,
+          tenantId
         );
         return res;
       } catch (err: any) {

@@ -132,7 +132,7 @@
         <button
           type="button"
           disabled={ctrl.isSavingCustomer}
-          onclick={ctrl.handleSaveCustomerSubmit}
+          onclick={() => ctrl.handleSaveCustomerSubmit()}
           class="px-4 py-2 rounded-xl bg-brand-blue-700 hover:bg-brand-blue-800 text-white font-bold text-xs shadow-sm disabled:opacity-50 cursor-pointer"
         >
           {ctrl.isSavingCustomer ? "Menyimpan..." : ctrl.editingCustomerId ? "Simpan Perubahan" : "Simpan Pelanggan"}

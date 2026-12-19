@@ -393,6 +393,23 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
           return { success: false, error: "Pengguna tidak ditemukan atau berstatus nonaktif" };
         }
 
+        const tenantCtx = await resolveRequestTenantContext(
+          headers as Record<string, string | undefined>
+        );
+        if (tenantCtx.status === "blocked_unknown_subdomain") {
+          set.status = 403;
+          return { success: false, error: "Subdomain tidak terdaftar." };
+        }
+        if (
+          tenantCtx.status === "tenant_subdomain" &&
+          tenantCtx.tenant &&
+          user.role !== "SUPERADMIN" &&
+          user.tenantId !== tenantCtx.tenant.id
+        ) {
+          set.status = 403;
+          return { success: false, error: "Akses ditolak: akun tidak sesuai dengan subdomain apotek ini." };
+        }
+
         const role = user.role as UserRole;
         const customUserPerms = (user.customPermissions as string[]) || [];
         const permissions = resolveEffectivePermissions(role, customUserPerms);

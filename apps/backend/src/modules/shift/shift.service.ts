@@ -6,6 +6,11 @@ import {
   resolveShiftName
 } from "@apoteku/core";
 import { branchShiftService } from "./branch-shift.service.js";
+import {
+  requireTenantId,
+  assertBranchBelongsToTenant,
+  resolveActorUserIdForTenant
+} from "../auth/tenant-scope.js";
 
 export interface OpenShiftParams {
   tenantId?: string;
@@ -19,27 +24,27 @@ export interface OpenShiftParams {
 }
 
 export interface CloseShiftParams {
+  tenantId?: string;
   shiftId: string;
   actualCash: number;
   notes?: string;
 }
 
 export interface GetShiftsParams {
+  tenantId?: string;
   branchId?: string;
   status?: "ALL" | "OPEN" | "CLOSED";
   limit?: number;
 }
 
 class ShiftService {
-  private async getTenantId(candidate?: string): Promise<string> {
-    if (candidate) return candidate;
-    const [t] = await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1);
-    if (!t) throw new Error("No active tenant found in database");
-    return t.id;
+  private getTenantId(candidate?: string): string {
+    return requireTenantId(candidate, "shift kasir");
   }
 
   async getCurrentShift(branchId: string, tenantIdCandidate?: string) {
-    const tenantId = await this.getTenantId(tenantIdCandidate);
+    const tenantId = this.getTenantId(tenantIdCandidate);
+    await assertBranchBelongsToTenant(db, branchId, tenantId);
 
     const [shift] = await db
       .select({
@@ -71,6 +76,7 @@ class ShiftService {
       .leftJoin(schema.users, eq(schema.cashierShifts.userId, schema.users.id))
       .where(
         and(
+          eq(schema.cashierShifts.tenantId, tenantId),
           eq(schema.cashierShifts.branchId, branchId),
           eq(schema.cashierShifts.isOpen, true)
         )
@@ -164,18 +170,10 @@ class ShiftService {
   }
 
   async openShift(params: OpenShiftParams) {
-    const tenantId = await this.getTenantId(params.tenantId);
+    const tenantId = this.getTenantId(params.tenantId);
 
-    // Verify branch exists
-    const [branch] = await db
-      .select({ id: schema.branches.id, name: schema.branches.name })
-      .from(schema.branches)
-      .where(eq(schema.branches.id, params.branchId))
-      .limit(1);
-
-    if (!branch) {
-      throw new Error(`Branch with ID ${params.branchId} does not exist`);
-    }
+    // Verify branch belongs to tenant
+    const branch = await assertBranchBelongsToTenant(db, params.branchId, tenantId);
 
     // Check if open shift already exists
     const existing = await this.getCurrentShift(params.branchId, tenantId);
@@ -188,7 +186,7 @@ class ShiftService {
     }
 
     // Validasi terhadap master jadwal shift cabang
-    const activeBranchShifts = await branchShiftService.listByBranch(params.branchId, true);
+    const activeBranchShifts = await branchShiftService.listByBranch(params.branchId, true, tenantId);
     if (activeBranchShifts.length === 0) {
       return {
         success: false,
@@ -227,7 +225,11 @@ class ShiftService {
     const shiftNumber = matchedShift.sortOrder || params.shiftNumber || (Number(todayCount?.count || 0) + 1);
     const resolvedShiftName = (params.shiftName || "").trim() || formatBranchShiftLabel(matchedShift);
     const shiftId = crypto.randomUUID();
-    const userId = params.userId || crypto.randomUUID();
+    const resolvedActor = await resolveActorUserIdForTenant(db, params.userId, tenantId);
+    if (!resolvedActor) {
+      throw new Error("Identitas petugas kasir tidak ditemukan pada tenant aktif");
+    }
+    const userId = resolvedActor;
 
     const [created] = await db
       .insert(schema.cashierShifts)
@@ -265,10 +267,16 @@ class ShiftService {
   }
 
   async closeShift(params: CloseShiftParams) {
+    const tenantId = this.getTenantId(params.tenantId);
     const [shift] = await db
       .select()
       .from(schema.cashierShifts)
-      .where(eq(schema.cashierShifts.id, params.shiftId))
+      .where(
+        and(
+          eq(schema.cashierShifts.id, params.shiftId),
+          eq(schema.cashierShifts.tenantId, tenantId)
+        )
+      )
       .limit(1);
 
     if (!shift) {
@@ -381,10 +389,12 @@ class ShiftService {
   }
 
   async getShifts(params: GetShiftsParams = {}) {
+    const tenantId = this.getTenantId(params.tenantId);
     const limit = Math.min(params.limit || 50, 100);
 
-    let conditions = [];
+    const conditions = [eq(schema.cashierShifts.tenantId, tenantId)];
     if (params.branchId && params.branchId !== "ALL") {
+      await assertBranchBelongsToTenant(db, params.branchId, tenantId);
       conditions.push(eq(schema.cashierShifts.branchId, params.branchId));
     }
     if (params.status === "OPEN") {
@@ -393,7 +403,7 @@ class ShiftService {
       conditions.push(eq(schema.cashierShifts.isOpen, false));
     }
 
-    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+    const whereClause = and(...conditions);
 
     const shifts = await db
       .select({

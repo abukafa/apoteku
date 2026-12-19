@@ -9,10 +9,12 @@ export const reconciliationRoutes = new Elysia({ prefix: "/api/inventory" })
   // 1. DAFTAR REKONSILIASI STOK MINUS
   .get(
     "/deficit-reconciliation",
-    async ({ query }) => {
+    async (ctx: any) => {
       try {
+        const tenantId = ctx.tenant?.tenantId || (ctx.headers?.["x-tenant-id"] as string | undefined);
         const data = await listDeficitReconciliationItems({
-          branchId: query.branchId || query.branch_id
+          tenantId,
+          branchId: ctx.query.branchId || ctx.query.branch_id
         });
         return { success: true, data };
       } catch (err: any) {
@@ -35,10 +37,11 @@ export const reconciliationRoutes = new Elysia({ prefix: "/api/inventory" })
   // 2. TUKAR STOK / REKLASIFIKASI OBAT IDENTIK (ATOMIC)
   .post(
     "/stock-swap",
-    async ({ body, headers, set }) => {
+    async (ctx: any) => {
+      const { body, headers, set } = ctx;
       try {
-        const operatorId = (headers["x-user-id"] as string | undefined) || undefined;
-        const tenantIdHeader = (headers["x-tenant-id"] as string | undefined) || undefined;
+        const operatorId = ctx.tenant?.userId || (headers?.["x-user-id"] as string | undefined) || undefined;
+        const tenantIdHeader = ctx.tenant?.tenantId || (headers?.["x-tenant-id"] as string | undefined) || undefined;
 
         const result = await executeStockSwap({
           tenantIdHeader,

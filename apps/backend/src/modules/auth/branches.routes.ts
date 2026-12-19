@@ -66,35 +66,68 @@ export const branchesRoutes = new Elysia({ name: "branches-routes" })
                 .where(eq(schema.branches.tenantId, filterTenantId))
                 .orderBy(schema.branches.code)
             : db.select(BRANCH_SELECT_FIELDS).from(schema.branches).orderBy(schema.branches.code),
-          db
-            .select({
-              id: schema.inventoryLocations.id,
-              tenantId: schema.inventoryLocations.tenantId,
-              branchId: schema.inventoryLocations.branchId,
-              code: schema.inventoryLocations.code,
-              name: schema.inventoryLocations.name,
-              isDefault: schema.inventoryLocations.isDefault,
-              isActive: schema.inventoryLocations.isActive
-            })
-            .from(schema.inventoryLocations)
-            .orderBy(schema.inventoryLocations.code),
-          db
-            .select({
-              id: schema.branchShifts.id,
-              tenantId: schema.branchShifts.tenantId,
-              branchId: schema.branchShifts.branchId,
-              name: schema.branchShifts.name,
-              startTime: schema.branchShifts.startTime,
-              endTime: schema.branchShifts.endTime,
-              sortOrder: schema.branchShifts.sortOrder,
-              isActive: schema.branchShifts.isActive
-            })
-            .from(schema.branchShifts)
-            .orderBy(
-              asc(schema.branchShifts.sortOrder),
-              asc(schema.branchShifts.startTime),
-              asc(schema.branchShifts.name)
-            )
+          filterTenantId
+            ? db
+                .select({
+                  id: schema.inventoryLocations.id,
+                  tenantId: schema.inventoryLocations.tenantId,
+                  branchId: schema.inventoryLocations.branchId,
+                  code: schema.inventoryLocations.code,
+                  name: schema.inventoryLocations.name,
+                  isDefault: schema.inventoryLocations.isDefault,
+                  isActive: schema.inventoryLocations.isActive
+                })
+                .from(schema.inventoryLocations)
+                .where(eq(schema.inventoryLocations.tenantId, filterTenantId))
+                .orderBy(schema.inventoryLocations.code)
+            : db
+                .select({
+                  id: schema.inventoryLocations.id,
+                  tenantId: schema.inventoryLocations.tenantId,
+                  branchId: schema.inventoryLocations.branchId,
+                  code: schema.inventoryLocations.code,
+                  name: schema.inventoryLocations.name,
+                  isDefault: schema.inventoryLocations.isDefault,
+                  isActive: schema.inventoryLocations.isActive
+                })
+                .from(schema.inventoryLocations)
+                .orderBy(schema.inventoryLocations.code),
+          filterTenantId
+            ? db
+                .select({
+                  id: schema.branchShifts.id,
+                  tenantId: schema.branchShifts.tenantId,
+                  branchId: schema.branchShifts.branchId,
+                  name: schema.branchShifts.name,
+                  startTime: schema.branchShifts.startTime,
+                  endTime: schema.branchShifts.endTime,
+                  sortOrder: schema.branchShifts.sortOrder,
+                  isActive: schema.branchShifts.isActive
+                })
+                .from(schema.branchShifts)
+                .where(eq(schema.branchShifts.tenantId, filterTenantId))
+                .orderBy(
+                  asc(schema.branchShifts.sortOrder),
+                  asc(schema.branchShifts.startTime),
+                  asc(schema.branchShifts.name)
+                )
+            : db
+                .select({
+                  id: schema.branchShifts.id,
+                  tenantId: schema.branchShifts.tenantId,
+                  branchId: schema.branchShifts.branchId,
+                  name: schema.branchShifts.name,
+                  startTime: schema.branchShifts.startTime,
+                  endTime: schema.branchShifts.endTime,
+                  sortOrder: schema.branchShifts.sortOrder,
+                  isActive: schema.branchShifts.isActive
+                })
+                .from(schema.branchShifts)
+                .orderBy(
+                  asc(schema.branchShifts.sortOrder),
+                  asc(schema.branchShifts.startTime),
+                  asc(schema.branchShifts.name)
+                )
         ]);
 
         const locationsByBranch = new Map<string, typeof locationList>();
@@ -175,20 +208,10 @@ export const branchesRoutes = new Elysia({ name: "branches-routes" })
           };
         }
 
-        let tenantId = resolved.tenant?.id;
+        const tenantId = resolved.tenant?.id;
         if (!tenantId) {
-          const [firstTenant] = await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1);
-          tenantId = firstTenant?.id;
-        }
-        if (!tenantId) {
-          set.status = 400;
-          return { success: false, error: "Tenant belum tersedia di database" };
-        }
-
-        const quotaCheck = await assertTenantBranchQuota(tenantId);
-        if (!quotaCheck.allowed) {
           set.status = 403;
-          return { success: false, error: quotaCheck.error };
+          return { success: false, error: "Identitas tenant aktif tidak ditemukan untuk menambah cabang." };
         }
 
         const code = body.code.trim().toUpperCase();
@@ -198,9 +221,15 @@ export const branchesRoutes = new Elysia({ name: "branches-routes" })
           return { success: false, error: "Kode cabang dan nama cabang wajib diisi" };
         }
 
-        const [createdBranch] = await db
-          .insert(schema.branches)
-          .values({
+        const txResult = await db.transaction(async (tx) => {
+          const quotaCheck = await assertTenantBranchQuota(tenantId, tx);
+          if (!quotaCheck.allowed) {
+            return { ok: false as const, error: quotaCheck.error };
+          }
+
+          const [createdBranch] = await tx
+            .insert(schema.branches)
+            .values({
             tenantId,
             code,
             name,
@@ -217,30 +246,38 @@ export const branchesRoutes = new Elysia({ name: "branches-routes" })
           })
           .returning();
 
-        const createdLocations: any[] = [];
-        if (body.createDefaultLocation !== false) {
-          const locCode = (body.defaultLocationCode || `${code}-UTAMA`).trim().toUpperCase();
-          const locName = (body.defaultLocationName || `Etalase & Gudang ${name}`).trim();
-          const [loc] = await db
-            .insert(schema.inventoryLocations)
-            .values({
-              tenantId,
-              branchId: createdBranch.id,
-              code: locCode,
-              name: locName,
-              isDefault: true,
-              isActive: true
-            })
-            .returning();
-          if (loc) createdLocations.push(loc);
+          const createdLocations: any[] = [];
+          if (body.createDefaultLocation !== false) {
+            const locCode = (body.defaultLocationCode || `${code}-UTAMA`).trim().toUpperCase();
+            const locName = (body.defaultLocationName || `Etalase & Gudang ${name}`).trim();
+            const [loc] = await tx
+              .insert(schema.inventoryLocations)
+              .values({
+                tenantId,
+                branchId: createdBranch.id,
+                code: locCode,
+                name: locName,
+                isDefault: true,
+                isActive: true
+              })
+              .returning();
+            if (loc) createdLocations.push(loc);
+          }
+
+          return { ok: true as const, createdBranch, createdLocations };
+        });
+
+        if (!txResult.ok) {
+          set.status = 403;
+          return { success: false, error: txResult.error };
         }
 
         return {
           success: true,
-          message: `Cabang "${createdBranch.name}" berhasil ditambahkan`,
+          message: `Cabang "${txResult.createdBranch.name}" berhasil ditambahkan`,
           data: {
-            ...createdBranch,
-            locations: createdLocations
+            ...txResult.createdBranch,
+            locations: txResult.createdLocations
           }
         };
       } catch (err: any) {

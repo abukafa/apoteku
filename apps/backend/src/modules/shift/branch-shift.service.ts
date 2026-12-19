@@ -5,6 +5,7 @@ import {
   validateShiftTimeFormat,
   formatBranchShiftLabel
 } from "@apoteku/core";
+import { requireTenantId, assertBranchBelongsToTenant } from "../auth/tenant-scope.js";
 
 export interface BranchShiftRecord {
   id: string;
@@ -60,25 +61,24 @@ function mapShiftRow(row: typeof schema.branchShifts.$inferSelect): BranchShiftR
 
 class BranchShiftService {
   private async resolveBranchAndTenant(branchId: string, tenantIdCandidate?: string) {
-    const [branch] = await db
-      .select({ id: schema.branches.id, tenantId: schema.branches.tenantId, name: schema.branches.name })
-      .from(schema.branches)
-      .where(eq(schema.branches.id, branchId))
-      .limit(1);
-
-    if (!branch) {
-      throw new Error("Cabang tidak ditemukan di database.");
-    }
+    const requiredTenantId = requireTenantId(tenantIdCandidate, "jadwal shift cabang");
+    const branch = await assertBranchBelongsToTenant(db, branchId, requiredTenantId);
 
     return {
       branchId: branch.id,
       branchName: branch.name,
-      tenantId: branch.tenantId || tenantIdCandidate || ""
+      tenantId: branch.tenantId
     };
   }
 
-  async listByBranch(branchId: string, activeOnly = false): Promise<BranchShiftRecord[]> {
-    const conditions = [eq(schema.branchShifts.branchId, branchId)];
+  async listByBranch(branchId: string, activeOnly = false, tenantIdCandidate?: string): Promise<BranchShiftRecord[]> {
+    const tenantId = requireTenantId(tenantIdCandidate, "daftar jadwal shift cabang");
+    await assertBranchBelongsToTenant(db, branchId, tenantId);
+
+    const conditions = [
+      eq(schema.branchShifts.tenantId, tenantId),
+      eq(schema.branchShifts.branchId, branchId)
+    ];
     if (activeOnly) {
       conditions.push(eq(schema.branchShifts.isActive, true));
     }
@@ -159,11 +159,12 @@ class BranchShiftService {
     return mapShiftRow(created);
   }
 
-  async updateShift(id: string, input: UpdateBranchShiftInput): Promise<BranchShiftRecord> {
+  async updateShift(id: string, input: UpdateBranchShiftInput, tenantIdCandidate?: string): Promise<BranchShiftRecord> {
+    const tenantId = requireTenantId(tenantIdCandidate, "ubah jadwal shift");
     const [existing] = await db
       .select()
       .from(schema.branchShifts)
-      .where(eq(schema.branchShifts.id, id))
+      .where(and(eq(schema.branchShifts.id, id), eq(schema.branchShifts.tenantId, tenantId)))
       .limit(1);
 
     if (!existing) {
@@ -223,10 +224,11 @@ class BranchShiftService {
     return mapShiftRow(updated);
   }
 
-  async deleteShift(id: string): Promise<{ id: string; name: string; branchId: string }> {
+  async deleteShift(id: string, tenantIdCandidate?: string): Promise<{ id: string; name: string; branchId: string }> {
+    const tenantId = requireTenantId(tenantIdCandidate, "hapus jadwal shift");
     const [deleted] = await db
       .delete(schema.branchShifts)
-      .where(eq(schema.branchShifts.id, id))
+      .where(and(eq(schema.branchShifts.id, id), eq(schema.branchShifts.tenantId, tenantId)))
       .returning({
         id: schema.branchShifts.id,
         name: schema.branchShifts.name,
@@ -240,7 +242,7 @@ class BranchShiftService {
     return deleted;
   }
 
-  async importFromBranch(sourceBranchId: string, targetBranchId: string) {
+  async importFromBranch(sourceBranchId: string, targetBranchId: string, tenantIdCandidate?: string) {
     if (!sourceBranchId || !targetBranchId) {
       throw new Error("Cabang sumber dan cabang tujuan wajib dipilih.");
     }
@@ -248,10 +250,11 @@ class BranchShiftService {
       throw new Error("Cabang sumber dan cabang tujuan tidak boleh sama.");
     }
 
-    const sourceInfo = await this.resolveBranchAndTenant(sourceBranchId);
-    const targetInfo = await this.resolveBranchAndTenant(targetBranchId);
+    const tenantId = requireTenantId(tenantIdCandidate, "import jadwal shift");
+    const sourceInfo = await this.resolveBranchAndTenant(sourceBranchId, tenantId);
+    const targetInfo = await this.resolveBranchAndTenant(targetBranchId, tenantId);
 
-    const sourceShifts = await this.listByBranch(sourceInfo.branchId, false);
+    const sourceShifts = await this.listByBranch(sourceInfo.branchId, false, tenantId);
     if (sourceShifts.length === 0) {
       throw new Error(`Cabang "${sourceInfo.branchName}" belum memiliki data shift untuk di-import.`);
     }

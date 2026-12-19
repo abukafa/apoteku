@@ -18,5 +18,6 @@ export * from "./formatters/domain.js";
 export * from "./formatters/qris.js";
 export * from "./offline/policy.js";
 export * from "./calculations/console.js";
+export * from "./validators/tenant.js";
 export * from "./rbac/index.js";
 

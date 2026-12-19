@@ -47,15 +47,25 @@ function getStoredAuthHeaders(): Record<string, string> {
   return authHeaders;
 }
 
-function makeApiError(message: string, status: number): Error {
-  const err = new Error(message) as Error & { status?: number };
+function makeApiError(message: string, status: number, code?: string): Error {
+  const err = new Error(message) as Error & { status?: number; code?: string };
   err.status = status;
+  if (code) err.code = code;
   return err;
 }
 
 function humanizeApiError(status: number, statusText: string, errorText: string): Error {
   try {
     const parsed = JSON.parse(errorText);
+    const errorCode = typeof parsed?.error === "string" ? parsed.error : undefined;
+
+    if (browser && status === 403 && (errorCode === "TENANT_SUSPENDED" || errorCode === "TENANT_INACTIVE")) {
+      window.dispatchEvent(
+        new CustomEvent("apoteku:tenant-suspended", {
+          detail: { code: errorCode, message: parsed.message || parsed.error }
+        })
+      );
+    }
 
     // 1. Tangani error 403 Forbidden / Hak Akses Wewenang
     if (status === 403 || parsed.error === "FORBIDDEN") {
@@ -66,19 +76,19 @@ function humanizeApiError(status: number, statusText: string, errorText: string)
       const perm = parsed.requiredPermission || (permMatch ? permMatch[1] : null);
 
       if (perm) {
-        return makeApiError(`Dibutuhkan akses "${perm}" untuk bisa melakukan aksi ini`, status);
+        return makeApiError(`Dibutuhkan akses "${perm}" untuk bisa melakukan aksi ini`, status, errorCode);
       }
       if (parsed.message) {
-        return makeApiError(parsed.message, status);
+        return makeApiError(parsed.message, status, errorCode);
       }
     }
 
     // 2. Tangani pesan error standar dari response JSON backend
     if (parsed.message && typeof parsed.message === "string") {
-      return makeApiError(parsed.message, status);
+      return makeApiError(parsed.message, status, errorCode);
     }
     if (parsed.error && typeof parsed.error === "string") {
-      return makeApiError(parsed.error, status);
+      return makeApiError(parsed.error, status, errorCode);
     }
   } catch (_) {}
 
@@ -246,6 +256,9 @@ export const api = {
         ...getStoredAuthHeaders(),
         "x-branch-id": branchId
       };
+      if (browser && !reqHeaders["x-tenant-host"]) {
+        reqHeaders["x-tenant-host"] = window.location.host;
+      }
       const url = `${API_BASE_URL}/api/pos/events?branch_id=${encodeURIComponent(branchId)}`;
       const res = await fetch(url, {
         method: "GET",

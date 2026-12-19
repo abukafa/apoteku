@@ -184,13 +184,15 @@
       const res = await api.erp.createPurchaseOrder(payload);
 
       if (res?.success) {
+        const orderedCount = selectedSpItems.length;
+        const orderedType = newSpForm.orderType;
         newSpForm.items = [];
         lastOrderInfo = null;
         open = false;
         const savedPoNumber = res?.data?.order?.poNumber || poNumber;
         alertStore.success(
           "Surat Pesanan Diterbitkan",
-          `Surat Pesanan ${savedPoNumber} (${newSpForm.orderType}) berisi ${selectedSpItems.length} obat berhasil disimpan ke database dan siap dicetak.`
+          `Surat Pesanan ${savedPoNumber} (${orderedType}) berisi ${orderedCount} obat berhasil disimpan ke database dan siap dicetak.`
         );
         if (onSuccess) await onSuccess();
       } else {

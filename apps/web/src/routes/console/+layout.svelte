@@ -2,7 +2,9 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { authStore } from "$lib/stores/authStore.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import { api } from "$lib/services/api";
+  import OfflineRestrictedScreen from "$lib/components/ui/OfflineRestrictedScreen.svelte";
   import { canAccessRoute, parseHostContext, ROLE_DEFAULT_ROUTES, type UserRole as CoreUserRole } from "@apoteku/core";
   import ConsoleSidebar from "./components/ConsoleSidebar.svelte";
   import ConsoleTopBar from "./components/ConsoleTopBar.svelte";
@@ -70,7 +72,14 @@
     <div class="flex-1 flex flex-col min-w-0 transition-all duration-200 {isDesktopSidebarOpen ? 'lg:pl-[260px]' : 'lg:pl-0'}">
       <ConsoleTopBar onToggleSidebar={handleToggleSidebar} />
       <main class="flex-1 min-w-0 p-4 sm:p-6 lg:p-7">
-        {@render children()}
+        {#if !networkStore.effectiveOnline}
+          <OfflineRestrictedScreen
+            title="Apoteku Console Membutuhkan Koneksi Internet"
+            reason="Manajemen tenant, billing, dan pemeliharaan server hanya dapat diakses secara online. Mode offline-first hanya tersedia untuk operasional /store/*."
+          />
+        {:else}
+          {@render children()}
+        {/if}
       </main>
     </div>
   </div>

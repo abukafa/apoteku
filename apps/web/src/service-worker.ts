@@ -70,12 +70,14 @@ sw.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== sw.location.origin) return;
 
-  // API, health check, dan swagger selalu Network-Only (data offline dikelola oleh Dexie)
+  // API, health check, swagger, dan Console (/console/*) selalu Network-Only (tidak di-cache SW)
   if (
     url.pathname.startsWith("/api/") ||
     url.pathname === "/api" ||
     url.pathname.startsWith("/health") ||
-    url.pathname.startsWith("/swagger")
+    url.pathname.startsWith("/swagger") ||
+    url.pathname === "/console" ||
+    url.pathname.startsWith("/console/")
   ) {
     return;
   }
@@ -134,8 +136,13 @@ sw.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 2. Navigasi halaman HTML -> Network-First dengan fallback App Shell agar F5 offline tidak gagal
+  // 2. Navigasi halaman HTML -> Network-First dengan fallback App Shell (khusus /store/*, /, /login)
   if (request.mode === "navigate") {
+    const isOfflineSupportedShell =
+      url.pathname.startsWith("/store") || url.pathname === "/" || url.pathname === "/login";
+    if (!isOfflineSupportedShell) {
+      return;
+    }
     const buildAbsoluteShellFallback = async (cachedRes: Response): Promise<Response> => {
       const html = await cachedRes.text();
       const normalizedHtml = html.replace(

@@ -31,17 +31,40 @@ async function resolveActorTenantId(actor: ConsoleActor): Promise<string | null>
 /**
  * Validasi kuota cabang (maxBranches) sebelum membuat cabang baru.
  */
-export async function assertTenantBranchQuota(tenantId: string): Promise<{ allowed: boolean; error?: string }> {
-  const [{ branchCount }] = await db
+export async function assertTenantBranchQuota(
+  tenantId: string,
+  txOrDb: any = db
+): Promise<{ allowed: boolean; error?: string }> {
+  const [tenantRow] = await txOrDb
+    .select({ isActive: schema.tenants.isActive })
+    .from(schema.tenants)
+    .where(eq(schema.tenants.id, tenantId))
+    .limit(1);
+
+  if (!tenantRow || !tenantRow.isActive) {
+    return { allowed: false, error: "Tenant tidak aktif atau tidak ditemukan." };
+  }
+
+  const [{ branchCount }] = await txOrDb
     .select({ branchCount: sql<number>`count(*)::int` })
     .from(schema.branches)
     .where(eq(schema.branches.tenantId, tenantId));
 
-  const [sub] = await db
-    .select({ maxBranches: schema.tenantSubscriptions.maxBranches })
+  const [sub] = await txOrDb
+    .select({
+      maxBranches: schema.tenantSubscriptions.maxBranches,
+      status: schema.tenantSubscriptions.status
+    })
     .from(schema.tenantSubscriptions)
     .where(eq(schema.tenantSubscriptions.tenantId, tenantId))
     .limit(1);
+
+  if (sub && String(sub.status || "").toUpperCase() === "SUSPENDED") {
+    return {
+      allowed: false,
+      error: "Langganan apotek sedang SUSPENDED. Selesaikan tagihan di Console sebelum menambah cabang."
+    };
+  }
 
   if (!sub) return { allowed: true };
 

@@ -1,6 +1,9 @@
 <script lang="ts">
   import { Download, Plus } from "lucide-svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
+  import SortableTh from "$lib/components/ui/SortableTh.svelte";
+  import type { SortDirection, SortState } from "$lib/components/ui/DataTable.types";
+  import { applyTableSort } from "../utils/tableHelpers";
   import type { ConsolePlan, ConsoleTenantRow } from "../types";
 
   interface Props {
@@ -42,6 +45,30 @@
     onAddTenant,
     onExportLogs
   }: Props = $props();
+
+  let sortKey = $state("");
+  let sortDirection = $state<SortDirection>(null);
+
+  const sortedTenants = $derived(
+    applyTableSort(
+      tenants,
+      sortKey,
+      sortDirection,
+      (t, key) => {
+        if (key === "subdomain") return t.displaySubdomain;
+        if (key === "planName") return t.planName || "Basic Monthly";
+        if (key === "branchCount") return t.branchCount || 1;
+        if (key === "status") return t.badge.label;
+        return t.name;
+      },
+      (key) => (key === "branchCount" ? "number" : "string")
+    )
+  );
+
+  function handleSort(state: SortState) {
+    sortKey = state.key;
+    sortDirection = state.direction;
+  }
 
   function badgeClasses(tone: string): string {
     switch (tone) {
@@ -120,16 +147,16 @@
   {/snippet}
 
   {#snippet header()}
-    <th class="py-3 px-4">Tenant (Apotek)</th>
-    <th class="py-3 px-3">Subdomain</th>
-    <th class="py-3 px-3">Paket</th>
-    <th class="py-3 px-3">Cabang</th>
-    <th class="py-3 px-3">Status</th>
-    <th class="py-3 px-4 text-right">Actions</th>
+    <SortableTh key="name" label="Tenant (Apotek)" {sortKey} {sortDirection} onsort={handleSort} />
+    <SortableTh key="subdomain" label="Subdomain" {sortKey} {sortDirection} onsort={handleSort} />
+    <SortableTh key="planName" label="Paket" {sortKey} {sortDirection} onsort={handleSort} />
+    <SortableTh key="branchCount" label="Cabang" {sortKey} {sortDirection} onsort={handleSort} />
+    <SortableTh key="status" label="Status" {sortKey} {sortDirection} onsort={handleSort} />
+    <th class="py-3 px-4 text-right text-[11px] font-bold uppercase tracking-wider text-slate-500">Actions</th>
   {/snippet}
 
   {#snippet rows()}
-    {#each tenants as t (t.id)}
+    {#each sortedTenants as t (t.id)}
       <tr class="hover:bg-slate-50/70 transition-colors text-xs">
         <td class="py-3.5 px-4 font-semibold text-slate-900 whitespace-nowrap">
           {t.name}

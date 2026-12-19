@@ -73,10 +73,15 @@ export class PosRealtimeHub {
     branchId: string | null | undefined,
     onEvent: (event: PosRealtimeEvent) => void
   ): () => void {
+    const validTenantId = normalizeId(tenantId);
+    if (!validTenantId) {
+      // Tolak subscription tanpa tenantId valid (mencegah wildcard listener lintas tenant)
+      return () => {};
+    }
     const id = crypto.randomUUID();
     this.subscribers.set(id, {
       id,
-      tenantId: normalizeId(tenantId),
+      tenantId: validTenantId,
       branchId: normalizeId(branchId),
       onEvent
     });
@@ -108,8 +113,8 @@ export class PosRealtimeHub {
     };
 
     for (const sub of this.subscribers.values()) {
-      // Isolasi tenant ketat: subscriber bertenant wajib cocok dengan cleanTenantId (tolak broadcast tenantId null)
-      if (sub.tenantId && cleanTenantId !== sub.tenantId) {
+      // Isolasi tenant ketat: kedua sisi wajib valid UUID & cocok persis
+      if (!sub.tenantId || !cleanTenantId || cleanTenantId !== sub.tenantId) {
         continue;
       }
       // Isolasi cabang: jika event spesifik ke branchId, hanya kirim ke kasir cabang itu (atau yang belum terikat branchId)

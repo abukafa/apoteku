@@ -2,6 +2,9 @@
   import { onMount } from "svelte";
   import { CheckCircle2, Circle, UserPlus, Users } from "lucide-svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
+  import SortableTh from "$lib/components/ui/SortableTh.svelte";
+  import type { SortDirection, SortState } from "$lib/components/ui/DataTable.types";
+  import { applyTableSort, paginateSlice } from "../utils/tableHelpers";
   import { api } from "$lib/services/api";
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
@@ -22,6 +25,46 @@
   let subAccounts = $state<any[]>([]);
   let plans = $state<ConsolePlan[]>([]);
   let showAddTenant = $state(false);
+
+  // Sort & Pagination Table 1 (Onboarding)
+  let tSortKey = $state("");
+  let tSortDir = $state<SortDirection>(null);
+  let tPage = $state(1);
+  let tPageSize = $state(10);
+
+  const sortedTenants = $derived(
+    applyTableSort(
+      tenants,
+      tSortKey,
+      tSortDir,
+      (t, key) => (key === "progress" ? t.progress?.percent || 0 : t.name),
+      (key) => (key === "progress" ? "number" : "string")
+    )
+  );
+  const pagedTenants = $derived(paginateSlice(sortedTenants, tPage, tPageSize));
+
+  // Sort & Pagination Table 2 (Sub-Accounts)
+  let uSortKey = $state("");
+  let uSortDir = $state<SortDirection>(null);
+  let uPage = $state(1);
+  let uPageSize = $state(10);
+
+  const sortedUsers = $derived(
+    applyTableSort(
+      subAccounts,
+      uSortKey,
+      uSortDir,
+      (u, key) => {
+        if (key === "tenantName") return u.tenantName;
+        if (key === "branchName") return u.branchName || "";
+        if (key === "role") return u.role;
+        if (key === "isActive") return u.isActive ? 1 : 0;
+        return u.fullName;
+      },
+      (key) => (key === "isActive" ? "number" : "string")
+    )
+  );
+  const pagedUsers = $derived(paginateSlice(sortedUsers, uPage, uPageSize));
 
   async function loadData() {
     isLoading = true;
@@ -103,26 +146,55 @@
     showSearch={true}
     searchPlaceholder="Cari apotek atau subdomain..."
     bind:searchValue={search}
-    onSearchChange={() => void loadData()}
+    onSearchChange={() => {
+      tPage = 1;
+      void loadData();
+    }}
     {isLoading}
-    totalCount={tenants.length}
-    currentPage={1}
-    totalPages={1}
-    pageSize={tenants.length || 10}
+    totalCount={sortedTenants.length}
+    currentPage={pagedTenants.safePage}
+    totalPages={pagedTenants.totalPages}
+    pageSize={tPageSize}
+    pageSizeOptions={[10, 25, 50]}
+    onPageChange={(p) => (tPage = p)}
+    onPageSizeChange={(s) => {
+      tPageSize = s;
+      tPage = 1;
+    }}
     emptyText="Tidak ada data tenant."
   >
     {#snippet header()}
-      <th class="py-3 px-4">Tenant</th>
-      <th class="py-3 px-3 text-center">Subdomain</th>
-      <th class="py-3 px-3 text-center">Owner</th>
-      <th class="py-3 px-3 text-center">Cabang</th>
-      <th class="py-3 px-3 text-center">Katalog</th>
-      <th class="py-3 px-3 text-center">POS</th>
-      <th class="py-3 px-4">Progres</th>
+      <SortableTh
+        key="name"
+        label="Tenant"
+        sortKey={tSortKey}
+        sortDirection={tSortDir}
+        onsort={(s: SortState) => {
+          tSortKey = s.key;
+          tSortDir = s.direction;
+          tPage = 1;
+        }}
+      />
+      <th class="py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">Subdomain</th>
+      <th class="py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">Owner</th>
+      <th class="py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">Cabang</th>
+      <th class="py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">Katalog</th>
+      <th class="py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">POS</th>
+      <SortableTh
+        key="progress"
+        label="Progres"
+        sortKey={tSortKey}
+        sortDirection={tSortDir}
+        onsort={(s: SortState) => {
+          tSortKey = s.key;
+          tSortDir = s.direction;
+          tPage = 1;
+        }}
+      />
     {/snippet}
 
     {#snippet rows()}
-      {#each tenants as t (t.id)}
+      {#each pagedTenants.paged as t (t.id)}
         <tr class="hover:bg-slate-50/70 text-xs">
           <td class="py-3 px-4">
             <div class="font-semibold text-slate-900">{t.name}</div>
@@ -152,26 +224,83 @@
 
   <!-- SUB-ACCOUNTS TABLE -->
   <DataTable
-    title="Daftar Sub-Akun Terbaru (50 Terakhir)"
+    title="Daftar Sub-Akun Terbaru"
     showSearch={false}
     {isLoading}
-    totalCount={subAccounts.length}
-    currentPage={1}
-    totalPages={1}
-    pageSize={subAccounts.length || 50}
+    totalCount={sortedUsers.length}
+    currentPage={pagedUsers.safePage}
+    totalPages={pagedUsers.totalPages}
+    pageSize={uPageSize}
+    pageSizeOptions={[10, 25, 50]}
+    onPageChange={(p) => (uPage = p)}
+    onPageSizeChange={(s) => {
+      uPageSize = s;
+      uPage = 1;
+    }}
     emptyText="Belum ada sub-akun."
   >
     {#snippet header()}
-      <th class="py-3 px-4">Nama Lengkap</th>
-      <th class="py-3 px-3">Username / Email</th>
-      <th class="py-3 px-3">Tenant</th>
-      <th class="py-3 px-3">Cabang</th>
-      <th class="py-3 px-3">Role</th>
-      <th class="py-3 px-4 text-right">Status</th>
+      <SortableTh
+        key="fullName"
+        label="Nama Lengkap"
+        sortKey={uSortKey}
+        sortDirection={uSortDir}
+        onsort={(s: SortState) => {
+          uSortKey = s.key;
+          uSortDir = s.direction;
+          uPage = 1;
+        }}
+      />
+      <th class="py-3 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-500">Username / Email</th>
+      <SortableTh
+        key="tenantName"
+        label="Tenant"
+        sortKey={uSortKey}
+        sortDirection={uSortDir}
+        onsort={(s: SortState) => {
+          uSortKey = s.key;
+          uSortDir = s.direction;
+          uPage = 1;
+        }}
+      />
+      <SortableTh
+        key="branchName"
+        label="Cabang"
+        sortKey={uSortKey}
+        sortDirection={uSortDir}
+        onsort={(s: SortState) => {
+          uSortKey = s.key;
+          uSortDir = s.direction;
+          uPage = 1;
+        }}
+      />
+      <SortableTh
+        key="role"
+        label="Role"
+        sortKey={uSortKey}
+        sortDirection={uSortDir}
+        onsort={(s: SortState) => {
+          uSortKey = s.key;
+          uSortDir = s.direction;
+          uPage = 1;
+        }}
+      />
+      <SortableTh
+        key="isActive"
+        label="Status"
+        align="right"
+        sortKey={uSortKey}
+        sortDirection={uSortDir}
+        onsort={(s: SortState) => {
+          uSortKey = s.key;
+          uSortDir = s.direction;
+          uPage = 1;
+        }}
+      />
     {/snippet}
 
     {#snippet rows()}
-      {#each subAccounts as u (u.id)}
+      {#each pagedUsers.paged as u (u.id)}
         <tr class="hover:bg-slate-50/70 text-xs">
           <td class="py-3 px-4 font-semibold text-slate-900">{u.fullName}</td>
           <td class="py-3 px-3 text-slate-600">{u.username} • {u.email || "-"}</td>

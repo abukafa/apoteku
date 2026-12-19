@@ -330,6 +330,36 @@ const MIGRATIONS: SchemaMigration[] = [
           ADD COLUMN IF NOT EXISTS billing_auto_generate_days_before integer NOT NULL DEFAULT 7;
       `);
     }
+  },
+  {
+    id: "20261219_04_multi_tenant_constraints",
+    description:
+      "Add global unique lower(email) on users, per-tenant unique return numbers, and tenant query performance indexes",
+    up: async () => {
+      await queryClient.unsafe(`
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_lower
+          ON users (lower(email))
+          WHERE email IS NOT NULL;
+
+        CREATE INDEX IF NOT EXISTS idx_user_tenant
+          ON users (tenant_id);
+
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_return_tenant_no
+          ON customer_returns (tenant_id, return_number);
+
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_return_tenant_no
+          ON supplier_returns (tenant_id, return_number);
+
+        CREATE INDEX IF NOT EXISTS idx_sales_trx_tenant_created
+          ON sales_transactions (tenant_id, created_at);
+
+        CREATE INDEX IF NOT EXISTS idx_purchase_inv_tenant_date
+          ON purchase_invoices (tenant_id, invoice_date);
+
+        CREATE INDEX IF NOT EXISTS idx_cashier_shift_tenant_branch
+          ON cashier_shifts (tenant_id, branch_id, start_time);
+      `);
+    }
   }
 ];
 

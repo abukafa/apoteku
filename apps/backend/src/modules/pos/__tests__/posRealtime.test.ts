@@ -90,4 +90,21 @@ describe("PosRealtimeHub", () => {
     expect(receivedA).toHaveLength(0);
     expect(receivedB).toHaveLength(0);
   });
+
+  it("menolak pendaftaran subscriber tanpa tenantId valid agar tidak menjadi wildcard listener", () => {
+    const hub = new PosRealtimeHub();
+    const receivedWildcard: PosRealtimeEvent[] = [];
+
+    const unsub = hub.subscribe(null, BRANCH_1, (evt) => receivedWildcard.push(evt));
+    expect(hub.subscriberCount).toBe(0);
+
+    hub.emit({
+      tenantId: TENANT_A,
+      branchId: BRANCH_1,
+      productIds: [PROD_1],
+      reason: "POS_SALE"
+    });
+    expect(receivedWildcard).toHaveLength(0);
+    unsub();
+  });
 });

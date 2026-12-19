@@ -92,7 +92,7 @@
         </button>
         <button
           type="button"
-          onclick={ctrl.handleSaveDebtPayment}
+          onclick={() => ctrl.handleSaveDebtPayment()}
           class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm cursor-pointer"
         >
           Simpan & Cetak Kwitansi

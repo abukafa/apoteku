@@ -5,7 +5,8 @@ import {
   text,
   timestamp,
   numeric,
-  index
+  index,
+  uniqueIndex
 } from "drizzle-orm/pg-core";
 import { tenants, branches, cashierShifts } from "./auth.js";
 import { products } from "./products.js";
@@ -39,6 +40,7 @@ export const customerReturns = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
   },
   (t) => [
+    uniqueIndex("uq_customer_return_tenant_no").on(t.tenantId, t.returnNumber),
     index("idx_customer_returns_branch").on(t.branchId, t.createdAt),
     index("idx_customer_returns_trx").on(t.originalTrx)
   ]
@@ -72,6 +74,7 @@ export const supplierReturns = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
   },
   (t) => [
+    uniqueIndex("uq_supplier_return_tenant_no").on(t.tenantId, t.returnNumber),
     index("idx_supplier_returns_branch").on(t.branchId, t.createdAt),
     index("idx_supplier_returns_inv").on(t.invoiceRef)
   ]

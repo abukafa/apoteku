@@ -155,7 +155,20 @@ export async function resolveDirectPurchaseSupplierId(
   supplierNameCandidate?: string | null
 ): Promise<{ supplierId: string; isSystemFallback: boolean }> {
   if (isUuid(supplierIdCandidate)) {
-    return { supplierId: supplierIdCandidate!.trim(), isSystemFallback: false };
+    const [matchedById] = await tx
+      .select({ id: schema.suppliers.id })
+      .from(schema.suppliers)
+      .where(
+        and(
+          eq(schema.suppliers.id, supplierIdCandidate!.trim()),
+          eq(schema.suppliers.tenantId, tenantId)
+        )
+      )
+      .limit(1);
+    if (!matchedById) {
+      throw new Error("Supplier yang dipilih tidak valid atau bukan milik tenant apotek aktif.");
+    }
+    return { supplierId: matchedById.id, isSystemFallback: false };
   }
 
   const trimmedName = String(supplierNameCandidate || "").trim();
@@ -299,7 +312,8 @@ export async function fetchDirectPurchaseMetaMap(
   if (directInvoices.length === 0) return map;
 
   const refNumbers = Array.from(new Set(directInvoices.map((inv) => inv.invoiceNumber).filter(Boolean)));
-  if (refNumbers.length === 0) return map;
+  const branchIds = Array.from(new Set(directInvoices.map((inv) => inv.branchId).filter(Boolean)));
+  if (refNumbers.length === 0 || branchIds.length === 0) return map;
 
   const mutations = await db
     .select({
@@ -313,6 +327,7 @@ export async function fetchDirectPurchaseMetaMap(
     .where(
       and(
         eq(schema.cashMutations.category, DIRECT_PURCHASE_CATEGORY),
+        inArray(schema.cashMutations.branchId, branchIds),
         inArray(schema.cashMutations.refNumber, refNumbers)
       )
     )

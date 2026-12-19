@@ -7,6 +7,7 @@ const isUuid = (val?: string | null): val is string => Boolean(val && UUID_REGEX
 const roundQty = (val: number) => Math.round(val * 1000000) / 1000000;
 
 export interface CorrectInvoiceItemSkuParams {
+  tenantId: string;
   invoiceId: string;
   itemId: string;
   newProductId: string;
@@ -22,11 +23,11 @@ export interface CorrectInvoiceItemSkuParams {
  * Menarik stok SKU lama dan memasukkan stok + auto-rekonsiliasi minus ke SKU baru secara atomik.
  */
 export async function correctPurchaseInvoiceItemSku(params: CorrectInvoiceItemSkuParams) {
-  const { invoiceId, itemId, newProductId } = params;
+  const { tenantId, invoiceId, itemId, newProductId } = params;
   const notes = (params.notes || "").trim();
 
-  if (!isUuid(invoiceId) || !isUuid(itemId) || !isUuid(newProductId)) {
-    throw new Error("ID faktur, item faktur, dan produk tujuan harus valid.");
+  if (!isUuid(tenantId) || !isUuid(invoiceId) || !isUuid(itemId) || !isUuid(newProductId)) {
+    throw new Error("ID tenant, faktur, item faktur, dan produk tujuan harus valid.");
   }
   if (notes.length < 3) {
     throw new Error("Alasan koreksi SKU faktur wajib diisi (minimal 3 karakter).");
@@ -38,10 +39,15 @@ export async function correctPurchaseInvoiceItemSku(params: CorrectInvoiceItemSk
     const [invoice] = await tx
       .select()
       .from(schema.purchaseInvoices)
-      .where(eq(schema.purchaseInvoices.id, invoiceId))
+      .where(
+        and(
+          eq(schema.purchaseInvoices.id, invoiceId),
+          eq(schema.purchaseInvoices.tenantId, tenantId)
+        )
+      )
       .limit(1);
     if (!invoice) {
-      throw new Error("Faktur pembelian tidak ditemukan.");
+      throw new Error("Faktur pembelian tidak ditemukan atau bukan milik tenant aktif.");
     }
 
     const [item] = await tx
@@ -86,11 +92,11 @@ export async function correctPurchaseInvoiceItemSku(params: CorrectInvoiceItemSk
         productType: schema.products.productType
       })
       .from(schema.products)
-      .where(eq(schema.products.id, newProductId))
+      .where(and(eq(schema.products.id, newProductId), eq(schema.products.tenantId, invoice.tenantId)))
       .limit(1);
 
     if (!newProduct) {
-      throw new Error("Produk tujuan koreksi tidak ditemukan.");
+      throw new Error("Produk tujuan koreksi tidak ditemukan pada tenant apotek ini.");
     }
     if (newProduct.productType === "SERVICE" || newProduct.productType === "BUNDLE") {
       throw new Error("Produk tujuan harus berupa produk fisik reguler (bukan Jasa/Paket).");
@@ -220,6 +226,7 @@ export async function correctPurchaseInvoiceItemSku(params: CorrectInvoiceItemSk
       .from(schema.productBatches)
       .where(
         and(
+          eq(schema.productBatches.tenantId, invoice.tenantId),
           eq(schema.productBatches.productId, newProductId),
           eq(schema.productBatches.batchNo, targetBatchNo)
         )

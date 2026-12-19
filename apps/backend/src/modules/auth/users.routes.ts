@@ -153,7 +153,18 @@ export const usersRoutes = new Elysia({ name: "users-routes" })
         }
         const username = usernameValidation.cleanUsername;
 
-        const targetBranchId = !body.branchId || body.branchId === "ALL" ? null : body.branchId;
+        let targetBranchId: string | null = !body.branchId || body.branchId === "ALL" ? null : body.branchId.trim();
+        if (targetBranchId) {
+          const [branchRow] = await db
+            .select({ id: schema.branches.id })
+            .from(schema.branches)
+            .where(and(eq(schema.branches.id, targetBranchId), eq(schema.branches.tenantId, tenant.id)))
+            .limit(1);
+          if (!branchRow) {
+            set.status = 403;
+            return { success: false, error: "Cabang penugasan tidak ditemukan atau bukan milik tenant ini." };
+          }
+        }
         const effectiveSecret = (body.password || body.pin || "123456").trim();
         const passwordHash = await Bun.password.hash(effectiveSecret, { algorithm: "argon2id" });
 
@@ -265,7 +276,8 @@ export const usersRoutes = new Elysia({ name: "users-routes" })
         if (
           !isSelfEdit &&
           (String(existingTarget.role || "").toUpperCase() === "SUPERADMIN" ||
-            (resolved.tenant && existingTarget.tenantId !== resolved.tenant.id))
+            !resolved.tenant ||
+            existingTarget.tenantId !== resolved.tenant.id)
         ) {
           set.status = 403;
           return {
@@ -310,11 +322,15 @@ export const usersRoutes = new Elysia({ name: "users-routes" })
             const [targetBranch] = await db
               .select({ id: schema.branches.id, name: schema.branches.name })
               .from(schema.branches)
-              .where(eq(schema.branches.id, rawBranch))
+              .where(
+                existingTarget.tenantId
+                  ? and(eq(schema.branches.id, rawBranch), eq(schema.branches.tenantId, existingTarget.tenantId))
+                  : eq(schema.branches.id, rawBranch)
+              )
               .limit(1);
             if (!targetBranch) {
-              set.status = 400;
-              return { success: false, error: "Cabang tujuan tidak ditemukan di database." };
+              set.status = 403;
+              return { success: false, error: "Cabang tujuan tidak ditemukan atau bukan milik tenant pengguna ini." };
             }
             updateData.branchId = targetBranch.id;
             resolvedBranchName = targetBranch.name;
@@ -448,7 +464,8 @@ export const usersRoutes = new Elysia({ name: "users-routes" })
 
         if (
           String(target.role || "").toUpperCase() === "SUPERADMIN" ||
-          (resolved.tenant && target.tenantId !== resolved.tenant.id)
+          !resolved.tenant ||
+          target.tenantId !== resolved.tenant.id
         ) {
           set.status = 403;
           return {
@@ -474,6 +491,8 @@ export const usersRoutes = new Elysia({ name: "users-routes" })
           set.status = 404;
           return { success: false, error: "Pengguna tidak ditemukan" };
         }
+
+        invalidateUserPermsCache(params.id);
 
         return {
           success: true,

@@ -1,6 +1,8 @@
 import { Elysia } from "elysia";
+import { db } from "@apoteku/db";
 import { posService } from "./pos.service.js";
 import { posRealtimeHub } from "./pos-realtime.js";
+import { assertBranchBelongsToTenant, resolveBranchInTenant, requireTenantId } from "../auth/tenant-scope.js";
 import {
   BootstrapQuerySchema,
   SyncSalesBodySchema,
@@ -12,31 +14,18 @@ import {
 } from "./pos.schema.js";
 
 export const posRoutes = new Elysia({ prefix: "/api/pos" })
-  .derive(({ headers }) => {
-    const tenantId =
-      (headers["x-tenant-id"] as string) ||
-      "01931818-8000-7000-8000-000000000001";
-    const branchId =
-      (headers["x-branch-id"] as string) ||
-      "01931818-8000-7000-8000-000000000002";
-    const userId =
-      (headers["x-user-id"] as string) ||
-      "01931818-8000-7000-8000-000000000003";
-
-    return {
-      tenant: {
-        tenantId,
-        branchId,
-        userId
-      }
-    };
-  })
   .get(
     "/bootstrap",
-    async ({ tenant, query }) => {
-      const targetBranchId = query.branch_id || tenant.branchId;
-      const includeAllUnits = query.include_all_units === "1" || query.include_all_units === "true";
-      return await posService.getBootstrap(tenant.tenantId, targetBranchId, includeAllUnits);
+    async ({ tenant, query, set }: any) => {
+      try {
+        const tenantId = requireTenantId(tenant?.tenantId, "POS bootstrap");
+        const resolved = await resolveBranchInTenant(db, tenantId, query.branch_id || tenant?.branchId, tenant?.assignedBranchId);
+        const includeAllUnits = query.include_all_units === "1" || query.include_all_units === "true";
+        return await posService.getBootstrap(tenantId, resolved.id, includeAllUnits);
+      } catch (err: any) {
+        set.status = err?.status || 403;
+        return { success: false, error: err.message };
+      }
     },
     {
       query: BootstrapQuerySchema,
@@ -50,8 +39,15 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
   )
   .post(
     "/sync-sales",
-    async ({ tenant, body }) => {
-      return await posService.syncSales(tenant.tenantId, body);
+    async ({ tenant, body, set }: any) => {
+      try {
+        const tenantId = requireTenantId(tenant?.tenantId, "sync-sales");
+        await assertBranchBelongsToTenant(db, body.branchId, tenantId, tenant?.assignedBranchId);
+        return await posService.syncSales(tenantId, body);
+      } catch (err: any) {
+        set.status = err?.status || 403;
+        return { success: false, error: err.message };
+      }
     },
     {
       body: SyncSalesBodySchema,
@@ -65,8 +61,17 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
   )
   .get(
     "/events",
-    ({ tenant, query, request }) => {
-      const targetBranchId = query.branch_id || tenant.branchId;
+    async ({ tenant, query, request, set }: any) => {
+      let tenantId: string;
+      let targetBranchId: string;
+      try {
+        tenantId = requireTenantId(tenant?.tenantId, "POS realtime SSE");
+        const resolved = await resolveBranchInTenant(db, tenantId, query.branch_id || tenant?.branchId, tenant?.assignedBranchId);
+        targetBranchId = resolved.id;
+      } catch (err: any) {
+        set.status = err?.status || 403;
+        return { success: false, error: err.message };
+      }
       const encoder = new TextEncoder();
       let unsubscribe: (() => void) | null = null;
       let pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -104,7 +109,7 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
             })}\n\n`
           );
 
-          unsubscribe = posRealtimeHub.subscribe(tenant.tenantId, targetBranchId, (evt) => {
+          unsubscribe = posRealtimeHub.subscribe(tenantId, targetBranchId, (evt) => {
             safeEnqueue(`event: stock_changed\ndata: ${JSON.stringify(evt)}\n\n`);
           });
 
@@ -147,14 +152,20 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
   )
   .get(
     "/sync-delta",
-    async ({ tenant, query }) => {
-      const targetBranchId = query.branch_id || tenant.branchId;
-      return await posService.getDeltaSync(
-        tenant.tenantId,
-        targetBranchId,
-        query.since,
-        query.product_ids
-      );
+    async ({ tenant, query, set }: any) => {
+      try {
+        const tenantId = requireTenantId(tenant?.tenantId, "sync-delta");
+        const resolved = await resolveBranchInTenant(db, tenantId, query.branch_id || tenant?.branchId, tenant?.assignedBranchId);
+        return await posService.getDeltaSync(
+          tenantId,
+          resolved.id,
+          query.since,
+          query.product_ids
+        );
+      } catch (err: any) {
+        set.status = err?.status || 403;
+        return { success: false, error: err.message };
+      }
     },
     {
       query: DeltaSyncQuerySchema,
@@ -168,9 +179,15 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
   )
   .get(
     "/shifts/active",
-    async ({ tenant, query }) => {
-      const targetBranchId = query.branch_id || tenant.branchId;
-      return await posService.getActiveShift(tenant.tenantId, targetBranchId);
+    async ({ tenant, query, set }: any) => {
+      try {
+        const tenantId = requireTenantId(tenant?.tenantId, "shifts/active");
+        const resolved = await resolveBranchInTenant(db, tenantId, query.branch_id || tenant?.branchId, tenant?.assignedBranchId);
+        return await posService.getActiveShift(tenantId, resolved.id);
+      } catch (err: any) {
+        set.status = err?.status || 403;
+        return { success: false, error: err.message, shift: null };
+      }
     },
     {
       query: ActiveShiftQuerySchema,
@@ -184,17 +201,24 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
   )
   .post(
     "/shifts/open",
-    async ({ tenant, body }) => {
-      return await posService.openShift(
-        tenant.tenantId,
-        body.branchId,
-        tenant.userId,
-        body.initialCash,
-        body.shiftNumber || 1,
-        body.notes,
-        body.branchShiftId,
-        body.shiftName
-      );
+    async ({ tenant, body, set }: any) => {
+      try {
+        const tenantId = requireTenantId(tenant?.tenantId, "shifts/open");
+        const branch = await assertBranchBelongsToTenant(db, body.branchId, tenantId, tenant?.assignedBranchId);
+        return await posService.openShift(
+          tenantId,
+          branch.id,
+          tenant.userId,
+          body.initialCash,
+          body.shiftNumber || 1,
+          body.notes,
+          body.branchShiftId,
+          body.shiftName
+        );
+      } catch (err: any) {
+        set.status = err?.status || 403;
+        return { success: false, error: err.message };
+      }
     },
     {
       body: OpenShiftBodySchema,
@@ -207,13 +231,19 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
   )
   .post(
     "/shifts/:id/close",
-    async ({ tenant, params, body }) => {
-      return await posService.closeShift(
-        tenant.tenantId,
-        params.id,
-        body.actualCash,
-        body.notes
-      );
+    async ({ tenant, params, body, set }: any) => {
+      try {
+        const tenantId = requireTenantId(tenant?.tenantId, "shifts/close");
+        return await posService.closeShift(
+          tenantId,
+          params.id,
+          body.actualCash,
+          body.notes
+        );
+      } catch (err: any) {
+        set.status = err?.status || 403;
+        return { success: false, error: err.message };
+      }
     },
     {
       body: CloseShiftBodySchema,
@@ -227,9 +257,15 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
   )
   .get(
     "/parked",
-    async ({ tenant, query }) => {
-      const targetBranchId = query.branch_id || tenant.branchId;
-      return await posService.getParkedTransactions(tenant.tenantId, targetBranchId);
+    async ({ tenant, query, set }: any) => {
+      try {
+        const tenantId = requireTenantId(tenant?.tenantId, "parked");
+        const resolved = await resolveBranchInTenant(db, tenantId, query.branch_id || tenant?.branchId, tenant?.assignedBranchId);
+        return await posService.getParkedTransactions(tenantId, resolved.id);
+      } catch (err: any) {
+        set.status = err?.status || 403;
+        return { success: false, error: err.message, data: [] };
+      }
     },
     {
       query: ActiveShiftQuerySchema,
@@ -242,9 +278,15 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
   )
   .get(
     "/drafts",
-    async ({ tenant, query }) => {
-      const targetBranchId = query.branch_id || tenant.branchId;
-      return await posService.getParkedTransactions(tenant.tenantId, targetBranchId);
+    async ({ tenant, query, set }: any) => {
+      try {
+        const tenantId = requireTenantId(tenant?.tenantId, "drafts");
+        const resolved = await resolveBranchInTenant(db, tenantId, query.branch_id || tenant?.branchId, tenant?.assignedBranchId);
+        return await posService.getParkedTransactions(tenantId, resolved.id);
+      } catch (err: any) {
+        set.status = err?.status || 403;
+        return { success: false, error: err.message, data: [] };
+      }
     },
     {
       query: ActiveShiftQuerySchema,
@@ -257,8 +299,14 @@ export const posRoutes = new Elysia({ prefix: "/api/pos" })
   )
   .delete(
     "/drafts/:id",
-    async ({ tenant, params }) => {
-      return await posService.deleteDraft(tenant.tenantId, params.id);
+    async ({ tenant, params, set }: any) => {
+      try {
+        const tenantId = requireTenantId(tenant?.tenantId, "deleteDraft");
+        return await posService.deleteDraft(tenantId, params.id);
+      } catch (err: any) {
+        set.status = err?.status || 403;
+        return { success: false, error: err.message };
+      }
     },
     {
       detail: {

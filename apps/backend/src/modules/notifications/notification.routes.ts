@@ -2,11 +2,12 @@ import { Elysia, t } from "elysia";
 import { notificationService } from "./notification.service.js";
 
 export const notificationRoutes = new Elysia({ prefix: "/api/notifications" })
-  .derive(({ headers }) => {
-    const tenantId = (headers["x-tenant-id"] as string) || undefined;
-    const branchId = (headers["x-branch-id"] as string) || undefined;
-    const userId = (headers["x-user-id"] as string) || undefined;
-    const role = (headers["x-user-role"] as string) || undefined;
+  .derive((ctx: any) => {
+    const tenantId = ctx.tenant?.tenantId || (ctx.headers?.["x-tenant-id"] as string) || undefined;
+    const assignedBranchId = ctx.tenant?.assignedBranchId || null;
+    const branchId = assignedBranchId || (ctx.headers?.["x-branch-id"] as string) || undefined;
+    const userId = ctx.tenant?.userId || (ctx.headers?.["x-user-id"] as string) || undefined;
+    const role = ctx.tenant?.role || (ctx.headers?.["x-user-role"] as string) || undefined;
     return { tenantId, branchId, userId, role };
   })
 
@@ -83,9 +84,9 @@ export const notificationRoutes = new Elysia({ prefix: "/api/notifications" })
   // 3. TANDAI SATU NOTIFIKASI SUDAH DIBACA
   .patch(
     "/:id/read",
-    async ({ params, userId }) => {
+    async ({ params, userId, tenantId }) => {
       try {
-        const res = await notificationService.markAsRead(params.id, userId);
+        const res = await notificationService.markAsRead(params.id, userId, tenantId);
         return res;
       } catch (err: any) {
         console.error("[Notifications] PATCH /:id/read error:", err);
@@ -131,9 +132,9 @@ export const notificationRoutes = new Elysia({ prefix: "/api/notifications" })
   // 5. HAPUS SATU NOTIFIKASI
   .delete(
     "/:id",
-    async ({ params }) => {
+    async ({ params, tenantId }) => {
       try {
-        const res = await notificationService.deleteNotification(params.id);
+        const res = await notificationService.deleteNotification(params.id, tenantId);
         return res;
       } catch (err: any) {
         console.error("[Notifications] DELETE /:id error:", err);

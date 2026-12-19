@@ -22,6 +22,7 @@ import { consoleRoutes } from "./modules/console/console.routes.js";
 import { rbacGuard } from "./middleware/rbac.guard.js";
 import { telemetryMiddleware } from "./middleware/telemetry.js";
 import { maintenanceGuard } from "./middleware/maintenance.guard.js";
+import { tenantMiddleware } from "./middleware/tenant.js";
 
 const PORT = Number(process.env.PORT || 3001);
 
@@ -127,6 +128,7 @@ export const app = new Elysia()
   .use(telemetryMiddleware)
   .use(maintenanceGuard)
   .use(rbacGuard)
+  .use(tenantMiddleware)
   .use(consoleRoutes)
   .use(posRoutes)
   .use(mediaRoutes)
@@ -141,11 +143,14 @@ export const app = new Elysia()
   .use(returnsRoutes)
   .use(authRoutes)
   .use(reportsRoutes)
-  .use(notificationRoutes)
-  .listen({ port: PORT, idleTimeout: 60 }, ({ hostname, port }) => {
+  .use(notificationRoutes);
+
+if (process.env.APOTEKU_TEST_NO_LISTEN !== "1") {
+  app.listen({ port: PORT, idleTimeout: 60 }, ({ hostname, port }) => {
     console.log(`🚀 [Apoteku Backend] Server running at http://${hostname}:${port}`);
     console.log(`📚 [Swagger Docs] Available at http://${hostname}:${port}/swagger`);
   });
+}
 
 export type App = typeof app;
 // Reload trigger: RBAC strict finance:cashflow:manage audit verification

@@ -4,6 +4,9 @@
   import { formatRupiah, getInvoiceAgingBadgeMeta } from "@apoteku/core";
   import { printSaasInvoice } from "../utils/printInvoice";
   import DataTable from "$lib/components/ui/DataTable.svelte";
+  import SortableTh from "$lib/components/ui/SortableTh.svelte";
+  import type { SortDirection, SortState } from "$lib/components/ui/DataTable.types";
+  import { applyTableSort, paginateSlice } from "../utils/tableHelpers";
   import { api } from "$lib/services/api";
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
@@ -37,6 +40,51 @@
   let busyId = $state<string | null>(null);
   let isAutoGenerating = $state(false);
   let isSavingQris = $state(false);
+
+  // Sort & Pagination: Invoices & Plans
+  let invSortKey = $state("");
+  let invSortDir = $state<SortDirection>(null);
+  let invPage = $state(1);
+  let invPageSize = $state(10);
+
+  const sortedInvoices = $derived(
+    applyTableSort(
+      invoices,
+      invSortKey,
+      invSortDir,
+      (inv, key) => {
+        if (key === "createdAt") return inv.createdAt;
+        if (key === "tenantName") return inv.tenantName;
+        if (key === "amount") return Number(inv.amount || 0);
+        if (key === "status") return inv.status;
+        return inv.invoiceNo;
+      },
+      (key) => (key === "amount" ? "currency" : key === "createdAt" ? "date" : "string")
+    )
+  );
+  const pagedInvoices = $derived(paginateSlice(sortedInvoices, invPage, invPageSize));
+
+  let planSortKey = $state("");
+  let planSortDir = $state<SortDirection>(null);
+  let planPage = $state(1);
+  let planPageSize = $state(10);
+
+  const sortedPlans = $derived(
+    applyTableSort(
+      plans,
+      planSortKey,
+      planSortDir,
+      (p, key) => {
+        if (key === "name") return p.name;
+        if (key === "billingCycle") return p.billingCycle;
+        if (key === "price") return Number(p.price || 0);
+        if (key === "maxBranches") return p.maxBranches;
+        return p.code;
+      },
+      (key) => (key === "price" ? "currency" : key === "maxBranches" ? "number" : "string")
+    )
+  );
+  const pagedPlans = $derived(paginateSlice(sortedPlans, planPage, planPageSize));
 
   // QRIS Pay Modal state
   let qrisModal = $state<{
@@ -353,18 +401,30 @@
       showSearch={true}
       searchPlaceholder="Cari nomor invoice atau nama apotek..."
       bind:searchValue={search}
-      onSearchChange={() => void loadData()}
+      onSearchChange={() => {
+        invPage = 1;
+        void loadData();
+      }}
       {isLoading}
-      totalCount={invoices.length}
-      currentPage={1}
-      totalPages={1}
-      pageSize={invoices.length || 25}
+      totalCount={sortedInvoices.length}
+      currentPage={pagedInvoices.safePage}
+      totalPages={pagedInvoices.totalPages}
+      pageSize={invPageSize}
+      pageSizeOptions={[10, 25, 50]}
+      onPageChange={(p) => (invPage = p)}
+      onPageSizeChange={(s) => {
+        invPageSize = s;
+        invPage = 1;
+      }}
       emptyText="Belum ada invoice tagihan."
     >
       {#snippet filters()}
         <select
           bind:value={statusFilter}
-          onchange={() => void loadData()}
+          onchange={() => {
+            invPage = 1;
+            void loadData();
+          }}
           class="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white text-slate-700"
         >
           <option value="ALL">Semua Status</option>
@@ -375,17 +435,68 @@
       {/snippet}
 
       {#snippet header()}
-        <th class="py-3 px-4">No. Invoice</th>
-        <th class="py-3 px-3">Tgl Terbit</th>
-        <th class="py-3 px-3">Tenant</th>
-        <th class="py-3 px-3">Keterangan</th>
-        <th class="py-3 px-3 text-right">Nominal</th>
-        <th class="py-3 px-3">Status</th>
-        <th class="py-3 px-4 text-right">Aksi</th>
+        <SortableTh
+          key="invoiceNo"
+          label="No. Invoice"
+          sortKey={invSortKey}
+          sortDirection={invSortDir}
+          onsort={(s: SortState) => {
+            invSortKey = s.key;
+            invSortDir = s.direction;
+            invPage = 1;
+          }}
+        />
+        <SortableTh
+          key="createdAt"
+          label="Tgl Terbit"
+          sortKey={invSortKey}
+          sortDirection={invSortDir}
+          onsort={(s: SortState) => {
+            invSortKey = s.key;
+            invSortDir = s.direction;
+            invPage = 1;
+          }}
+        />
+        <SortableTh
+          key="tenantName"
+          label="Tenant"
+          sortKey={invSortKey}
+          sortDirection={invSortDir}
+          onsort={(s: SortState) => {
+            invSortKey = s.key;
+            invSortDir = s.direction;
+            invPage = 1;
+          }}
+        />
+        <th class="py-3 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-500">Keterangan</th>
+        <SortableTh
+          key="amount"
+          label="Nominal"
+          align="right"
+          sortKey={invSortKey}
+          sortDirection={invSortDir}
+          onsort={(s: SortState) => {
+            invSortKey = s.key;
+            invSortDir = s.direction;
+            invPage = 1;
+          }}
+        />
+        <SortableTh
+          key="status"
+          label="Status"
+          sortKey={invSortKey}
+          sortDirection={invSortDir}
+          onsort={(s: SortState) => {
+            invSortKey = s.key;
+            invSortDir = s.direction;
+            invPage = 1;
+          }}
+        />
+        <th class="py-3 px-4 text-right text-[11px] font-bold uppercase tracking-wider text-slate-500">Aksi</th>
       {/snippet}
 
       {#snippet rows()}
-        {#each invoices as inv (inv.id)}
+        {#each pagedInvoices.paged as inv (inv.id)}
           {@const aging = getInvoiceAgingBadgeMeta(inv.status, inv.createdAt)}
           <tr class="hover:bg-slate-50/70 text-xs">
             <td class="py-3 px-4 font-mono font-semibold text-slate-900">{inv.invoiceNo}</td>
@@ -453,10 +564,16 @@
       title="Daftar Paket Subscription Apoteku"
       subtitle="Atur harga, siklus tagihan, dan batas kuota cabang per paket"
       showSearch={false}
-      totalCount={plans.length}
-      currentPage={1}
-      totalPages={1}
-      pageSize={plans.length || 10}
+      totalCount={sortedPlans.length}
+      currentPage={pagedPlans.safePage}
+      totalPages={pagedPlans.totalPages}
+      pageSize={planPageSize}
+      pageSizeOptions={[10, 25]}
+      onPageChange={(p) => (planPage = p)}
+      onPageSizeChange={(s) => {
+        planPageSize = s;
+        planPage = 1;
+      }}
       emptyText="Belum ada paket langganan."
     >
       {#snippet actions()}
@@ -474,16 +591,68 @@
       {/snippet}
 
       {#snippet header()}
-        <th class="py-3 px-4">Kode</th>
-        <th class="py-3 px-3">Nama Paket</th>
-        <th class="py-3 px-3">Siklus</th>
-        <th class="py-3 px-3 text-right">Harga</th>
-        <th class="py-3 px-3 text-center">Maks. Cabang</th>
-        <th class="py-3 px-4 text-right">Aksi</th>
+        <SortableTh
+          key="code"
+          label="Kode"
+          sortKey={planSortKey}
+          sortDirection={planSortDir}
+          onsort={(s: SortState) => {
+            planSortKey = s.key;
+            planSortDir = s.direction;
+            planPage = 1;
+          }}
+        />
+        <SortableTh
+          key="name"
+          label="Nama Paket"
+          sortKey={planSortKey}
+          sortDirection={planSortDir}
+          onsort={(s: SortState) => {
+            planSortKey = s.key;
+            planSortDir = s.direction;
+            planPage = 1;
+          }}
+        />
+        <SortableTh
+          key="billingCycle"
+          label="Siklus"
+          sortKey={planSortKey}
+          sortDirection={planSortDir}
+          onsort={(s: SortState) => {
+            planSortKey = s.key;
+            planSortDir = s.direction;
+            planPage = 1;
+          }}
+        />
+        <SortableTh
+          key="price"
+          label="Harga"
+          align="right"
+          sortKey={planSortKey}
+          sortDirection={planSortDir}
+          onsort={(s: SortState) => {
+            planSortKey = s.key;
+            planSortDir = s.direction;
+            planPage = 1;
+          }}
+        />
+        <SortableTh
+          key="maxBranches"
+          label="Maks. Cabang"
+          align="center"
+          sortKey={planSortKey}
+          sortDirection={planSortDir}
+          onsort={(s: SortState) => {
+            planSortKey = s.key;
+            planSortDir = s.direction;
+            planPage = 1;
+          }}
+        />
+        <th class="py-3 px-4 text-right text-[11px] font-bold uppercase tracking-wider text-slate-500">Aksi</th>
       {/snippet}
 
       {#snippet rows()}
-        {#each plans as p (p.id)}
+        {#each pagedPlans.paged as p (p.id)}
           <tr class="hover:bg-slate-50/70 text-xs">
             <td class="py-3 px-4 font-mono text-[11px] font-semibold text-slate-700">{p.code}</td>
             <td class="py-3 px-3 font-semibold text-slate-900">{p.name}</td>

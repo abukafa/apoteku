@@ -19,6 +19,7 @@ description: Frontend rules for apps/web — mandatory reusable UI component cat
 | Badge status / golongan obat | `Badge.svelte` | `$lib/components/ui/Badge.svelte` | ❌ Hardcode warna badge golongan berulang |
 | Dialog / Modal | `Modal.svelte` atau `use:portal` | `$lib/components/ui/Modal.svelte`, `$lib/actions/portal.ts` | ❌ Modal tanpa portal yang terpotong `overflow-hidden` |
 | Cetak & preview struk thermal | `ThermalReceiptSheet.svelte` (`mode="print" \| "preview"`) | `$lib/components/ui/` | ❌ Template struk thermal duplikat |
+| Halaman error 4xx/5xx/Maintenance | `DynamicErrorView.svelte` + `systemErrorStore` | `$lib/components/ui/`, `$lib/stores/` | ❌ Markup error 403/404/500/suspended manual di tiap layout |
 
 ---
 

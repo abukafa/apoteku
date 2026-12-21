@@ -21,7 +21,7 @@ import { notificationRoutes } from "./modules/notifications/notification.routes.
 import { consoleRoutes } from "./modules/console/console.routes.js";
 import { rbacGuard } from "./middleware/rbac.guard.js";
 import { telemetryMiddleware } from "./middleware/telemetry.js";
-import { maintenanceGuard } from "./middleware/maintenance.guard.js";
+import { getMaintenanceState, maintenanceGuard } from "./middleware/maintenance.guard.js";
 import { tenantMiddleware } from "./middleware/tenant.js";
 
 const PORT = Number(process.env.PORT || 3001);
@@ -108,12 +108,82 @@ export const app = new Elysia()
       dbStatus = "disconnected";
     }
 
+    const maintenance = await getMaintenanceState();
+    const overallStatus =
+      dbStatus !== "connected"
+        ? "degraded"
+        : maintenance.maintenanceMode
+          ? "maintenance"
+          : "ok";
+
     return {
-      status: "ok",
+      status: overallStatus,
       db: dbStatus,
+      maintenance: {
+        active: maintenance.maintenanceMode,
+        message: maintenance.maintenanceMessage,
+        scheduledAt: maintenance.maintenanceScheduledAt
+      },
       service: "apoteku-backend",
       engine: "Bun + Elysia.js",
       timestamp: new Date().toISOString()
+    };
+  })
+  .onError({ as: "global" }, ({ code, error, request, set }) => {
+    const url = (() => {
+      try {
+        return new URL(request.url);
+      } catch {
+        return null;
+      }
+    })();
+    const path = url?.pathname || "/";
+    const timestamp = new Date().toISOString();
+    const errorId = `ERR-${Date.now().toString(36).toUpperCase()}`;
+
+    if (code === "NOT_FOUND") {
+      set.status = 404;
+      return {
+        success: false,
+        error: "NOT_FOUND",
+        message: `Endpoint API "${path}" tidak ditemukan di server.`,
+        errorId,
+        path,
+        timestamp
+      };
+    }
+
+    if (code === "VALIDATION" || code === "PARSE") {
+      set.status = 400;
+      const errMsg = error instanceof Error ? error.message : "Format data permintaan tidak valid.";
+      return {
+        success: false,
+        error: code,
+        message: errMsg.length > 260 ? "Format data atau parameter permintaan tidak valid." : errMsg,
+        errorId,
+        path,
+        timestamp
+      };
+    }
+
+    const rawStatus = Number((error as any)?.status || set.status || 500);
+    const httpStatus = rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500;
+    set.status = httpStatus;
+
+    console.error(`[Backend Global Error ${errorId}] ${request.method} ${path}:`, error);
+
+    return {
+      success: false,
+      error: httpStatus >= 500 ? "INTERNAL_SERVER_ERROR" : String(code || "REQUEST_ERROR"),
+      message:
+        httpStatus >= 500
+          ? "Terjadi kesalahan internal pada server saat memproses permintaan Anda."
+          : error instanceof Error && error.message
+            ? error.message
+            : "Permintaan tidak dapat diproses oleh server.",
+      errorId,
+      path,
+      timestamp
     };
   })
   .get("/internal/caddy-allow", ({ query, set }) => {

@@ -10,6 +10,8 @@
   import SupportModeBanner from "$lib/components/SupportModeBanner.svelte";
   import BlockedSubdomainScreen from "$lib/components/ui/BlockedSubdomainScreen.svelte";
   import OfflineRestrictedScreen from "$lib/components/ui/OfflineRestrictedScreen.svelte";
+  import DynamicErrorView from "$lib/components/ui/DynamicErrorView.svelte";
+  import { systemErrorStore } from "$lib/stores/systemErrorStore.svelte";
   import { networkStore } from "$lib/stores/networkStore.svelte";
   import { preSyncOfflineReadSnapshots } from "$lib/stores/readSnapshotCache";
   import { ensureOfflineCatalogPreSynced } from "./pos/catalogSync";
@@ -179,27 +181,23 @@
     ($page.url.pathname.startsWith("/store/pos") && authStore.canAny(["pos:access", "pos:checkout", "pos:shift:open", "pos:shift:close"]))
   );
 
+  // Evaluasi RBAC rute secara reaktif: tampilkan halaman 403 dinamis (bukan silent redirect)
+  let routeAccess = $derived.by(() => {
+    if (!authStore.user) return { allowed: true as const };
+    const role = (authStore.user.role === "INVENTORY_STAFF"
+      ? "INVENTORY"
+      : authStore.user.role || "GUEST") as CoreUserRole;
+    return canAccessRoute(role, $page.url.pathname, authStore.activeCustomPermissions);
+  });
+
   // ACCESS CONTROL GUARD (Sentralisasi @apoteku/core untuk namespace /store/*):
   // - Unauthenticated users on /store/* -> redirect to /login
-  // - Evaluasi rute berdasarkan wewenang peran (canAccessRoute)
   $effect(() => {
     if (typeof window !== "undefined") {
       if (isExchangingHandoff || blockedDomain.blocked) return;
 
-      const pathname = $page.url.pathname;
-
       if (!authStore.user) {
         goto("/login", { replaceState: true });
-        return;
-      }
-
-      const role = (authStore.user.role === "INVENTORY_STAFF"
-        ? "INVENTORY"
-        : authStore.user.role || "GUEST") as CoreUserRole;
-
-      const access = canAccessRoute(role, pathname, authStore.activeCustomPermissions);
-      if (!access.allowed) {
-        goto(access.redirectTo || authStore.getDefaultRoute(), { replaceState: true });
       }
     }
   });
@@ -222,47 +220,48 @@
     rootDomain={blockedDomain.rootDomain}
     rootOrigin={blockedDomain.rootOrigin}
   />
+{:else if systemErrorStore.activeError}
+  <DynamicErrorView
+    zone="store"
+    errorInput={systemErrorStore.activeError}
+    onRetry={() => {
+      systemErrorStore.clear(true);
+      if (typeof window !== "undefined") window.location.reload();
+    }}
+  />
 {:else if tenantStore.suspended}
-  <div class="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-    <div class="max-w-lg w-full rounded-2xl bg-slate-900 border border-amber-500/30 p-7 shadow-2xl space-y-5">
-      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-semibold">
-        {tenantStore.suspendedCode === "TENANT_INACTIVE" ? "APOTEK NONAKTIF" : "LANGGANAN DITANGGUHKAN (SUSPENDED)"}
-      </div>
-      <div class="space-y-2">
-        <h1 class="text-xl font-bold text-white">
-          Akses Operasional Apotek Dibekukan Sementara
-        </h1>
-        <p class="text-sm text-slate-300 leading-relaxed">
-          {tenantStore.suspendedMessage ||
-            "Langganan apotek sedang ditangguhkan sehingga seluruh modul kasir, stok, pembelian, dan laporan tidak dapat diakses."}
-        </p>
-      </div>
-      <div class="flex flex-wrap items-center gap-3 pt-2">
-        {#if (authStore.user?.role === "OWNER" || authStore.user?.role === "SUPERADMIN") && tenantStore.suspendedCode !== "TENANT_INACTIVE"}
-          <a
-            href="/console/billing"
-            class="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition-colors"
-          >
-            Buka Billing Console
-          </a>
-        {/if}
-        <button
-          type="button"
-          onclick={() => {
-            tenantStore.suspended = false;
-            authStore.clearSession();
-            goto("/login", { replaceState: true });
-          }}
-          class="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-sm transition-colors"
-        >
-          Keluar Akun
-        </button>
-      </div>
-    </div>
-  </div>
+  <DynamicErrorView
+    zone="store"
+    errorInput={{
+      status: 403,
+      code: tenantStore.suspendedCode || "TENANT_SUSPENDED",
+      message: tenantStore.suspendedMessage,
+      path: $page.url.pathname
+    }}
+    onRetry={async () => {
+      await tenantStore.fetchTenant(true);
+    }}
+    onLogout={() => {
+      tenantStore.suspended = false;
+      authStore.clearSession();
+      goto("/login", { replaceState: true });
+    }}
+  />
 {:else if isStandaloneRoute}
   <!-- UNBOUND STANDALONE FULLSCREEN LAYOUT (POS KASIR FULL SCREEN & OPNAME QR) -->
-  {#if !offlineAccess.allowed}
+  {#if !routeAccess.allowed}
+    <DynamicErrorView
+      zone="store"
+      errorInput={{
+        status: 403,
+        code: "FORBIDDEN",
+        message: routeAccess.reason,
+        requiredPermission: routeAccess.requiredPermission,
+        redirectTo: routeAccess.redirectTo,
+        path: $page.url.pathname
+      }}
+    />
+  {:else if !offlineAccess.allowed}
     <div class="min-h-screen bg-[#f0f4f9] flex items-center justify-center p-4">
       <OfflineRestrictedScreen
         title={offlineAccess.policy.offlineNoticeTitle}
@@ -291,7 +290,20 @@
 
       <!-- STANDARD DASHBOARD / ERP PADDING -->
       <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">
-        {#if !offlineAccess.allowed}
+        {#if !routeAccess.allowed}
+          <DynamicErrorView
+            zone="store"
+            fullscreen={false}
+            errorInput={{
+              status: 403,
+              code: "FORBIDDEN",
+              message: routeAccess.reason,
+              requiredPermission: routeAccess.requiredPermission,
+              redirectTo: routeAccess.redirectTo,
+              path: $page.url.pathname
+            }}
+          />
+        {:else if !offlineAccess.allowed}
           <OfflineRestrictedScreen
             title={offlineAccess.policy.offlineNoticeTitle}
             reason={offlineAccess.policy.offlineNoticeReason}

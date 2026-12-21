@@ -47,22 +47,88 @@ function getStoredAuthHeaders(): Record<string, string> {
   return authHeaders;
 }
 
-function makeApiError(message: string, status: number, code?: string): Error {
-  const err = new Error(message) as Error & { status?: number; code?: string };
+export interface ApiErrorMeta {
+  code?: string;
+  endpoint?: string;
+  requiredPermission?: string;
+  scheduledAt?: string | null;
+  errorId?: string;
+}
+
+function makeApiError(message: string, status: number, meta?: string | ApiErrorMeta): Error {
+  const normalized: ApiErrorMeta = typeof meta === "string" ? { code: meta } : (meta || {});
+  const err = new Error(message) as Error & {
+    status?: number;
+    code?: string;
+    endpoint?: string;
+    requiredPermission?: string;
+    scheduledAt?: string | null;
+    errorId?: string;
+  };
   err.status = status;
-  if (code) err.code = code;
+  if (normalized.code) err.code = normalized.code;
+  if (normalized.endpoint) err.endpoint = normalized.endpoint;
+  if (normalized.requiredPermission) err.requiredPermission = normalized.requiredPermission;
+  if (normalized.scheduledAt !== undefined) err.scheduledAt = normalized.scheduledAt;
+  if (normalized.errorId) err.errorId = normalized.errorId;
   return err;
 }
 
-function humanizeApiError(status: number, statusText: string, errorText: string): Error {
+function humanizeApiError(
+  status: number,
+  statusText: string,
+  errorText: string,
+  endpoint?: string
+): Error {
   try {
     const parsed = JSON.parse(errorText);
     const errorCode = typeof parsed?.error === "string" ? parsed.error : undefined;
+    const errorId = typeof parsed?.errorId === "string" ? parsed.errorId : undefined;
+    const scheduledAt = typeof parsed?.scheduledAt === "string" ? parsed.scheduledAt : null;
+
+    if (browser && status === 503 && errorCode === "MAINTENANCE_MODE") {
+      window.dispatchEvent(
+        new CustomEvent("apoteku:maintenance-mode", {
+          detail: {
+            message: parsed.message || "Sistem sedang dalam pemeliharaan terjadwal.",
+            scheduledAt,
+            endpoint
+          }
+        })
+      );
+      return makeApiError(
+        parsed.message || "Sistem sedang dalam pemeliharaan terjadwal.",
+        503,
+        { code: "MAINTENANCE_MODE", endpoint, scheduledAt, errorId }
+      );
+    }
 
     if (browser && status === 403 && (errorCode === "TENANT_SUSPENDED" || errorCode === "TENANT_INACTIVE")) {
       window.dispatchEvent(
         new CustomEvent("apoteku:tenant-suspended", {
           detail: { code: errorCode, message: parsed.message || parsed.error }
+        })
+      );
+    }
+
+    if (
+      browser &&
+      ((status === 403 &&
+        (errorCode === "BLOCKED_SUBDOMAIN" ||
+          errorCode === "TENANT_MISMATCH" ||
+          errorCode === "TENANT_SPOOF_BLOCKED" ||
+          errorCode === "TENANT_UNBOUND")) ||
+        (status === 401 && errorCode === "ACCOUNT_INACTIVE"))
+    ) {
+      window.dispatchEvent(
+        new CustomEvent("apoteku:system-error", {
+          detail: {
+            status,
+            code: errorCode,
+            message: parsed.message || parsed.error,
+            endpoint,
+            errorId
+          }
         })
       );
     }
@@ -73,22 +139,27 @@ function humanizeApiError(status: number, statusText: string, errorText: string)
         (parsed.message && String(parsed.message).match(/tidak memiliki hak akses '([^']+)'/i)) ||
         (parsed.message && String(parsed.message).match(/tidak memiliki izin '([^']+)'/i)) ||
         (parsed.message && String(parsed.message).match(/akses "([^"]+)"/i));
-      const perm = parsed.requiredPermission || (permMatch ? permMatch[1] : null);
+      const perm = parsed.requiredPermission || (permMatch ? permMatch[1] : undefined);
 
       if (perm) {
-        return makeApiError(`Dibutuhkan akses "${perm}" untuk bisa melakukan aksi ini`, status, errorCode);
+        return makeApiError(`Dibutuhkan akses "${perm}" untuk bisa melakukan aksi ini`, status, {
+          code: errorCode || "FORBIDDEN",
+          endpoint,
+          requiredPermission: perm,
+          errorId
+        });
       }
       if (parsed.message) {
-        return makeApiError(parsed.message, status, errorCode);
+        return makeApiError(parsed.message, status, { code: errorCode, endpoint, errorId });
       }
     }
 
     // 2. Tangani pesan error standar dari response JSON backend
     if (parsed.message && typeof parsed.message === "string") {
-      return makeApiError(parsed.message, status, errorCode);
+      return makeApiError(parsed.message, status, { code: errorCode, endpoint, errorId, scheduledAt });
     }
     if (parsed.error && typeof parsed.error === "string") {
-      return makeApiError(parsed.error, status, errorCode);
+      return makeApiError(parsed.error, status, { code: errorCode, endpoint, errorId, scheduledAt });
     }
   } catch (_) {}
 
@@ -96,18 +167,23 @@ function humanizeApiError(status: number, statusText: string, errorText: string)
   const trimmed = (errorText || "").trim();
   const isHtmlResponse = trimmed.startsWith("<!DOCTYPE") || trimmed.startsWith("<html");
   if (isHtmlResponse || status === 502 || status === 503 || status === 504) {
+    const gatewayCode = status === 504 ? "GATEWAY_TIMEOUT" : status === 503 ? "SERVICE_UNAVAILABLE" : "BAD_GATEWAY";
     if (trimmed.includes("ERR_NGROK_3004")) {
-      return new Error(
-        "Koneksi ke server sempat terputus di gateway ngrok (503). Silakan coba ulangi aksi Anda."
+      return makeApiError(
+        "Koneksi ke server sempat terputus di gateway ngrok (503). Silakan coba ulangi aksi Anda.",
+        503,
+        { code: "SERVICE_UNAVAILABLE", endpoint }
       );
     }
-    return new Error(
-      `Server sedang sibuk atau koneksi gateway terputus (${status}). Silakan coba beberapa saat lagi.`
+    return makeApiError(
+      `Server sedang sibuk atau koneksi gateway terputus (${status}). Silakan coba beberapa saat lagi.`,
+      status,
+      { code: gatewayCode, endpoint }
     );
   }
 
   // Fallback pesan error jaringan umum
-  return new Error(`API ${status} [${statusText}]: ${errorText}`);
+  return makeApiError(`API ${status} [${statusText}]: ${errorText}`, status, { endpoint });
 }
 
 export type NetworkReachabilityReporter = {
@@ -189,26 +265,53 @@ export async function apiFetch<T>(
 
   let res = await performFetch();
 
-  // Auto-retry 1x untuk gangguan gateway sementara (502/503/504 seperti stale keep-alive / ERR_NGROK_3004)
-  if (!res.ok && canRetryTransient && (res.status === 502 || res.status === 503 || res.status === 504)) {
+  // Deteksi dini 503 MAINTENANCE_MODE agar tidak salah dianggap jaringan putus / di-retry
+  const isJsonMaintenance503 =
+    res.status === 503 &&
+    Boolean(res.headers.get("content-type")?.includes("application/json"));
+
+  // Auto-retry 1x untuk gangguan gateway sementara (502/503 non-JSON/504 seperti stale keep-alive / ERR_NGROK_3004)
+  if (!res.ok && !isJsonMaintenance503 && canRetryTransient && (res.status === 502 || res.status === 503 || res.status === 504)) {
     await new Promise((r) => setTimeout(r, 350));
     res = await performFetch();
   }
 
-  if (res.status === 502 || res.status === 503 || res.status === 504) {
-    reachabilityReporter?.reportUnreachable();
-  } else if (res.status < 500) {
-    reachabilityReporter?.reportReachable();
-  } else if (!res.headers.get("content-type")?.includes("application/json")) {
-    // Proxy lokal (vite preview / reverse proxy) sering mengembalikan 500 non-JSON saat backend mati
-    void pingBackendHealth();
-  }
-
   if (!res.ok) {
     const errorText = await res.text().catch(() => "Unknown network error");
-    throw humanizeApiError(res.status, res.statusText, errorText);
+    let isMaintenanceResponse = false;
+    try {
+      const parsedErr = JSON.parse(errorText);
+      isMaintenanceResponse = res.status === 503 && parsedErr?.error === "MAINTENANCE_MODE";
+    } catch {
+      // ignore non-JSON body
+    }
+
+    if (isMaintenanceResponse) {
+      reachabilityReporter?.reportReachable();
+    } else if (res.status === 502 || res.status === 503 || res.status === 504) {
+      reachabilityReporter?.reportUnreachable();
+      if (browser && window.location.pathname.startsWith("/console")) {
+        window.dispatchEvent(
+          new CustomEvent("apoteku:system-error", {
+            detail: {
+              status: res.status,
+              code: res.status === 504 ? "GATEWAY_TIMEOUT" : res.status === 503 ? "SERVICE_UNAVAILABLE" : "BAD_GATEWAY",
+              endpoint: path
+            }
+          })
+        );
+      }
+    } else if (res.status < 500) {
+      reachabilityReporter?.reportReachable();
+    } else if (!res.headers.get("content-type")?.includes("application/json")) {
+      // Proxy lokal (vite preview / reverse proxy) sering mengembalikan 500 non-JSON saat backend mati
+      void pingBackendHealth();
+    }
+
+    throw humanizeApiError(res.status, res.statusText, errorText, path);
   }
 
+  reachabilityReporter?.reportReachable();
   return (await res.json()) as T;
 }
 

@@ -19,5 +19,6 @@ export * from "./formatters/qris.js";
 export * from "./offline/policy.js";
 export * from "./calculations/console.js";
 export * from "./validators/tenant.js";
+export * from "./errors/http-error-catalog.js";
 export * from "./rbac/index.js";
 

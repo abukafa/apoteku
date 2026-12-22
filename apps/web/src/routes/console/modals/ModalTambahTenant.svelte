@@ -1,7 +1,8 @@
 <script lang="ts">
+  import Select from "$lib/components/ui/Select.svelte";
   import { api } from "$lib/services/api";
   import { alertStore } from "$lib/stores/alertStore.svelte";
-  import type { ConsolePlan } from "../types";
+  import { DISCOUNT_TYPE_OPTIONS, type ConsolePlan } from "../types";
 
   interface Props {
     open: boolean;
@@ -14,13 +15,23 @@
 
   let name = $state("");
   let subdomain = $state("");
-  let planCode = $state("BASIC_MONTHLY");
+  let planCode = $state("STARTER_MONTHLY");
   let ownerName = $state("");
   let ownerEmail = $state("");
   let ownerUsername = $state("");
   let ownerPassword = $state("");
   let phone = $state("");
+  let discountType = $state("NONE");
+  let discountValue = $state(0);
+  let voucherCode = $state("");
+  let discountNotes = $state("");
   let isSubmitting = $state(false);
+
+  $effect(() => {
+    if (open && plans.length > 0 && !plans.some((p) => p.code === planCode)) {
+      planCode = plans[0].code;
+    }
+  });
 
   async function handleSubmit(e: Event) {
     e.preventDefault();
@@ -34,7 +45,11 @@
         ownerEmail,
         ownerUsername,
         ownerPassword,
-        phone: phone || undefined
+        phone: phone || undefined,
+        discountType,
+        discountValue: Number(discountValue) || 0,
+        voucherCode: voucherCode.trim() ? voucherCode.trim().toUpperCase() : undefined,
+        discountNotes: discountNotes.trim() || undefined
       });
       if (res?.success) {
         alertStore.success("Tenant Baru Dibuat", `${name} (${subdomain}.apoteku.id) siap digunakan.`);
@@ -45,6 +60,10 @@
         ownerUsername = "";
         ownerPassword = "";
         phone = "";
+        discountType = "NONE";
+        discountValue = 0;
+        voucherCode = "";
+        discountNotes = "";
         onSuccess();
         onClose();
       } else {
@@ -60,7 +79,7 @@
 
 {#if open}
   <div class="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden max-h-[90vh] overflow-y-auto">
       <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
         <h3 class="text-sm font-bold text-slate-900">Tambah Tenant Apotek Baru</h3>
         <button type="button" onclick={onClose} class="text-slate-400 hover:text-slate-600 text-sm">✕</button>
@@ -83,16 +102,53 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block font-semibold text-slate-700 mb-1" for="t-plan">Paket Langganan</label>
-            <select id="t-plan" bind:value={planCode} class="w-full px-3 py-2 rounded-lg border border-slate-200">
-              {#each plans as p}
-                <option value={p.code}>{p.name}</option>
-              {/each}
-            </select>
+            <Select
+              id="t-plan"
+              variant="white"
+              bind:value={planCode}
+              options={plans.map((p) => ({ value: p.code, label: p.name }))}
+            />
           </div>
           <div>
             <label class="block font-semibold text-slate-700 mb-1" for="t-phone">No. WhatsApp / Telepon</label>
             <input id="t-phone" bind:value={phone} placeholder="08123456789" class="w-full px-3 py-2 rounded-lg border border-slate-200" />
           </div>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+          <div class="font-bold text-slate-700">Diskon / Voucher Awal (Opsional)</div>
+          <div class="grid grid-cols-3 gap-2">
+            <Select
+              size="sm"
+              variant="white"
+              bind:value={discountType}
+              options={DISCOUNT_TYPE_OPTIONS}
+              ariaLabel="Tipe Diskon Awal"
+            />
+            <input
+              type="number"
+              min="0"
+              max={discountType === "PERCENT" ? 100 : undefined}
+              disabled={discountType === "NONE"}
+              bind:value={discountValue}
+              placeholder="Nilai diskon"
+              class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white disabled:bg-slate-100"
+            />
+            <input
+              type="text"
+              bind:value={voucherCode}
+              placeholder="Kode Voucher"
+              class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white uppercase font-mono"
+            />
+          </div>
+          {#if discountType !== "NONE" || voucherCode.trim()}
+            <input
+              type="text"
+              bind:value={discountNotes}
+              placeholder="Catatan promo / voucher (opsional)"
+              class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+            />
+          {/if}
         </div>
 
         <hr class="border-slate-100" />

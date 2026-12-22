@@ -108,7 +108,9 @@ class TenantStore {
   isLoading = $state(false);
   error = $state<string | null>(null);
   suspended = $state(false);
-  suspendedCode = $state<"TENANT_SUSPENDED" | "TENANT_INACTIVE" | null>(null);
+  suspendedCode = $state<
+    "TENANT_SUSPENDED" | "TENANT_INACTIVE" | "TENANT_TRIAL_EXPIRED" | "TENANT_PAYMENT_REQUIRED" | null
+  >(null);
   suspendedMessage = $state<string | null>(null);
   private isInitialized = false;
 
@@ -120,7 +122,12 @@ class TenantStore {
   constructor() {
     if (typeof window !== "undefined") {
       window.addEventListener("apoteku:tenant-suspended", (ev: Event) => {
-        const detail = (ev as CustomEvent<{ code?: "TENANT_SUSPENDED" | "TENANT_INACTIVE"; message?: string }>).detail;
+        const detail = (
+          ev as CustomEvent<{
+            code?: "TENANT_SUSPENDED" | "TENANT_INACTIVE" | "TENANT_TRIAL_EXPIRED" | "TENANT_PAYMENT_REQUIRED";
+            message?: string;
+          }>
+        ).detail;
         this.suspended = true;
         this.suspendedCode = detail?.code || "TENANT_SUSPENDED";
         this.suspendedMessage =
@@ -212,7 +219,12 @@ class TenantStore {
     } catch (e: any) {
       console.warn("[TenantStore] Failed to fetch tenant from API:", e);
       this.error = e?.message || "Gagal memuat profil organisasi";
-      if (e?.code === "TENANT_SUSPENDED" || e?.code === "TENANT_INACTIVE") {
+      if (
+        e?.code === "TENANT_SUSPENDED" ||
+        e?.code === "TENANT_INACTIVE" ||
+        e?.code === "TENANT_TRIAL_EXPIRED" ||
+        e?.code === "TENANT_PAYMENT_REQUIRED"
+      ) {
         this.suspended = true;
         this.suspendedCode = e.code;
         this.suspendedMessage = e?.message || null;

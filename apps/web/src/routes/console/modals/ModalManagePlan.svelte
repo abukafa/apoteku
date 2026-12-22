@@ -1,7 +1,19 @@
 <script lang="ts">
+  import Select from "$lib/components/ui/Select.svelte";
   import { api } from "$lib/services/api";
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import type { ConsolePlan } from "../types";
+
+  const billingCycleOptions = [
+    { value: "MONTHLY", label: "MONTHLY" },
+    { value: "ANNUAL", label: "ANNUAL" },
+    { value: "TRIAL", label: "TRIAL" }
+  ];
+
+  const pricingModelOptions = [
+    { value: "FLAT", label: "Flat Paket" },
+    { value: "PER_BRANCH", label: "Per Cabang" }
+  ];
 
   interface Props {
     open: boolean;
@@ -15,8 +27,11 @@
   let code = $state("");
   let name = $state("");
   let billingCycle = $state("MONTHLY");
-  let price = $state(299000);
+  let pricingModel = $state("FLAT");
+  let price = $state(250000);
   let maxBranches = $state(1);
+  let maxUsers = $state(3);
+  let userQuotaPerBranch = $state(0);
   let trialDays = $state(0);
   let isActive = $state(true);
   let isSaving = $state(false);
@@ -27,16 +42,22 @@
         code = editPlan.code;
         name = editPlan.name;
         billingCycle = editPlan.billingCycle;
+        pricingModel = String(editPlan.pricingModel || "FLAT");
         price = Number(editPlan.price || 0);
         maxBranches = editPlan.maxBranches;
+        maxUsers = editPlan.maxUsers ?? 3;
+        userQuotaPerBranch = editPlan.userQuotaPerBranch ?? 0;
         trialDays = editPlan.trialDays;
         isActive = true;
       } else {
         code = "";
         name = "";
         billingCycle = "MONTHLY";
-        price = 299000;
+        pricingModel = "FLAT";
+        price = 250000;
         maxBranches = 1;
+        maxUsers = 3;
+        userQuotaPerBranch = 0;
         trialDays = 0;
         isActive = true;
       }
@@ -50,8 +71,11 @@
       const res = editPlan
         ? await api.console.updatePlan(editPlan.id, {
             name,
+            pricingModel,
             price: Number(price),
             maxBranches: Number(maxBranches),
+            maxUsers: Number(maxUsers),
+            userQuotaPerBranch: Number(userQuotaPerBranch),
             trialDays: Number(trialDays),
             isActive
           })
@@ -59,8 +83,11 @@
             code,
             name,
             billingCycle,
+            pricingModel,
             price: Number(price),
             maxBranches: Number(maxBranches),
+            maxUsers: Number(maxUsers),
+            userQuotaPerBranch: Number(userQuotaPerBranch),
             trialDays: Number(trialDays)
           });
 
@@ -99,34 +126,55 @@
 
         <div>
           <label class="block font-semibold text-slate-700 mb-1" for="p-name">Nama Paket</label>
-          <input id="p-name" required bind:value={name} placeholder="Pro Monthly (3 Cabang)" class="w-full px-3 py-2 rounded-lg border border-slate-200" />
+          <input id="p-name" required bind:value={name} placeholder="Pro (Bulanan / Cabang)" class="w-full px-3 py-2 rounded-lg border border-slate-200" />
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-3 gap-2.5">
           <div>
-            <label class="block font-semibold text-slate-700 mb-1" for="p-cycle">Siklus Tagihan</label>
-            <select id="p-cycle" disabled={Boolean(editPlan)} bind:value={billingCycle} class="w-full px-3 py-2 rounded-lg border border-slate-200 disabled:bg-slate-100">
-              <option value="MONTHLY">MONTHLY</option>
-              <option value="ANNUAL">ANNUAL</option>
-              <option value="LIFETIME">LIFETIME</option>
-              <option value="TRIAL">TRIAL</option>
-            </select>
+            <label class="block font-semibold text-slate-700 mb-1" for="p-cycle">Siklus</label>
+            <Select
+              id="p-cycle"
+              variant="white"
+              disabled={Boolean(editPlan)}
+              bind:value={billingCycle}
+              options={billingCycleOptions}
+            />
           </div>
           <div>
-            <label class="block font-semibold text-slate-700 mb-1" for="p-price">Harga (Rp)</label>
-            <input id="p-price" type="number" min="0" required bind:value={price} class="w-full px-3 py-2 rounded-lg border border-slate-200" />
+            <label class="block font-semibold text-slate-700 mb-1" for="p-model">Model Tarif</label>
+            <Select
+              id="p-model"
+              variant="white"
+              bind:value={pricingModel}
+              options={pricingModelOptions}
+            />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1" for="p-price">
+              {pricingModel === "PER_BRANCH" ? "Harga/Cabang (Rp)" : "Harga (Rp)"}
+            </label>
+            <input id="p-price" type="number" min="0" required bind:value={price} class="w-full px-2.5 py-2 rounded-lg border border-slate-200" />
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-3 gap-2.5">
           <div>
-            <label class="block font-semibold text-slate-700 mb-1" for="p-branch">Maks. Cabang</label>
-            <input id="p-branch" type="number" min="1" max="100" required bind:value={maxBranches} class="w-full px-3 py-2 rounded-lg border border-slate-200" />
+            <label class="block font-semibold text-slate-700 mb-1" for="p-branch">Maks. Cabang (0=∞)</label>
+            <input id="p-branch" type="number" min="0" max="500" required bind:value={maxBranches} class="w-full px-2.5 py-2 rounded-lg border border-slate-200" />
           </div>
           <div>
-            <label class="block font-semibold text-slate-700 mb-1" for="p-trial">Masa Trial (Hari)</label>
-            <input id="p-trial" type="number" min="0" bind:value={trialDays} class="w-full px-3 py-2 rounded-lg border border-slate-200" />
+            <label class="block font-semibold text-slate-700 mb-1" for="p-users">Maks. User Total</label>
+            <input id="p-users" type="number" min="0" max="5000" required bind:value={maxUsers} class="w-full px-2.5 py-2 rounded-lg border border-slate-200" />
           </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1" for="p-upb">User/Cabang</label>
+            <input id="p-upb" type="number" min="0" max="100" required bind:value={userQuotaPerBranch} class="w-full px-2.5 py-2 rounded-lg border border-slate-200" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1" for="p-trial">Masa Trial (Hari)</label>
+          <input id="p-trial" type="number" min="0" bind:value={trialDays} class="w-full px-3 py-2 rounded-lg border border-slate-200" />
         </div>
 
         <div class="pt-3 flex justify-end gap-2">

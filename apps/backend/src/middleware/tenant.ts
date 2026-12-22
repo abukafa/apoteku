@@ -16,6 +16,8 @@ const PUBLIC_UNAUTHENTICATED_PATHS = new Set([
   "/health",
   "/auth/login",
   "/auth/register",
+  "/auth/register-tenant",
+  "/auth/plans",
   "/auth/domain",
   "/auth/status",
   "/auth/handoff"
@@ -39,6 +41,8 @@ function isPublicPath(normPath: string): boolean {
 interface TenantStatusCacheItem {
   isActive: boolean;
   subscriptionStatus: string | null;
+  trialEndsAt: Date | null;
+  currentPeriodEnd: Date | null;
   ts: number;
 }
 
@@ -53,17 +57,28 @@ export function invalidateTenantStatusCache(tenantId?: string) {
   }
 }
 
-async function getTenantAccessStatus(tenantId: string): Promise<{ isActive: boolean; subscriptionStatus: string | null } | null> {
+async function getTenantAccessStatus(tenantId: string): Promise<{
+  isActive: boolean;
+  subscriptionStatus: string | null;
+  trialEndsAt: Date | null;
+  currentPeriodEnd: Date | null;
+} | null> {
   const cached = tenantStatusCache.get(tenantId);
   const now = Date.now();
   if (cached && now - cached.ts < TENANT_STATUS_TTL_MS) {
-    return { isActive: cached.isActive, subscriptionStatus: cached.subscriptionStatus };
+    return {
+      isActive: cached.isActive,
+      subscriptionStatus: cached.subscriptionStatus,
+      trialEndsAt: cached.trialEndsAt,
+      currentPeriodEnd: cached.currentPeriodEnd
+    };
   }
 
   const [row] = await db
     .select({
       isActive: schema.tenants.isActive,
-      subscriptionStatus: schema.tenantSubscriptions.status
+      subscriptionStatus: schema.tenantSubscriptions.status,
+      currentPeriodEnd: schema.tenantSubscriptions.currentPeriodEnd
     })
     .from(schema.tenants)
     .leftJoin(schema.tenantSubscriptions, eq(schema.tenants.id, schema.tenantSubscriptions.tenantId))
@@ -71,9 +86,12 @@ async function getTenantAccessStatus(tenantId: string): Promise<{ isActive: bool
     .limit(1);
 
   if (!row) return null;
+  const subStatus = row.subscriptionStatus || "ACTIVE";
   const result = {
     isActive: Boolean(row.isActive),
-    subscriptionStatus: row.subscriptionStatus || "ACTIVE"
+    subscriptionStatus: subStatus,
+    trialEndsAt: subStatus === "TRIAL" ? (row.currentPeriodEnd || null) : null,
+    currentPeriodEnd: row.currentPeriodEnd || null
   };
   tenantStatusCache.set(tenantId, { ...result, ts: now });
   return result;
@@ -228,6 +246,8 @@ export const tenantMiddleware = new Elysia({ name: "tenant-context" })
     const accessCheck = evaluateTenantOperationalAccess({
       isTenantActive: tenantStatus.isActive,
       subscriptionStatus: tenantStatus.subscriptionStatus,
+      trialEndsAt: tenantStatus.trialEndsAt,
+      currentPeriodEnd: tenantStatus.currentPeriodEnd,
       normPath
     });
 

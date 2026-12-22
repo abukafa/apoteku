@@ -38,15 +38,6 @@
 
   <!-- RIGHT PROFILE -->
   <div class="flex items-center gap-2.5 shrink-0">
-    {#if !isSuperAdmin}
-      <a
-        href="/store"
-        class="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors"
-      >
-        Kembali ke Store
-      </a>
-    {/if}
-
     <div class="relative">
       <button
         type="button"
@@ -75,10 +66,10 @@
           {#if !isSuperAdmin}
             <a
               href="/store"
-              class="block px-3 py-2 text-slate-700 hover:bg-slate-50"
+              class="block px-3 py-2 mt-2 text-indigo-500 font-semibold hover:bg-indigo-50"
               onclick={() => (showProfileMenu = false)}
             >
-              Masuk ke /store
+              Masuk ke Store
             </a>
           {/if}
           <button

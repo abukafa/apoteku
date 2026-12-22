@@ -4,28 +4,41 @@
   import {
     ArrowRight,
     BarChart3,
-    Building2,
     CheckCircle2,
     FileText,
     Monitor,
     Package,
     QrCode,
     Quote,
-    ShieldCheck,
     ShoppingBag,
     Store,
-    Wrench
+    Zap
   } from "lucide-svelte";
   import { parseHostContext } from "@apoteku/core";
+  import { api } from "$lib/services/api";
   import { resolveDomainContextWithFallback } from "$lib/stores/domainCache";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
-  import { PORTAL_WORKSPACES } from "$lib/data/manualContent";
   import WelcomeNavbar from "$lib/components/welcome/WelcomeNavbar.svelte";
   import WelcomeAppShowcase from "$lib/components/welcome/WelcomeAppShowcase.svelte";
   import WelcomeManualSection from "$lib/components/welcome/WelcomeManualSection.svelte";
   import WelcomeFooter from "$lib/components/welcome/WelcomeFooter.svelte";
   import BlockedSubdomainScreen from "$lib/components/ui/BlockedSubdomainScreen.svelte";
+  import SubscriptionPricingCards, {
+    type PricingPlanItem
+  } from "$lib/components/SubscriptionPricingCards.svelte";
+
+  const FALLBACK_PUBLIC_PLANS: PricingPlanItem[] = [
+    { id: "starter-m", code: "STARTER_MONTHLY", name: "Starter (Bulanan)", billingCycle: "MONTHLY", pricingModel: "FLAT", price: 250000, maxBranches: 1, maxUsers: 3, userQuotaPerBranch: 0 },
+    { id: "starter-a", code: "STARTER_ANNUAL", name: "Starter (Tahunan)", billingCycle: "ANNUAL", pricingModel: "FLAT", price: 2500000, maxBranches: 1, maxUsers: 3, userQuotaPerBranch: 0 },
+    { id: "growth-m", code: "GROWTH_MONTHLY", name: "Growth (Bulanan)", billingCycle: "MONTHLY", pricingModel: "FLAT", price: 850000, maxBranches: 5, maxUsers: 15, userQuotaPerBranch: 0 },
+    { id: "growth-a", code: "GROWTH_ANNUAL", name: "Growth (Tahunan)", billingCycle: "ANNUAL", pricingModel: "FLAT", price: 8500000, maxBranches: 5, maxUsers: 15, userQuotaPerBranch: 0 },
+    { id: "pro-m", code: "PRO_MONTHLY", name: "Pro (Bulanan / Cabang)", billingCycle: "MONTHLY", pricingModel: "PER_BRANCH", price: 150000, maxBranches: 0, maxUsers: 0, userQuotaPerBranch: 3 },
+    { id: "pro-a", code: "PRO_ANNUAL", name: "Pro (Tahunan / Cabang)", billingCycle: "ANNUAL", pricingModel: "PER_BRANCH", price: 1500000, maxBranches: 0, maxUsers: 0, userQuotaPerBranch: 3 },
+    { id: "trial-3d", code: "TRIAL_3D", name: "Uji Coba Gratis (3 Hari)", billingCycle: "TRIAL", pricingModel: "FLAT", price: 0, maxBranches: 1, maxUsers: 3, userQuotaPerBranch: 0, trialDays: 3 }
+  ];
+
+  let publicPlans = $state<PricingPlanItem[]>(FALLBACK_PUBLIC_PLANS);
 
   const initialHostCtx =
     typeof window !== "undefined" ? parseHostContext(window.location.host) : null;
@@ -87,6 +100,16 @@
 
   onMount(async () => {
     await evaluateRootGate();
+    if (subdomainGateState === "welcome") {
+      api.auth
+        .getPublicPlans()
+        .then((res) => {
+          if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
+            publicPlans = res.data;
+          }
+        })
+        .catch(() => {});
+    }
   });
 
   let workspaceHref = $derived(authStore.user ? authStore.getDefaultRoute() : "/login");
@@ -202,7 +225,7 @@
 
   <main class="flex-1">
     <!-- 1. HERO SECTION (2-COLUMN SAAS LAYOUT) -->
-    <section class="relative overflow-hidden bg-gradient-to-b from-white via-[#f8faff] to-white pt-10 pb-14 sm:pt-14 sm:pb-20">
+    <section id="home" class="scroll-mt-20 relative overflow-hidden bg-gradient-to-b from-white via-[#f8faff] to-white pt-10 pb-14 sm:pt-14 sm:pb-20">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
         <!-- Left Copy -->
         <div class="lg:col-span-5 space-y-5">
@@ -230,19 +253,20 @@
               </a>
             {:else}
               <a
-                href="/login"
-                class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#0b409c] to-[#1d63d8] hover:opacity-95 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition-all"
+                href="/login?mode=register-tenant&plan=TRIAL_3D"
+                class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#10b981] to-[#059669] hover:opacity-95 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all"
               >
-                <span>Masuk ke Aplikasi</span>
+                <Zap class="w-4 h-4" />
+                <span>Coba Gratis 3 Hari</span>
                 <ArrowRight class="w-4 h-4" />
               </a>
             {/if}
 
             <a
-              href="#manual"
+              href="#penawaran"
               class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold shadow-2xs transition-all"
             >
-              <span>Pelajari Manual</span>
+              <span>Lihat Penawaran</span>
             </a>
           </div>
 
@@ -389,74 +413,31 @@
       </div>
     </section>
 
-    <!-- 6. MANUAL PENGGUNAAN BERTAHAP -->
-    <WelcomeManualSection />
-
-    <!-- 7. READY TO GET STARTED / PORTAL ROADMAP BAND (MATCHING BOTTOM 3-CARD CTA) -->
-    <section id="portal" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16 space-y-6">
-      <div class="text-center space-y-1">
-        <h2 class="text-2xl sm:text-3xl font-black text-slate-900">
-          Siap Memulai Operasional?
-        </h2>
-        <p class="text-xs text-slate-500">
-          Masuk ke ruang kerja toko aktif atau tinjau arsitektur pengembangan portal berikutnya.
-        </p>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
-        <!-- Card 1: Portal Store Aktif -->
-        <div class="md:col-span-3 bg-white rounded-2xl border border-slate-200 p-5 text-center flex flex-col justify-between gap-4 shadow-2xs">
-          <div>
-            <div class="inline-flex items-center gap-1 text-[10px] font-bold text-[#10b981] bg-emerald-50 px-2 py-0.5 rounded-full mb-2">
-              <Store class="w-3 h-3" /> Aktif (/store)
-            </div>
-            <div class="text-base font-black text-slate-900">Operasional Toko</div>
-            <p class="text-[11px] text-slate-500 mt-1">Kasir POS, Stok, Resep, &amp; PBF</p>
+    <!-- 5b. PENAWARAN HARGA & PAKET LANGGANAN (TERPADU DENGAN CONSOLE BILLING) -->
+    <section id="penawaran" class="scroll-mt-20 bg-[#f8faff] border-y border-slate-200/70 py-16 mt-12">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+        <div class="text-center max-w-2xl mx-auto space-y-2">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#1d63d8]">
+            PAKET BERLANGGANAN
           </div>
-          <a
-            href={workspaceHref}
-            class="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#0b409c] to-[#1d63d8] text-white text-xs font-bold hover:opacity-95 transition-opacity"
-          >
-            Buka Portal Store
-          </a>
+          <h2 class="text-2xl sm:text-3xl font-black text-slate-900">
+            Pilih Paket Sesuai Skala Apotek Anda
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-500 leading-relaxed">
+            Mulai dengan uji coba gratis 3 hari penuh untuk semua menu atau langsung aktifkan paket Starter, Growth, hingga Pro multi-cabang.
+          </p>
         </div>
 
-        <!-- Card 2: Akses Portal (/login) -->
-        <div class="md:col-span-3 bg-white rounded-2xl border border-slate-200 p-5 text-center flex flex-col justify-between gap-4 shadow-2xs">
-          <div>
-            <div class="inline-flex items-center gap-1 text-[10px] font-bold text-[#1d63d8] bg-[#f0f5ff] px-2 py-0.5 rounded-full mb-2">
-              <ShieldCheck class="w-3 h-3" /> Akses (/login)
-            </div>
-            <div class="text-base font-black text-slate-900">Portal Autentikasi</div>
-            <p class="text-[11px] text-slate-500 mt-1">Masuk ke ruang kerja apotek Anda</p>
-          </div>
-          <a
-            href="/login"
-            class="w-full py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors"
-          >
-            Masuk Sistem
-          </a>
-        </div>
-
-        <!-- Card 3: Highlighted Roadmap Card (/tenant & /maintenance) -->
-        <div class="md:col-span-6 rounded-2xl bg-gradient-to-r from-[#023075] via-[#0b409c] to-[#1d63d8] text-white p-6 flex items-center justify-between gap-4 shadow-md">
-          <div class="space-y-2 max-w-md">
-            <div class="text-base sm:text-lg font-black">Ekspansi Tenant &amp; Maintenance</div>
-            <p class="text-xs text-blue-100 leading-relaxed">
-              Ruang kerja <span class="font-mono font-bold text-white">{PORTAL_WORKSPACES[1].prefix}</span> dan <span class="font-mono font-bold text-white">{PORTAL_WORKSPACES[2].prefix}</span> telah disiapkan dalam arsitektur rute untuk pengelolaan multi-tenant &amp; pemeliharaan sistem.
-            </p>
-            <a href="#manual" class="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300 hover:text-emerald-200 pt-1">
-              <span>Lihat Panduan Arsitektur</span>
-              <ArrowRight class="w-3.5 h-3.5" />
-            </a>
-          </div>
-          <div class="hidden sm:flex flex-col gap-2 text-blue-200/60 shrink-0">
-            <Building2 class="w-10 h-10" />
-            <Wrench class="w-8 h-8 self-end" />
-          </div>
-        </div>
+        <SubscriptionPricingCards
+          mode="public"
+          plans={publicPlans}
+          isAuthenticated={Boolean(authStore.user)}
+        />
       </div>
     </section>
+
+    <!-- 6. MANUAL PENGGUNAAN BERTAHAP -->
+    <WelcomeManualSection />
   </main>
 
   <WelcomeFooter />

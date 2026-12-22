@@ -100,7 +100,7 @@
         <td class="py-3.5 px-3 text-center font-medium text-slate-700">
           {t.userCount || 0} User
         </td>
-        <td class="py-3.5 px-4 text-right">
+        <td class="py-3.5 px-4 text-center">
           <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border {badgeClasses(t.badge.tone)}">
             {t.badge.label}
           </span>

@@ -1,0 +1,251 @@
+import { Elysia, t } from "elysia";
+import { toConsoleActor } from "./console-health.service.js";
+import { listTenantInvoices, verifyBillingInvoice } from "./console.service.js";
+import {
+  createBillingInvoice,
+  getBillingOverview,
+  submitInvoicePayment
+} from "./console-modules.service.js";
+import {
+  createSubscriptionPlan,
+  generateDueRenewalInvoices,
+  getInvoiceDynamicQris,
+  requestPlanUpgrade,
+  updateQrisBillingConfig,
+  updateSubscriptionPlan
+} from "./console-billing.service.js";
+
+export const consoleBillingRoutes = new Elysia()
+  .get("/billing/tenants/:id/invoices", async ({ currentUserId, currentUserRole, tenant, params, set }: any) => {
+    try {
+      const data = await listTenantInvoices(
+        toConsoleActor({ currentUserId, currentUserRole, tenant }),
+        params.id
+      );
+      return { success: true, data };
+    } catch (err: any) {
+      set.status = err.message === "FORBIDDEN_TENANT_SCOPE" ? 403 : 400;
+      return { success: false, error: err.message };
+    }
+  })
+
+  .post("/billing/invoices/:id/verify", async ({ currentUserId, currentUserRole, tenant, params, set }: any) => {
+    try {
+      const data = await verifyBillingInvoice(
+        toConsoleActor({ currentUserId, currentUserRole, tenant }),
+        params.id
+      );
+      return { success: true, message: "Pembayaran invoice berhasil diverifikasi.", data };
+    } catch (err: any) {
+      set.status = 400;
+      return { success: false, error: err.message };
+    }
+  })
+
+  // Webhook stub untuk Midtrans / Xendit (public endpoint)
+  .post("/billing/webhook/:gateway", async ({ params, body }) => {
+    return {
+      success: true,
+      received: true,
+      gateway: String(params.gateway || "").toUpperCase(),
+      payloadKeys: body && typeof body === "object" ? Object.keys(body) : []
+    };
+  })
+
+  .get(
+    "/billing/overview",
+    async ({ currentUserId, currentUserRole, tenant, query, set }: any) => {
+      try {
+        const data = await getBillingOverview(
+          toConsoleActor({ currentUserId, currentUserRole, tenant }),
+          { search: query.search, status: query.status }
+        );
+        return { success: true, data };
+      } catch (err: any) {
+        set.status = 500;
+        return { success: false, error: err.message };
+      }
+    },
+    { query: t.Object({ search: t.Optional(t.String()), status: t.Optional(t.String()) }) }
+  )
+
+  .post(
+    "/billing/invoices",
+    async ({ currentUserId, currentUserRole, tenant, body, set }: any) => {
+      try {
+        const data = await createBillingInvoice(
+          toConsoleActor({ currentUserId, currentUserRole, tenant }),
+          body
+        );
+        return { success: true, message: "Invoice baru berhasil dibuat.", data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Object({
+        tenantId: t.String(),
+        amount: t.Number(),
+        paymentMethod: t.Optional(t.String()),
+        notes: t.Optional(t.String())
+      })
+    }
+  )
+
+  .post(
+    "/billing/invoices/:id/submit-payment",
+    async ({ currentUserId, currentUserRole, tenant, params, body, set }: any) => {
+      try {
+        const data = await submitInvoicePayment(
+          toConsoleActor({ currentUserId, currentUserRole, tenant }),
+          params.id,
+          body
+        );
+        return { success: true, message: "Konfirmasi pembayaran QRIS dikirim untuk verifikasi.", data };
+      } catch (err: any) {
+        set.status = err.message === "FORBIDDEN_TENANT_SCOPE" ? 403 : 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Object({
+        paymentMethod: t.Optional(t.String()),
+        gatewayRef: t.Optional(t.String()),
+        notes: t.Optional(t.String())
+      })
+    }
+  )
+
+  .post(
+    "/billing/plans",
+    async ({ currentUserId, currentUserRole, tenant, body, set }: any) => {
+      try {
+        const data = await createSubscriptionPlan(
+          toConsoleActor({ currentUserId, currentUserRole, tenant }),
+          body
+        );
+        return { success: true, message: "Paket subscription berhasil dibuat.", data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Object({
+        code: t.String(),
+        name: t.String(),
+        billingCycle: t.String(),
+        pricingModel: t.Optional(t.String()),
+        price: t.Number(),
+        maxBranches: t.Number(),
+        maxUsers: t.Optional(t.Number()),
+        userQuotaPerBranch: t.Optional(t.Number()),
+        trialDays: t.Optional(t.Number())
+      })
+    }
+  )
+
+  .patch(
+    "/billing/plans/:id",
+    async ({ currentUserId, currentUserRole, tenant, params, body, set }: any) => {
+      try {
+        const data = await updateSubscriptionPlan(
+          toConsoleActor({ currentUserId, currentUserRole, tenant }),
+          params.id,
+          body
+        );
+        return { success: true, message: "Paket subscription berhasil diperbarui.", data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Object({
+        name: t.Optional(t.String()),
+        pricingModel: t.Optional(t.String()),
+        price: t.Optional(t.Number()),
+        maxBranches: t.Optional(t.Number()),
+        maxUsers: t.Optional(t.Number()),
+        userQuotaPerBranch: t.Optional(t.Number()),
+        trialDays: t.Optional(t.Number()),
+        isActive: t.Optional(t.Boolean())
+      })
+    }
+  )
+
+  .post(
+    "/billing/qris-config",
+    async ({ currentUserId, currentUserRole, tenant, body, set }: any) => {
+      try {
+        const data = await updateQrisBillingConfig(
+          toConsoleActor({ currentUserId, currentUserRole, tenant }),
+          body
+        );
+        return { success: true, message: "Konfigurasi QRIS Dinamis & Auto-Billing disimpan.", data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Object({
+        qrisStaticPayload: t.String(),
+        qrisMerchantName: t.Optional(t.String()),
+        billingAutoGenerateDaysBefore: t.Optional(t.Number())
+      })
+    }
+  )
+
+  .post("/billing/auto-generate", async ({ currentUserId, currentUserRole, tenant, set }: any) => {
+    try {
+      const data = await generateDueRenewalInvoices(
+        toConsoleActor({ currentUserId, currentUserRole, tenant })
+      );
+      return {
+        success: true,
+        message: `${data.generatedCount} tagihan perpanjangan otomatis diterbitkan.`,
+        data
+      };
+    } catch (err: any) {
+      set.status = 400;
+      return { success: false, error: err.message };
+    }
+  })
+
+  .post(
+    "/billing/upgrade",
+    async ({ currentUserId, currentUserRole, tenant, body, set }: any) => {
+      try {
+        const data = await requestPlanUpgrade(
+          toConsoleActor({ currentUserId, currentUserRole, tenant }),
+          body
+        );
+        return { success: true, data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Object({
+        tenantId: t.Optional(t.String()),
+        planId: t.String(),
+        paymentMethod: t.Optional(t.String())
+      })
+    }
+  )
+
+  .get("/billing/invoices/:id/qris", async ({ currentUserId, currentUserRole, tenant, params, set }: any) => {
+    try {
+      const data = await getInvoiceDynamicQris(
+        toConsoleActor({ currentUserId, currentUserRole, tenant }),
+        params.id
+      );
+      return { success: true, data };
+    } catch (err: any) {
+      set.status = err.message === "FORBIDDEN_TENANT_SCOPE" ? 403 : 400;
+      return { success: false, error: err.message };
+    }
+  });

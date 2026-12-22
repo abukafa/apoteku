@@ -360,6 +360,104 @@ const MIGRATIONS: SchemaMigration[] = [
           ON cashier_shifts (tenant_id, branch_id, start_time);
       `);
     }
+  },
+  {
+    id: "20261221_01_three_tier_plans_and_discounts",
+    description:
+      "Add 3-tier plans (Starter, Growth, Pro per-branch) with user sub-account quotas and tenant subscription discount/voucher columns",
+    up: async () => {
+      await queryClient.unsafe(`
+        ALTER TABLE subscription_plans
+          ADD COLUMN IF NOT EXISTS pricing_model varchar(30) NOT NULL DEFAULT 'FLAT',
+          ADD COLUMN IF NOT EXISTS max_users integer NOT NULL DEFAULT 3,
+          ADD COLUMN IF NOT EXISTS user_quota_per_branch integer NOT NULL DEFAULT 0;
+
+        ALTER TABLE tenant_subscriptions
+          ADD COLUMN IF NOT EXISTS max_users integer NOT NULL DEFAULT 3,
+          ADD COLUMN IF NOT EXISTS user_quota_per_branch integer NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS discount_type varchar(20) NOT NULL DEFAULT 'NONE',
+          ADD COLUMN IF NOT EXISTS discount_value numeric(14, 2) NOT NULL DEFAULT 0.00,
+          ADD COLUMN IF NOT EXISTS voucher_code varchar(60),
+          ADD COLUMN IF NOT EXISTS discount_notes text;
+
+        ALTER TABLE billing_invoices
+          ADD COLUMN IF NOT EXISTS base_amount numeric(14, 2) NOT NULL DEFAULT 0.00,
+          ADD COLUMN IF NOT EXISTS discount_amount numeric(14, 2) NOT NULL DEFAULT 0.00,
+          ADD COLUMN IF NOT EXISTS voucher_code varchar(60);
+
+        UPDATE billing_invoices
+        SET base_amount = amount
+        WHERE base_amount = 0 AND amount > 0;
+
+        INSERT INTO subscription_plans (
+          code, name, billing_cycle, pricing_model, price, max_branches, max_users, user_quota_per_branch, trial_days, is_active
+        )
+        VALUES
+          ('STARTER_MONTHLY', 'Starter (Bulanan)', 'MONTHLY', 'FLAT', 250000.00, 1, 3, 0, 0, true),
+          ('STARTER_ANNUAL', 'Starter (Tahunan)', 'ANNUAL', 'FLAT', 2500000.00, 1, 3, 0, 0, true),
+          ('GROWTH_MONTHLY', 'Growth (Bulanan)', 'MONTHLY', 'FLAT', 850000.00, 5, 15, 0, 0, true),
+          ('GROWTH_ANNUAL', 'Growth (Tahunan)', 'ANNUAL', 'FLAT', 8500000.00, 5, 15, 0, 0, true),
+          ('PRO_MONTHLY', 'Pro (Bulanan / Cabang)', 'MONTHLY', 'PER_BRANCH', 150000.00, 0, 0, 3, 0, true),
+          ('PRO_ANNUAL', 'Pro (Tahunan / Cabang)', 'ANNUAL', 'PER_BRANCH', 1500000.00, 0, 0, 3, 0, true)
+        ON CONFLICT (code) DO UPDATE SET
+          name = EXCLUDED.name,
+          billing_cycle = EXCLUDED.billing_cycle,
+          pricing_model = EXCLUDED.pricing_model,
+          price = EXCLUDED.price,
+          max_branches = EXCLUDED.max_branches,
+          max_users = EXCLUDED.max_users,
+          user_quota_per_branch = EXCLUDED.user_quota_per_branch,
+          trial_days = EXCLUDED.trial_days,
+          is_active = true;
+
+        -- Migrasikan langganan tenant lama ke 3 tier baru agar tetap valid & kuota sinkron
+        UPDATE tenant_subscriptions ts
+        SET
+          plan_id = target_sp.id,
+          max_branches = target_sp.max_branches,
+          max_users = target_sp.max_users,
+          user_quota_per_branch = target_sp.user_quota_per_branch,
+          updated_at = now()
+        FROM subscription_plans old_sp
+        JOIN subscription_plans target_sp ON target_sp.code = CASE old_sp.code
+          WHEN 'BASIC_MONTHLY' THEN 'STARTER_MONTHLY'
+          WHEN 'TRIAL_7D' THEN 'STARTER_MONTHLY'
+          WHEN 'PREMIUM_ANNUAL' THEN 'GROWTH_ANNUAL'
+          WHEN 'FOUNDING_LIFETIME' THEN 'PRO_ANNUAL'
+          ELSE NULL
+        END
+        WHERE ts.plan_id = old_sp.id
+          AND old_sp.code IN ('BASIC_MONTHLY', 'TRIAL_7D', 'PREMIUM_ANNUAL', 'FOUNDING_LIFETIME');
+
+        -- Nonaktifkan 4 kode paket legacy
+        UPDATE subscription_plans
+        SET is_active = false
+        WHERE code IN ('FOUNDING_LIFETIME', 'BASIC_MONTHLY', 'PREMIUM_ANNUAL', 'TRIAL_7D');
+      `);
+    }
+  },
+  {
+    id: "20261221_02_trial_3d_plan",
+    description: "Seed paket Uji Coba Gratis 3 Hari (TRIAL_3D) aktif untuk onboarding tenant baru",
+    up: async () => {
+      await queryClient.unsafe(`
+        INSERT INTO subscription_plans (
+          code, name, billing_cycle, pricing_model, price, max_branches, max_users, user_quota_per_branch, trial_days, is_active
+        )
+        VALUES
+          ('TRIAL_3D', 'Uji Coba Gratis (3 Hari)', 'TRIAL', 'FLAT', 0.00, 1, 3, 0, 3, true)
+        ON CONFLICT (code) DO UPDATE SET
+          name = EXCLUDED.name,
+          billing_cycle = EXCLUDED.billing_cycle,
+          pricing_model = EXCLUDED.pricing_model,
+          price = EXCLUDED.price,
+          max_branches = EXCLUDED.max_branches,
+          max_users = EXCLUDED.max_users,
+          user_quota_per_branch = EXCLUDED.user_quota_per_branch,
+          trial_days = EXCLUDED.trial_days,
+          is_active = true;
+      `);
+    }
   }
 ];
 

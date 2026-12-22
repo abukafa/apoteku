@@ -97,10 +97,10 @@
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
     <div>
       <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-        Sub-Accounts & Onboarding
+        Tenant Onboarding
       </h1>
       <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
-        Pelacakan kesiapan operasional tenant dan daftar sub-akun pengguna aktif
+        Kesiapan Apotek dan sub-akun pengguna aktif
       </p>
     </div>
 
@@ -125,6 +125,7 @@
   </div>
 
   <!-- KPI SUMMARY -->
+  {#if isSuperAdmin}
   <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
     <div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm">
       <div class="text-xs font-semibold text-slate-500">Siap Operasional (100%)</div>
@@ -139,6 +140,7 @@
       <div class="text-2xl font-bold text-slate-900 mt-1">{summary.totalSubAccounts} User</div>
     </div>
   </div>
+  {/if}
 
   <!-- ONBOARDING CHECKLIST TABLE -->
   <DataTable

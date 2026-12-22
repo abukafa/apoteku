@@ -19,6 +19,7 @@ import {
   canAccessRoute,
   parseHostContext,
   resolveEffectivePermissions,
+  resolveSafeBillingRedirect,
   ROLE_DEFAULT_ROUTES,
   type UserRole as CoreUserRole,
   type PermissionKey
@@ -79,6 +80,19 @@ export class AuthState {
   preferredBranchId = $state<string>("");
   preferredBranchName = $state<string>("");
   preferredAnalyticsBranchId = $state<string>("");
+  subscriptionInfo = $state<{
+    status: string;
+    planCode?: string | null;
+    planName?: string | null;
+    trialEndsAt?: string | null;
+    currentPeriodEnd?: string | null;
+    trialInfo?: {
+      isExpired: boolean;
+      remainingDays: number;
+      remainingHours: number;
+      label: string;
+    } | null;
+  } | null>(null);
 
   private tabId: string = generateUuid();
   private syncChannel: BroadcastChannel | null = null;
@@ -365,6 +379,7 @@ export class AuthState {
           access: this.accessToken || `token-${u.id}`,
           refresh: this.refreshToken || `refresh-${u.id}`
         });
+        this.subscriptionInfo = res.data.subscription || null;
       }
     } catch (err: any) {
       if (Number(err?.status) === 401) {
@@ -401,7 +416,8 @@ export class AuthState {
   async loginWithApi(
     identifier: string,
     secret: string,
-    branchId?: string
+    branchId?: string,
+    redirectPath?: string
   ): Promise<{ success: boolean; error?: string; redirectUrl?: string; fullName?: string }> {
     try {
       const res = await api.auth.login({
@@ -415,6 +431,9 @@ export class AuthState {
         const secretPin = /^\d{4,6}$/.test(secret.trim()) ? secret.trim() : undefined;
         const activeUser = this.buildActiveUser(u, secretPin);
         const defaultRoute = ROLE_DEFAULT_ROUTES[toCoreRole(u.role)] || "/store";
+        const resolvedRoute = redirectPath
+          ? resolveSafeBillingRedirect(redirectPath, defaultRoute)
+          : defaultRoute;
 
         // Simpan profil & verifier kredensial ter-hash lokal untuk kebutuhan login offline akun ini
         if (browser) {
@@ -422,11 +441,12 @@ export class AuthState {
         }
 
         // Jika login dilakukan dari root domain (mis. apoteku.id/login atau localhost:5173/login),
-        // alihkan otomatis ke sub.domain/store/* menggunakan one-time handoff code
+        // alihkan otomatis ke sub.domain/* menggunakan one-time handoff code
         if (browser && res.data.redirectSubdomain && res.data.handoffCode) {
           const hostCtx = parseHostContext(window.location.host);
           if (hostCtx.isRootDomain && !hostCtx.isLocalIp && !hostCtx.isTunnelHost) {
-            const targetPath = `${defaultRoute}?handoff=${encodeURIComponent(res.data.handoffCode)}`;
+            const sep = resolvedRoute.includes("?") ? "&" : "?";
+            const targetPath = `${resolvedRoute}${sep}handoff=${encodeURIComponent(res.data.handoffCode)}`;
             const redirectUrl = buildTenantSubdomainUrl(
               res.data.redirectSubdomain,
               targetPath,

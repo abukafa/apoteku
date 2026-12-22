@@ -288,6 +288,28 @@
         isSidebarOpen={isDesktopOpen}
       />
 
+      {#if authStore.subscriptionInfo?.status === "TRIAL" && authStore.subscriptionInfo?.trialInfo && authStore.user?.role !== "SUPERADMIN"}
+        {@const tInfo = authStore.subscriptionInfo.trialInfo}
+        <div class="bg-gradient-to-r from-amber-50 via-indigo-50 to-amber-50 border-b border-amber-200/80 px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+          <div class="text-slate-700 font-medium">
+            <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px] mr-1.5">UJI COBA 3 HARI</span>
+            {#if tInfo.isExpired}
+              <span class="text-rose-700 font-semibold">Masa uji coba gratis telah berakhir. Aktifkan paket untuk terus menggunakan operasional toko.</span>
+            {:else}
+              <span>Sisa waktu akses penuh: <strong class="text-indigo-700">{tInfo.label}</strong></span>
+            {/if}
+          </div>
+          {#if authStore.user?.role === "OWNER"}
+            <a
+              href="/console/billing"
+              class="px-3 py-1 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white font-bold text-[11px] transition-colors shrink-0"
+            >
+              Pilih Paket &amp; Bayar
+            </a>
+          {/if}
+        </div>
+      {/if}
+
       <!-- STANDARD DASHBOARD / ERP PADDING -->
       <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">
         {#if !routeAccess.allowed}

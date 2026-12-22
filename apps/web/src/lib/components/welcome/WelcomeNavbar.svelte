@@ -21,10 +21,11 @@
 
     <!-- CENTER NAVIGATION -->
     <nav class="hidden md:flex items-center gap-7 text-xs font-semibold text-slate-600">
+      <a href="#home" class="hover:text-[#0b409c] transition-colors">Home</a>
       <a href="#fitur" class="hover:text-[#0b409c] transition-colors">Fitur</a>
-      <a href="#tampilan" class="hover:text-[#0b409c] transition-colors">Tampilan Aplikasi</a>
+      <a href="#tampilan" class="hover:text-[#0b409c] transition-colors">Tampilan</a>
       <a href="#manual" class="hover:text-[#0b409c] transition-colors">Manual</a>
-      <a href="#portal" class="hover:text-[#0b409c] transition-colors">Portal Sistem</a>
+      <a href="#penawaran" class="hover:text-[#0b409c] transition-colors">Penawaran</a>
     </nav>
 
     <!-- RIGHT ACTIONS -->

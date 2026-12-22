@@ -1,12 +1,17 @@
 import { describe, expect, it } from "bun:test";
 import {
   calculateMrrFromSubscriptions,
+  calculateSubscriptionPricing,
   computePercent,
   formatBytesToGb,
   getSubscriptionBadgeMeta,
   computeOnboardingProgress,
   evaluateBranchQuota,
+  evaluateUserQuota,
   getInvoiceAgingBadgeMeta,
+  getTrialRemainingInfo,
+  normalizeSubscriptionDiscount,
+  resolveSafeBillingRedirect,
   hasPermission,
   canAccessApi,
   canAccessRoute,
@@ -123,5 +128,144 @@ describe("Console Calculations & RBAC", () => {
     expect(getInvoiceAgingBadgeMeta("UNPAID", day10, now).tone).toBe("amber");
     expect(getInvoiceAgingBadgeMeta("UNPAID", day11, now).tone).toBe("rose");
     expect(getInvoiceAgingBadgeMeta("PAID", day11, now).tone).toBe("emerald");
+  });
+
+  it("calculates 3-tier pricing (FLAT & Pro PER_BRANCH) with PERCENT and FIXED discounts accurately", () => {
+    // Starter flat monthly
+    expect(
+      calculateSubscriptionPricing({
+        billingCycle: "MONTHLY",
+        unitPrice: 250000,
+        pricingModel: "FLAT",
+        branchCount: 1,
+        discountType: "NONE",
+        discountValue: 0
+      })
+    ).toEqual({
+      baseAmount: 250000,
+      discountAmount: 0,
+      finalAmount: 250000,
+      billableBranches: 1,
+      monthlyEquivalent: 250000
+    });
+
+    // Pro per-branch monthly with 3 branches and 20% voucher discount
+    expect(
+      calculateSubscriptionPricing({
+        billingCycle: "MONTHLY",
+        unitPrice: 150000,
+        pricingModel: "PER_BRANCH",
+        branchCount: 3,
+        discountType: "PERCENT",
+        discountValue: 20
+      })
+    ).toEqual({
+      baseAmount: 450000,
+      discountAmount: 90000,
+      finalAmount: 360000,
+      billableBranches: 3,
+      monthlyEquivalent: 360000
+    });
+
+    // Pro annual 2 branches with FIXED discount clamped safely
+    expect(
+      calculateSubscriptionPricing({
+        billingCycle: "ANNUAL",
+        unitPrice: 1500000,
+        pricingModel: "PER_BRANCH",
+        branchCount: 2,
+        discountType: "FIXED",
+        discountValue: 500000
+      })
+    ).toEqual({
+      baseAmount: 3000000,
+      discountAmount: 500000,
+      finalAmount: 2500000,
+      billableBranches: 2,
+      monthlyEquivalent: Math.round(2500000 / 12)
+    });
+
+    // Negative / boundary safety: percent > 100 clamped to 100, fixed > base clamped to base, negative clamped to 0
+    expect(
+      normalizeSubscriptionDiscount({
+        discountType: "PERCENT",
+        discountValue: 150,
+        voucherCode: " promo100 ",
+        discountNotes: " Promo penuh "
+      })
+    ).toEqual({
+      discountType: "PERCENT",
+      discountValue: 100,
+      voucherCode: "PROMO100",
+      discountNotes: "Promo penuh"
+    });
+    expect(
+      calculateSubscriptionPricing({
+        billingCycle: "MONTHLY",
+        unitPrice: 250000,
+        pricingModel: "FLAT",
+        discountType: "FIXED",
+        discountValue: 999999
+      }).finalAmount
+    ).toBe(0);
+  });
+
+  it("evaluates unlimited branch quota (Pro) and per-tier user sub-account quotas", () => {
+    const unlimitedBranch = evaluateBranchQuota(8, 0);
+    expect(unlimitedBranch.isAtLimit).toBe(false);
+    expect(unlimitedBranch.max).toBe(0);
+
+    // Starter: max 3 users
+    expect(
+      evaluateUserQuota({ usedUsers: 3, branchCount: 1, maxUsers: 3, userQuotaPerBranch: 0 }).isAtLimit
+    ).toBe(true);
+
+    // Growth: max 15 users across up to 5 branches
+    const growthQ = evaluateUserQuota({
+      usedUsers: 12,
+      branchCount: 4,
+      maxUsers: 15,
+      userQuotaPerBranch: 0
+    });
+    expect(growthQ.max).toBe(15);
+    expect(growthQ.isAtLimit).toBe(false);
+    expect(growthQ.isNearLimit).toBe(true);
+
+    // Pro: 3 users per branch -> 4 branches = 12 max users
+    const proQ = evaluateUserQuota({
+      usedUsers: 11,
+      branchCount: 4,
+      maxUsers: 0,
+      userQuotaPerBranch: 3
+    });
+    expect(proQ.max).toBe(12);
+    expect(proQ.remaining).toBe(1);
+    expect(proQ.isAtLimit).toBe(false);
+    expect(proQ.perBranchLimit).toBe(3);
+
+    const proAtLimit = evaluateUserQuota({
+      usedUsers: 12,
+      branchCount: 4,
+      maxUsers: 0,
+      userQuotaPerBranch: 3
+    });
+    expect(proAtLimit.isAtLimit).toBe(true);
+  });
+
+  it("validates safe internal billing/store redirect paths and calculates trial countdown", () => {
+    expect(resolveSafeBillingRedirect("/console/billing?plan=PRO_MONTHLY")).toBe("/console/billing?plan=PRO_MONTHLY");
+    expect(resolveSafeBillingRedirect("/store/pos")).toBe("/store/pos");
+    expect(resolveSafeBillingRedirect("https://evil.com/phish", "/store")).toBe("/store");
+    expect(resolveSafeBillingRedirect("//evil.com", "/store")).toBe("/store");
+    expect(resolveSafeBillingRedirect("/other/route", "/store")).toBe("/store");
+
+    const now = new Date("2026-12-21T12:00:00Z");
+    const active = getTrialRemainingInfo(new Date("2026-12-24T12:00:00Z"), now);
+    expect(active.isExpired).toBe(false);
+    expect(active.remainingDays).toBe(3);
+
+    const expired = getTrialRemainingInfo(new Date("2026-12-21T11:00:00Z"), now);
+    expect(expired.isExpired).toBe(true);
+    expect(expired.remainingMs).toBe(0);
   });
 });

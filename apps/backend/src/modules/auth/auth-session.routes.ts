@@ -6,8 +6,12 @@ import {
   resolveTenantSubdomainSlug
 } from "./tenant-host.js";
 import { db, schema } from "@apoteku/db";
-import { eq, or, and, sql } from "drizzle-orm";
-import { resolveEffectivePermissions, type UserRole } from "@apoteku/core";
+import { asc, eq, or, and, sql } from "drizzle-orm";
+import {
+  getTrialRemainingInfo,
+  resolveEffectivePermissions,
+  type UserRole
+} from "@apoteku/core";
 
 export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
   // 1. AUTH LOGIN (Username / Self-Domain Email + Password / PIN)
@@ -415,6 +419,43 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
         const permissions = resolveEffectivePermissions(role, customUserPerms);
         const isAllAssigned = !user.branchId || user.branchId === "ALL";
 
+        let subscriptionMeta: {
+          status: string;
+          planCode: string | null;
+          planName: string | null;
+          trialEndsAt: Date | null;
+          currentPeriodEnd: Date | null;
+          trialInfo: ReturnType<typeof getTrialRemainingInfo> | null;
+        } | null = null;
+
+        if (user.tenantId && role !== "SUPERADMIN") {
+          const [subRow] = await db
+            .select({
+              status: schema.tenantSubscriptions.status,
+              currentPeriodEnd: schema.tenantSubscriptions.currentPeriodEnd,
+              planCode: schema.subscriptionPlans.code,
+              planName: schema.subscriptionPlans.name
+            })
+            .from(schema.tenantSubscriptions)
+            .leftJoin(schema.subscriptionPlans, eq(schema.tenantSubscriptions.planId, schema.subscriptionPlans.id))
+            .where(eq(schema.tenantSubscriptions.tenantId, user.tenantId))
+            .limit(1);
+
+          if (subRow) {
+            subscriptionMeta = {
+              status: subRow.status,
+              planCode: subRow.planCode,
+              planName: subRow.planName,
+              currentPeriodEnd: subRow.currentPeriodEnd,
+              trialEndsAt: subRow.status === "TRIAL" ? subRow.currentPeriodEnd : null,
+              trialInfo:
+                subRow.status === "TRIAL"
+                  ? getTrialRemainingInfo(subRow.currentPeriodEnd)
+                  : null
+            };
+          }
+        }
+
         return {
           success: true,
           data: {
@@ -425,7 +466,8 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
               branchName: isAllAssigned ? "Semua Cabang" : (user.branchName || "Apotek Hafidz Farma Pusat"),
               customPermissions: customUserPerms,
               permissions
-            }
+            },
+            subscription: subscriptionMeta
           }
         };
       } catch (err: any) {
@@ -492,6 +534,41 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
       detail: {
         tags: ["Auth & Users"],
         summary: "Status Inisialisasi Akun Sistem"
+      }
+    }
+  )
+
+  // 1d. PUBLIC SUBSCRIPTION PLANS (Untuk Price Card Halaman Utama / Belum Login)
+  .get(
+    "/auth/plans",
+    async () => {
+      try {
+        const plans = await db
+          .select({
+            id: schema.subscriptionPlans.id,
+            code: schema.subscriptionPlans.code,
+            name: schema.subscriptionPlans.name,
+            billingCycle: schema.subscriptionPlans.billingCycle,
+            pricingModel: schema.subscriptionPlans.pricingModel,
+            price: schema.subscriptionPlans.price,
+            maxBranches: schema.subscriptionPlans.maxBranches,
+            maxUsers: schema.subscriptionPlans.maxUsers,
+            userQuotaPerBranch: schema.subscriptionPlans.userQuotaPerBranch,
+            trialDays: schema.subscriptionPlans.trialDays
+          })
+          .from(schema.subscriptionPlans)
+          .where(eq(schema.subscriptionPlans.isActive, true))
+          .orderBy(asc(schema.subscriptionPlans.price), asc(schema.subscriptionPlans.name));
+
+        return { success: true, data: plans };
+      } catch (err: any) {
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      detail: {
+        tags: ["Auth & Users"],
+        summary: "Daftar Paket Langganan Publik (Tanpa Login)"
       }
     }
   );

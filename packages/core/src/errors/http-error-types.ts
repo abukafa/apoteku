@@ -140,7 +140,13 @@ export function classifyErrorCode(input: DynamicErrorInput): NormalizedErrorKind
 
   if (rawCode === "MAINTENANCE_MODE" || probe?.maintenance?.active) return "MAINTENANCE_MODE";
   if (rawCode === "BLOCKED_SUBDOMAIN") return "BLOCKED_SUBDOMAIN";
-  if (rawCode === "TENANT_SUSPENDED") return "TENANT_SUSPENDED";
+  if (
+    rawCode === "TENANT_SUSPENDED" ||
+    rawCode === "TENANT_TRIAL_EXPIRED" ||
+    rawCode === "TENANT_PAYMENT_REQUIRED"
+  ) {
+    return "TENANT_SUSPENDED";
+  }
   if (rawCode === "TENANT_INACTIVE") return "TENANT_INACTIVE";
   if (
     rawCode === "TENANT_MISMATCH" ||

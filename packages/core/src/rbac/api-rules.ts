@@ -271,7 +271,7 @@ export const API_ACCESS_RULES: ApiRule[] = [
   // Platform Console (/console)
   { pathPrefix: "/console/system", requiredPermission: "console:platform:manage", description: "VPS Health, Maintenance Mode, Docker/Backup/Cache (Superadmin)" },
   { pathPrefix: "/console/tenants", method: "POST", requiredPermission: "console:platform:manage", description: "Provisioning tenant apotek baru (Superadmin)" },
-  { pathPrefix: "/console/tenants", method: "PATCH", requiredPermission: "console:platform:manage", description: "Kelola paket/status tenant (Superadmin)" },
+  { pathPrefix: "/console/tenants", method: "PATCH", requiredPermission: "console:platform:manage", description: "Kelola paket/status/diskon tenant (Superadmin)" },
   { pathPrefix: "/console/billing/plans", method: "POST", requiredPermission: "console:platform:manage", description: "Tambah paket subscription baru (Superadmin)" },
   { pathPrefix: "/console/billing/plans", method: "PATCH", requiredPermission: "console:platform:manage", description: "Edit paket subscription (Superadmin)" },
   { pathPrefix: "/console/billing/qris-config", method: "POST", requiredPermission: "console:platform:manage", description: "Simpan konfigurasi QRIS Statis & Auto-Billing (Superadmin)" },

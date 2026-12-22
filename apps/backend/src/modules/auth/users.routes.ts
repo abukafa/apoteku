@@ -11,6 +11,7 @@ import {
   isUserVisibleInTenantManagement
 } from "@apoteku/core";
 import { invalidateUserPermsCache } from "../../middleware/rbac.guard.js";
+import { assertTenantUserQuota } from "../console/console-quota.service.js";
 import {
   mergeDelegableCustomPermissions,
   resolveActiveManagementTenant,
@@ -167,6 +168,12 @@ export const usersRoutes = new Elysia({ name: "users-routes" })
         }
         const effectiveSecret = (body.password || body.pin || "123456").trim();
         const passwordHash = await Bun.password.hash(effectiveSecret, { algorithm: "argon2id" });
+
+        const userQuotaCheck = await assertTenantUserQuota(tenant.id);
+        if (!userQuotaCheck.allowed) {
+          set.status = 403;
+          return { success: false, error: userQuotaCheck.error };
+        }
 
         const subdomainOrigin = resolved.subdomain
           ? `${resolved.hostCtx.protocol}://${resolved.subdomain}.${resolved.hostCtx.rootDomain}`
@@ -343,7 +350,23 @@ export const usersRoutes = new Elysia({ name: "users-routes" })
         if (body.password !== undefined && body.password.trim().length >= 6) {
           updateData.passwordHash = await Bun.password.hash(body.password.trim(), { algorithm: "argon2id" });
         }
-        if (body.isActive !== undefined) updateData.isActive = body.isActive;
+        if (body.isActive !== undefined) {
+          if (body.isActive === true && existingTarget.tenantId) {
+            const [curStatus] = await db
+              .select({ isActive: schema.users.isActive })
+              .from(schema.users)
+              .where(eq(schema.users.id, existingTarget.id))
+              .limit(1);
+            if (curStatus && !curStatus.isActive) {
+              const reactivateQuota = await assertTenantUserQuota(existingTarget.tenantId);
+              if (!reactivateQuota.allowed) {
+                set.status = 403;
+                return { success: false, error: reactivateQuota.error };
+              }
+            }
+          }
+          updateData.isActive = body.isActive;
+        }
         if (body.customPermissions !== undefined) {
           updateData.customPermissions = mergeDelegableCustomPermissions(
             body.customPermissions,

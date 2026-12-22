@@ -14,14 +14,15 @@
     EyeOff,
     BookOpen
   } from "lucide-svelte";
-  import { buildRootDomainUrl, parseHostContext } from "@apoteku/core";
+  import { buildRootDomainUrl, parseHostContext, resolveSafeBillingRedirect } from "@apoteku/core";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { resolveDomainContextWithFallback, type ResolvedDomainInfo } from "$lib/stores/domainCache";
   import { api } from "$lib/services/api";
   import BlockedSubdomainScreen from "$lib/components/ui/BlockedSubdomainScreen.svelte";
   import RegisterForm from "./RegisterForm.svelte";
+  import TenantRegisterForm from "./TenantRegisterForm.svelte";
 
-  type AuthMode = "login" | "register";
+  type AuthMode = "login" | "register" | "register-tenant";
   type LoginDomainInfo = ResolvedDomainInfo;
 
   const initialHostCtx =
@@ -65,9 +66,30 @@
   let successMessage = $state("");
   let isSubmitting = $state(false);
 
-  let requestedRegisterMode = $derived(
-    $page.url.searchParams.get("mode")?.toLowerCase() === "register"
+  let requestedParamMode = $derived(
+    $page.url.searchParams.get("mode")?.toLowerCase() || ""
   );
+  let requestedRegisterMode = $derived(requestedParamMode === "register");
+  let requestedTenantRegisterMode = $derived(requestedParamMode === "register-tenant");
+  let rawRedirectParam = $derived($page.url.searchParams.get("redirect"));
+  let safeRedirectTarget = $derived(
+    rawRedirectParam ? resolveSafeBillingRedirect(rawRedirectParam, "") : ""
+  );
+  let selectedPlanParam = $derived.by(() => {
+    const directPlan = $page.url.searchParams.get("plan");
+    if (directPlan) return directPlan.trim().toUpperCase();
+    if (safeRedirectTarget) {
+      try {
+        const parsed = new URL(safeRedirectTarget, "https://apoteku.id");
+        const p = parsed.searchParams.get("plan");
+        if (p) return p.trim().toUpperCase();
+      } catch {
+        // ignore invalid redirect parse
+      }
+    }
+    return null;
+  });
+
   let isSubdomainTenant = $derived(
     !domainInfo.isRootDomain && domainInfo.isSubdomain && domainInfo.isValidTenant && !domainInfo.isBlocked
   );
@@ -83,9 +105,10 @@
   );
 
   $effect(() => {
-    const paramMode = $page.url.searchParams.get("mode")?.toLowerCase();
-    if (isSubdomainTenant && paramMode === "register") {
+    if (isSubdomainTenant && requestedRegisterMode) {
       mode = "register";
+    } else if (!isResolvingDomain && domainInfo.isRootDomain && requestedTenantRegisterMode) {
+      mode = "register-tenant";
     } else {
       mode = "login";
     }
@@ -93,12 +116,18 @@
 
   function switchMode(nextMode: AuthMode) {
     if (nextMode === "register" && !isSubdomainTenant) return;
-    if (mode === nextMode && !requestedRegisterMode) return;
+    if (nextMode === "register-tenant" && !domainInfo.isRootDomain) return;
     mode = nextMode;
     errorMessage = "";
     successMessage = "";
-    const targetUrl = nextMode === "register" ? "/login?mode=register" : "/login";
-    goto(targetUrl, { replaceState: true, keepFocus: true, noScroll: true });
+    const params = new URLSearchParams($page.url.searchParams);
+    if (nextMode === "login") {
+      params.delete("mode");
+    } else {
+      params.set("mode", nextMode);
+    }
+    const qs = params.toString();
+    goto(qs ? `/login?${qs}` : "/login", { replaceState: true, keepFocus: true, noScroll: true });
   }
 
   async function loadDomainMetadata() {
@@ -156,7 +185,7 @@
 
     // Pengguna yang sudah login langsung diarahkan ke workspace kecuali subdomain diblokir / backend unreachable
     if (!domainInfo.isBlocked && !isBackendUnreachable && authStore.user) {
-      goto(authStore.getDefaultRoute(), { replaceState: true });
+      goto(safeRedirectTarget || authStore.getDefaultRoute(), { replaceState: true });
     }
   }
 
@@ -190,7 +219,12 @@
 
     isSubmitting = true;
     try {
-      const res = await authStore.loginWithApi(identifier, secret);
+      const res = await authStore.loginWithApi(
+        identifier,
+        secret,
+        undefined,
+        safeRedirectTarget || undefined
+      );
 
       if (res.success) {
         if (res.redirectUrl) {
@@ -201,7 +235,7 @@
         } else {
           successMessage = `Berhasil masuk! Selamat bertugas, ${res.fullName || authStore.user?.fullName || identifier}`;
           setTimeout(() => {
-            goto(authStore.getDefaultRoute(), { replaceState: true });
+            goto(safeRedirectTarget || authStore.getDefaultRoute(), { replaceState: true });
           }, 300);
         }
       } else {
@@ -264,7 +298,7 @@
     </div>
   {/if}
 
-  <div class="relative z-10 w-full {mode === 'register' ? 'max-w-lg' : 'max-w-md'} bg-white rounded-3xl shadow-2xl p-6 sm:p-8 border border-slate-100 flex flex-col gap-5 transition-all">
+  <div class="relative z-10 w-full {mode === 'register' || mode === 'register-tenant' ? 'max-w-lg' : 'max-w-md'} bg-white rounded-3xl shadow-2xl p-6 sm:p-8 border border-slate-100 flex flex-col gap-5 transition-all">
     <div class="text-center space-y-1.5">
       <div class="w-14 h-14 rounded-2xl bg-white text-white flex items-center justify-center font-bold text-xl mx-auto shadow-lg shadow-blue-600/20 ring-4 ring-blue-50 overflow-hidden mb-3">
         {#if domainInfo.isRootDomain}
@@ -297,6 +331,8 @@
         <p class="text-xs text-slate-500 font-medium">
           {#if isRegisterBlockedOnRoot}
             Akses Pendaftaran Terbatas pada Subdomain Apotek
+          {:else if mode === "register-tenant"}
+            Daftarkan portal apotek baru Anda &amp; mulai uji coba gratis 3 hari
           {:else if mode === "register"}
             Buat akun dengan domain @{domainInfo.domain}
           {:else}
@@ -305,6 +341,29 @@
         </p>
       </div>
     </div>
+
+    {#if domainInfo.isRootDomain && !isRegisterBlockedOnRoot}
+      <div class="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 border border-slate-200/70 text-xs font-bold">
+        <button
+          type="button"
+          onclick={() => switchMode("login")}
+          class="py-2 rounded-xl transition-all cursor-pointer {mode === 'login'
+            ? 'bg-white text-[#0c2e7a] shadow-xs'
+            : 'text-slate-500 hover:text-slate-700'}"
+        >
+          Masuk Apotek
+        </button>
+        <button
+          type="button"
+          onclick={() => switchMode("register-tenant")}
+          class="py-2 rounded-xl transition-all cursor-pointer {mode === 'register-tenant'
+            ? 'bg-white text-[#0c2e7a] shadow-xs'
+            : 'text-slate-500 hover:text-slate-700'}"
+        >
+          Daftar Apotek Baru
+        </button>
+      </div>
+    {/if}
 
     {#if isSubdomainTenant}
       <div class="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 border border-slate-200/70 text-xs font-bold">
@@ -436,6 +495,14 @@
           {/if}
         </button>
       </form>
+    {:else if mode === "register-tenant" && domainInfo.isRootDomain}
+      <TenantRegisterForm
+        rootDomain={domainInfo.rootDomain}
+        selectedPlanCode={selectedPlanParam}
+        redirectTarget={safeRedirectTarget || undefined}
+        bind:errorMessage
+        bind:successMessage
+      />
     {:else}
       <RegisterForm
         {domainInfo}

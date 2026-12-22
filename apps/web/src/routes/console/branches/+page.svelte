@@ -46,10 +46,10 @@
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
     <div>
       <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-        Cabang & Kuota (Branch Limits)
+        Cabang & Kuota
       </h1>
       <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
-        Monitoring pemakaian kuota cabang aktif dan legalitas SIPA/SIA per tenant
+        Monitoring kuota cabang aktif
       </p>
     </div>
 
@@ -72,7 +72,12 @@
     </div>
     <div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm">
       <div class="text-xs font-semibold text-slate-500">Total Kuota Paket</div>
-      <div class="text-2xl font-bold text-indigo-600 mt-1">{summary.totalQuota} Slot</div>
+      <div class="text-2xl font-bold text-indigo-600 mt-1">
+        {summary.totalQuota} Slot
+        {#if (summary as any).unlimitedCount > 0}
+          <span class="text-xs font-medium text-emerald-600 ml-1">(+{(summary as any).unlimitedCount} Unlimited)</span>
+        {/if}
+      </div>
     </div>
     <div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm">
       <div class="text-xs font-semibold text-slate-500">Tenant Mencapai Limit</div>
@@ -107,19 +112,27 @@
                   <span class="text-sm font-bold text-slate-900">{item.name}</span>
                   <span class="text-[11px] font-mono text-slate-500">{item.displaySubdomain}</span>
                   <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
-                    {item.planName || "Basic Monthly"}
+                    {item.planName || "Starter (Bulanan)"}
                   </span>
                 </div>
-                <div class="mt-1.5 flex items-center gap-3 max-w-sm">
-                  <div class="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      class="h-full rounded-full {item.quota.isAtLimit ? 'bg-amber-500' : 'bg-emerald-500'}"
-                      style="width: {item.quota.usagePercent}%"
-                    ></div>
+                <div class="mt-1.5 flex flex-wrap items-center gap-3">
+                  <div class="flex items-center gap-2 min-w-[200px] max-w-xs flex-1">
+                    <div class="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        class="h-full rounded-full {item.quota.isAtLimit ? 'bg-amber-500' : 'bg-emerald-500'}"
+                        style="width: {item.isUnlimitedBranches ? 25 : item.quota.usagePercent}%"
+                      ></div>
+                    </div>
+                    <span class="text-xs font-semibold text-slate-700 whitespace-nowrap">
+                      {item.quota.used} / {item.isUnlimitedBranches ? "Unlimited" : item.quota.max} Cabang
+                    </span>
                   </div>
-                  <span class="text-xs font-semibold text-slate-700">
-                    {item.quota.used} / {item.quota.max} Cabang
-                  </span>
+                  {#if item.userQuota}
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border {item.userQuota.isAtLimit ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-indigo-50 text-indigo-700 border-indigo-200'}">
+                      User: {item.userQuota.used} / {item.userQuota.isUnlimited ? "∞" : item.userQuota.max}
+                      {item.userQuota.perBranchLimit > 0 ? ` (${item.userQuota.perBranchLimit}/cabang)` : ""}
+                    </span>
+                  {/if}
                 </div>
               </div>
 
@@ -133,8 +146,11 @@
                       subscriptionStatus: item.subscriptionStatus || "ACTIVE",
                       isActive: true,
                       branchCount: item.quota.used,
-                      userCount: 0,
-                      maxBranches: item.quota.max,
+                      userCount: item.userCount || 0,
+                      maxBranches: item.maxBranches ?? item.quota.max,
+                      maxUsers: item.maxUsers ?? 3,
+                      userQuotaPerBranch: item.userQuotaPerBranch ?? 0,
+                      pricingModel: item.pricingModel || "FLAT",
                       email: null,
                       phone: null,
                       billingCycle: null,

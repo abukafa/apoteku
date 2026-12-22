@@ -20,6 +20,18 @@ export interface ConsoleActor {
   tenantId: string;
 }
 
+export function toConsoleActor(ctx: {
+  currentUserId?: string;
+  currentUserRole?: string;
+  tenant?: { tenantId?: string };
+}): ConsoleActor {
+  return {
+    userId: ctx.currentUserId,
+    role: String(ctx.currentUserRole || "GUEST").toUpperCase(),
+    tenantId: ctx.tenant?.tenantId || ""
+  };
+}
+
 export function isSuperAdmin(actor: ConsoleActor): boolean {
   return actor.role.toUpperCase() === "SUPERADMIN";
 }

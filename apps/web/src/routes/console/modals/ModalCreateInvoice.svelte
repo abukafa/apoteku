@@ -1,6 +1,14 @@
 <script lang="ts">
+  import Select from "$lib/components/ui/Select.svelte";
   import { api } from "$lib/services/api";
   import { alertStore } from "$lib/stores/alertStore.svelte";
+
+  const paymentMethodOptions = [
+    { value: "QRIS", label: "QRIS" },
+    { value: "MIDTRANS", label: "Midtrans" },
+    { value: "XENDIT", label: "Xendit" },
+    { value: "TRANSFER", label: "Transfer Bank" }
+  ];
 
   interface Props {
     open: boolean;
@@ -60,11 +68,13 @@
       <form onsubmit={handleSubmit} class="p-5 space-y-3 text-xs">
         <div>
           <label class="block font-semibold text-slate-700 mb-1" for="inv-tenant">Tenant Apotek</label>
-          <select id="inv-tenant" bind:value={tenantId} required class="w-full px-3 py-2 rounded-lg border border-slate-200">
-            {#each tenants as t}
-              <option value={t.id}>{t.name}</option>
-            {/each}
-          </select>
+          <Select
+            id="inv-tenant"
+            variant="white"
+            bind:value={tenantId}
+            options={tenants.map((t) => ({ value: t.id, label: t.name }))}
+            placeholder="Pilih tenant..."
+          />
         </div>
 
         <div class="grid grid-cols-2 gap-3">
@@ -74,12 +84,12 @@
           </div>
           <div>
             <label class="block font-semibold text-slate-700 mb-1" for="inv-method">Metode</label>
-            <select id="inv-method" bind:value={paymentMethod} class="w-full px-3 py-2 rounded-lg border border-slate-200">
-              <option value="QRIS">QRIS</option>
-              <option value="MIDTRANS">Midtrans</option>
-              <option value="XENDIT">Xendit</option>
-              <option value="TRANSFER">Transfer Bank</option>
-            </select>
+            <Select
+              id="inv-method"
+              variant="white"
+              bind:value={paymentMethod}
+              options={paymentMethodOptions}
+            />
           </div>
         </div>
 

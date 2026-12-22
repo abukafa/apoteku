@@ -45,8 +45,8 @@
         <div class="font-bold text-slate-900">Akses &amp; Manual</div>
         <ul class="space-y-2 text-slate-500">
           <li><a href="#manual" class="hover:text-[#1d63d8] transition-colors">Buku Manual</a></li>
+          <li><a href="#penawaran" class="hover:text-[#1d63d8] transition-colors">Penawaran Paket</a></li>
           <li><a href="/login" class="hover:text-[#1d63d8] transition-colors">Masuk Sistem</a></li>
-          <li><a href="#portal" class="hover:text-[#1d63d8] transition-colors">Roadmap Tenant</a></li>
         </ul>
       </div>
     </div>

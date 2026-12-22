@@ -39,7 +39,7 @@
       <span class="text-slate-300">•</span>
       <span>CPU: <strong class="text-slate-900 font-semibold">{ctrl.systemHealth.cpuPercent}%</strong></span>
       <span class="text-slate-300">•</span>
-      <span>Disk: <strong class="text-slate-900 font-semibold">{ctrl.systemHealth.diskPercent}%</strong> (uploads/)</span>
+      <span>Disk: <strong class="text-slate-900 font-semibold">{ctrl.systemHealth.diskPercent}%</strong></span>
     </div>
     <span class="text-[11px] text-slate-400">
       {ctrl.systemHealth.status}
@@ -54,8 +54,8 @@
       </h1>
       <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
         {ctrl.isSuperAdmin
-          ? "Pusat Kendali Multi-Tenant, Billing & Pemeliharaan Sistem Server (Multi-Cabang)"
-          : "Portal Ringkasan Tenant, Cabang & Langganan Apotek Anda"}
+          ? "Kendali Multi-Tenant, Billing & Server Maintenance"
+          : "Ringkasan Tenant, Cabang & Langganan Apotek Anda"}
       </p>
     </div>
 

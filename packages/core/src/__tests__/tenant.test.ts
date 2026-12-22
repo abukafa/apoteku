@@ -49,4 +49,58 @@ describe("multi-tenant operational validators", () => {
     expect(inactiveBlocked.allowed).toBe(false);
     expect(inactiveBlocked.code).toBe("TENANT_INACTIVE");
   });
+
+  it("allows operational access during active 3-day trial and blocks immediately once expired", () => {
+    const now = new Date("2026-12-21T12:00:00Z");
+    const activeTrialEnd = new Date("2026-12-24T12:00:00Z");
+    const expiredTrialEnd = new Date("2026-12-21T11:59:59Z");
+
+    expect(
+      evaluateTenantOperationalAccess({
+        isTenantActive: true,
+        subscriptionStatus: "TRIAL",
+        trialEndsAt: activeTrialEnd,
+        now,
+        normPath: "/products"
+      }).allowed
+    ).toBe(true);
+
+    const expiredStore = evaluateTenantOperationalAccess({
+      isTenantActive: true,
+      subscriptionStatus: "TRIAL",
+      trialEndsAt: expiredTrialEnd,
+      now,
+      normPath: "/pos/checkout"
+    });
+    expect(expiredStore.allowed).toBe(false);
+    expect(expiredStore.code).toBe("TENANT_TRIAL_EXPIRED");
+
+    // Console remains accessible so Owner can upgrade/pay
+    expect(
+      evaluateTenantOperationalAccess({
+        isTenantActive: true,
+        subscriptionStatus: "TRIAL",
+        trialEndsAt: expiredTrialEnd,
+        now,
+        normPath: "/console/billing/upgrade"
+      }).allowed
+    ).toBe(true);
+
+    // PENDING_PAYMENT blocks /store but allows /console
+    const pendingStore = evaluateTenantOperationalAccess({
+      isTenantActive: true,
+      subscriptionStatus: "PENDING_PAYMENT",
+      normPath: "/products"
+    });
+    expect(pendingStore.allowed).toBe(false);
+    expect(pendingStore.code).toBe("TENANT_PAYMENT_REQUIRED");
+
+    expect(
+      evaluateTenantOperationalAccess({
+        isTenantActive: true,
+        subscriptionStatus: "PENDING_PAYMENT",
+        normPath: "/console/billing/overview"
+      }).allowed
+    ).toBe(true);
+  });
 });

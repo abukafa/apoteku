@@ -1,10 +1,12 @@
 <script lang="ts">
   import { Download, Plus } from "lucide-svelte";
+  import { formatRupiah } from "@apoteku/core";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import SortableTh from "$lib/components/ui/SortableTh.svelte";
+  import Select from "$lib/components/ui/Select.svelte";
   import type { SortDirection, SortState } from "$lib/components/ui/DataTable.types";
   import { applyTableSort } from "../utils/tableHelpers";
-  import type { ConsolePlan, ConsoleTenantRow } from "../types";
+  import { SUBSCRIPTION_STATUS_OPTIONS, type ConsolePlan, type ConsoleTenantRow } from "../types";
 
   interface Props {
     tenants: ConsoleTenantRow[];
@@ -49,6 +51,16 @@
   let sortKey = $state("");
   let sortDirection = $state<SortDirection>(null);
 
+  const planFilterOptions = $derived([
+    { value: "ALL", label: "Semua Paket" },
+    ...plans.map((p) => ({ value: p.code, label: p.name }))
+  ]);
+
+  const statusFilterOptions = $derived([
+    { value: "ALL", label: "Semua Status" },
+    ...SUBSCRIPTION_STATUS_OPTIONS.filter((s) => s.value !== "PAST_DUE")
+  ]);
+
   const sortedTenants = $derived(
     applyTableSort(
       tenants,
@@ -56,7 +68,7 @@
       sortDirection,
       (t, key) => {
         if (key === "subdomain") return t.displaySubdomain;
-        if (key === "planName") return t.planName || "Basic Monthly";
+        if (key === "planName") return t.planName || "Starter (Bulanan)";
         if (key === "branchCount") return t.branchCount || 1;
         if (key === "status") return t.badge.label;
         return t.name;
@@ -84,6 +96,49 @@
   }
 </script>
 
+{#snippet superAdminActions()}
+  <div class="flex items-center gap-2">
+    <button
+      type="button"
+      onclick={onAddTenant}
+      class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] shadow-sm transition-colors"
+    >
+      <Plus class="w-3.5 h-3.5" />
+      <span>Tambah Tenant Baru</span>
+    </button>
+    <button
+      type="button"
+      onclick={onExportLogs}
+      title="Export Logs (CSV)"
+      aria-label="Export Logs"
+      class="p-2 rounded-lg text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 shadow-sm transition-colors"
+    >
+      <Download class="w-4 h-4" />
+    </button>
+  </div>
+{/snippet}
+
+{#snippet superAdminFilters()}
+  <div class="">
+    <Select
+      variant="white"
+      bind:value={selectedPlan}
+      options={planFilterOptions}
+      ariaLabel="Filter Paket"
+      onchange={() => onFilterChange()}
+    />
+  </div>
+  <div class="">
+    <Select
+      variant="white"
+      bind:value={selectedStatus}
+      options={statusFilterOptions}
+      ariaLabel="Filter Status"
+      onchange={() => onFilterChange()}
+    />
+  </div>
+{/snippet}
+
 <DataTable
   title="Daftar Tenant & Aktivitas Terbaru"
   showSearch={true}
@@ -96,55 +151,9 @@
   pageSize={10}
   {onPageChange}
   emptyText="Tidak ada tenant yang sesuai dengan filter."
+  actions={isSuperAdmin ? superAdminActions : undefined}
+  filters={isSuperAdmin ? superAdminFilters : undefined}
 >
-  {#snippet actions()}
-    <div class="flex items-center gap-2">
-      {#if isSuperAdmin}
-        <button
-          type="button"
-          onclick={onAddTenant}
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] shadow-sm transition-colors"
-        >
-          <Plus class="w-3.5 h-3.5" />
-          <span>Tambah Tenant Baru</span>
-        </button>
-      {/if}
-      <button
-        type="button"
-        onclick={onExportLogs}
-        title="Export Logs (CSV)"
-        aria-label="Export Logs"
-        class="p-2 rounded-lg text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 shadow-sm transition-colors"
-      >
-        <Download class="w-4 h-4" />
-      </button>
-    </div>
-  {/snippet}
-
-  {#snippet filters()}
-    <select
-      bind:value={selectedPlan}
-      onchange={onFilterChange}
-      class="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white text-slate-700 focus:outline-none focus:border-indigo-500"
-    >
-      <option value="ALL">Semua Paket</option>
-      {#each plans as p}
-        <option value={p.code}>{p.name}</option>
-      {/each}
-    </select>
-
-    <select
-      bind:value={selectedStatus}
-      onchange={onFilterChange}
-      class="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white text-slate-700 focus:outline-none focus:border-indigo-500"
-    >
-      <option value="ALL">Semua Status</option>
-      <option value="ACTIVE">Status Aktif</option>
-      <option value="TRIAL">Trial</option>
-      <option value="VERIFICATION_PENDING">Verifikasi QRIS</option>
-      <option value="SUSPENDED">Disuspend</option>
-    </select>
-  {/snippet}
 
   {#snippet header()}
     <SortableTh key="name" label="Tenant (Apotek)" {sortKey} {sortDirection} onsort={handleSort} />
@@ -165,10 +174,26 @@
           {t.displaySubdomain}
         </td>
         <td class="py-3.5 px-3 text-slate-700 whitespace-nowrap">
-          {t.planName || "Basic Monthly"}
+          <div class="font-medium">{t.planName || "Starter (Bulanan)"}</div>
+          {#if t.effectivePricing}
+            <div class="text-[10px] text-slate-500">
+              {formatRupiah(t.effectivePricing.finalAmount)}
+              {#if t.effectivePricing.discountAmount > 0}
+                <span class="ml-1 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
+                  {t.voucherCode ? `${t.voucherCode} ` : ""}
+                  {t.discountType === "PERCENT" ? `-${t.discountValue}%` : `-${formatRupiah(t.effectivePricing.discountAmount)}`}
+                </span>
+              {/if}
+            </div>
+          {/if}
         </td>
         <td class="py-3.5 px-3 text-slate-700 whitespace-nowrap">
-          {t.branchCount || 1} Cabang
+          <div>{t.branchCount || 1} / {(t.maxBranches ?? 1) <= 0 ? "∞" : t.maxBranches} Cabang</div>
+          {#if t.userQuota}
+            <div class="text-[10px] text-slate-500">
+              {t.userQuota.used}/{t.userQuota.isUnlimited ? "∞" : t.userQuota.max} User
+            </div>
+          {/if}
         </td>
         <td class="py-3.5 px-3 whitespace-nowrap">
           <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border {badgeClasses(t.badge.tone)}">
@@ -183,7 +208,6 @@
               onclick={() => onEnterStore(t)}
               class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-white bg-gradient-to-r from-[#312E81] to-[#4F46E5] hover:from-[#3730A3] hover:to-[#6366F1] border border-amber-400/50 shadow-sm transition-all disabled:opacity-60"
             >
-              <span>👁️</span>
               <span>
                 {impersonatingTenantId === t.id
                   ? "Membuka..."

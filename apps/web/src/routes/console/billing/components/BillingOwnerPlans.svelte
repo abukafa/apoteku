@@ -1,0 +1,88 @@
+<script lang="ts">
+  import { Clock } from "lucide-svelte";
+  import { formatRupiah, getSubscriptionBadgeMeta } from "@apoteku/core";
+  import SubscriptionPricingCards, {
+    type PricingPlanItem
+  } from "$lib/components/SubscriptionPricingCards.svelte";
+  import type { ConsolePlan } from "../../types";
+
+  interface Props {
+    currentSub: any;
+    plans: ConsolePlan[];
+    busyId: string | null;
+    highlightedPlanCode?: string | null;
+    onUpgradePlan: (plan: ConsolePlan) => void;
+  }
+
+  let { currentSub, plans, busyId, highlightedPlanCode = null, onUpgradePlan }: Props = $props();
+
+  const subBadge = $derived(getSubscriptionBadgeMeta(currentSub?.status || "ACTIVE"));
+
+  function handleSelectPlan(plan: PricingPlanItem) {
+    const matched = plans.find((p) => p.id === plan.id || p.code === plan.code);
+    if (matched) {
+      onUpgradePlan(matched);
+    }
+  }
+</script>
+
+<div class="bg-white rounded-xl border border-slate-200/90 p-5 shadow-sm space-y-5">
+  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+    <div>
+      <div class="text-xs font-semibold text-indigo-600 uppercase tracking-wider">Paket Anda Saat Ini</div>
+      <h2 class="text-base font-bold text-slate-900 mt-0.5 flex flex-wrap items-center gap-2">
+        <span>{currentSub?.planName || "Starter (Bulanan)"}</span>
+        <span
+          class="px-2 py-0.5 rounded-full text-[11px] font-semibold border {subBadge.tone === 'amber'
+            ? 'bg-amber-50 text-amber-700 border-amber-200'
+            : subBadge.tone === 'rose'
+              ? 'bg-rose-50 text-rose-700 border-rose-200'
+              : 'bg-emerald-50 text-emerald-700 border-emerald-200'}"
+        >
+          {subBadge.label}
+        </span>
+        {#if currentSub?.status === "TRIAL" && currentSub?.trialInfo}
+          <span class="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+            <Clock class="w-3 h-3" />
+            {currentSub.trialInfo.label}
+          </span>
+        {/if}
+        {#if currentSub?.voucherCode || (currentSub?.effectivePricing?.discountAmount || 0) > 0}
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+            Diskon {currentSub.voucherCode ? `[${currentSub.voucherCode}] ` : ""}
+            {currentSub.discountType === "PERCENT"
+              ? `${currentSub.discountValue}%`
+              : formatRupiah(Number(currentSub.discountValue || 0))}
+          </span>
+        {/if}
+      </h2>
+      <p class="text-xs text-slate-500 mt-0.5">
+        {(currentSub?.maxBranches ?? 1) <= 0 ? "Unlimited Cabang" : `Kuota Maks. ${currentSub?.maxBranches ?? 1} Cabang`}
+        •
+        {#if currentSub?.userQuota}
+          {currentSub.userQuota.used}/{currentSub.userQuota.isUnlimited ? "∞" : currentSub.userQuota.max} User Sub-Akun
+          {currentSub.userQuota.perBranchLimit > 0 ? `(${currentSub.userQuota.perBranchLimit}/cabang)` : ""}
+        {:else}
+          Maks. 3 User
+        {/if}
+        {#if currentSub?.effectivePricing && currentSub?.status !== "TRIAL"}
+          • Tagihan: <strong class="text-slate-800">{formatRupiah(currentSub.effectivePricing.finalAmount)}</strong>
+          /{currentSub.billingCycle === "ANNUAL" ? "thn" : "bln"}
+        {/if}
+        {#if currentSub?.currentPeriodEnd}
+          • Berlaku s/d {new Date(currentSub.currentPeriodEnd).toLocaleDateString("id-ID")}
+        {/if}
+      </p>
+    </div>
+  </div>
+
+  <SubscriptionPricingCards
+    mode="console"
+    {plans}
+    {currentSub}
+    isAuthenticated={true}
+    {busyId}
+    {highlightedPlanCode}
+    onSelectPlan={handleSelectPlan}
+  />
+</div>

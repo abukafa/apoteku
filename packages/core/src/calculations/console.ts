@@ -1,4 +1,6 @@
 export type SubscriptionCycle = "LIFETIME" | "MONTHLY" | "ANNUAL" | "TRIAL";
+export type SubscriptionPricingModel = "FLAT" | "PER_BRANCH";
+export type SubscriptionDiscountType = "NONE" | "PERCENT" | "FIXED";
 export type SubscriptionStatus =
   | "ACTIVE"
   | "TRIAL"
@@ -6,10 +8,122 @@ export type SubscriptionStatus =
   | "PAST_DUE"
   | "SUSPENDED";
 
+export interface SubscriptionDiscountInput {
+  discountType?: string | null;
+  discountValue?: number | string | null;
+  voucherCode?: string | null;
+  discountNotes?: string | null;
+}
+
+export interface NormalizedSubscriptionDiscount {
+  discountType: SubscriptionDiscountType;
+  discountValue: number;
+  voucherCode: string | null;
+  discountNotes: string | null;
+}
+
+/**
+ * Menormalkan parameter diskon/voucher langganan tenant agar valid (fail-safe bounds).
+ */
+export function normalizeSubscriptionDiscount(
+  input: SubscriptionDiscountInput
+): NormalizedSubscriptionDiscount {
+  const rawType = String(input.discountType || "NONE").trim().toUpperCase();
+  const discountType: SubscriptionDiscountType =
+    rawType === "PERCENT" || rawType === "FIXED" ? rawType : "NONE";
+
+  const numericVal = Math.max(0, Number(input.discountValue || 0));
+  let discountValue = Number.isFinite(numericVal) ? numericVal : 0;
+  if (discountType === "PERCENT") {
+    discountValue = Math.min(100, discountValue);
+  } else if (discountType === "NONE") {
+    discountValue = 0;
+  }
+  discountValue = Math.round(discountValue * 100) / 100;
+
+  const cleanVoucher = typeof input.voucherCode === "string"
+    ? input.voucherCode.trim().toUpperCase().slice(0, 60)
+    : "";
+  const cleanNotes = typeof input.discountNotes === "string"
+    ? input.discountNotes.trim()
+    : "";
+
+  return {
+    discountType,
+    discountValue,
+    voucherCode: cleanVoucher || null,
+    discountNotes: cleanNotes || null
+  };
+}
+
+export interface SubscriptionPricingInput {
+  billingCycle: string;
+  unitPrice: number | string;
+  pricingModel?: string | null;
+  branchCount?: number;
+  discountType?: string | null;
+  discountValue?: number | string | null;
+}
+
+export interface SubscriptionPricingSummary {
+  baseAmount: number;
+  discountAmount: number;
+  finalAmount: number;
+  billableBranches: number;
+  monthlyEquivalent: number;
+}
+
+/**
+ * Menghitung tagihan langganan secara seragam untuk mode FLAT (Starter/Growth)
+ * maupun PER_BRANCH (Pro: harga * jumlah cabang), lengkap dengan potongan diskon/voucher.
+ */
+export function calculateSubscriptionPricing(
+  input: SubscriptionPricingInput
+): SubscriptionPricingSummary {
+  const cycle = String(input.billingCycle || "").toUpperCase();
+  const pricingModel = String(input.pricingModel || "FLAT").toUpperCase();
+  const unitPrice = Math.max(0, Number(input.unitPrice) || 0);
+  const billableBranches =
+    pricingModel === "PER_BRANCH" ? Math.max(1, Math.floor(Number(input.branchCount) || 1)) : 1;
+
+  const baseAmount = Math.round(unitPrice * billableBranches);
+  const normDiscount = normalizeSubscriptionDiscount({
+    discountType: input.discountType,
+    discountValue: input.discountValue
+  });
+
+  let discountAmount = 0;
+  if (normDiscount.discountType === "PERCENT" && normDiscount.discountValue > 0) {
+    discountAmount = Math.round((baseAmount * normDiscount.discountValue) / 100);
+  } else if (normDiscount.discountType === "FIXED" && normDiscount.discountValue > 0) {
+    discountAmount = Math.round(Math.min(baseAmount, normDiscount.discountValue));
+  }
+
+  const finalAmount = Math.max(0, baseAmount - discountAmount);
+  const monthlyEquivalent =
+    cycle === "ANNUAL"
+      ? Math.round(finalAmount / 12)
+      : cycle === "MONTHLY"
+        ? finalAmount
+        : 0;
+
+  return {
+    baseAmount,
+    discountAmount,
+    finalAmount,
+    billableBranches,
+    monthlyEquivalent
+  };
+}
+
 export interface MrrSubscriptionItem {
   billingCycle: string;
   price: number | string;
   status: string;
+  pricingModel?: string | null;
+  branchCount?: number;
+  discountType?: string | null;
+  discountValue?: number | string | null;
 }
 
 export interface MrrSummary {
@@ -21,7 +135,7 @@ export interface MrrSummary {
 
 /**
  * Menghitung Monthly Recurring Revenue (MRR) dan rasio kepatuhan bayar dari daftar langganan tenant.
- * Paket ANNUAL dikonversi ke nilai bulanan (price / 12), sedangkan LIFETIME/TRIAL tidak dihitung ke MRR bulanan.
+ * Memperhitungkan paket PER_BRANCH (dikalikan cabang) serta diskon aktif pada tenant_subscriptions.
  */
 export function calculateMrrFromSubscriptions(items: MrrSubscriptionItem[]): MrrSummary {
   if (!items || items.length === 0) {
@@ -34,8 +148,6 @@ export function calculateMrrFromSubscriptions(items: MrrSubscriptionItem[]): Mrr
 
   for (const item of items) {
     const status = String(item.status || "").toUpperCase();
-    const cycle = String(item.billingCycle || "").toUpperCase();
-    const price = Number(item.price) || 0;
 
     if (status === "ACTIVE" || status === "TRIAL" || status === "VERIFICATION_PENDING") {
       activeCount++;
@@ -43,11 +155,15 @@ export function calculateMrrFromSubscriptions(items: MrrSubscriptionItem[]): Mrr
 
     if (status === "ACTIVE") {
       paidCount++;
-      if (cycle === "MONTHLY") {
-        mrr += price;
-      } else if (cycle === "ANNUAL") {
-        mrr += Math.round(price / 12);
-      }
+      const pricing = calculateSubscriptionPricing({
+        billingCycle: item.billingCycle,
+        unitPrice: item.price,
+        pricingModel: item.pricingModel,
+        branchCount: item.branchCount,
+        discountType: item.discountType,
+        discountValue: item.discountValue
+      });
+      mrr += pricing.monthlyEquivalent;
     }
   }
 
@@ -78,6 +194,8 @@ export function getSubscriptionBadgeMeta(status: string): SubscriptionBadgeMeta 
       return { label: "Trial Aktif", tone: "emerald" };
     case "VERIFICATION_PENDING":
       return { label: "Verifikasi QRIS", tone: "amber" };
+    case "PENDING_PAYMENT":
+      return { label: "Menunggu Bayar", tone: "amber" };
     case "PAST_DUE":
       return { label: "Menunggak", tone: "amber" };
     case "SUSPENDED":
@@ -119,6 +237,9 @@ export function computeOnboardingProgress(steps: OnboardingChecklistInput): {
   };
 }
 
+/**
+ * Evaluasi kuota cabang. Nilai maxBranches <= 0 menandakan paket Unlimited cabang (misal Pro).
+ */
 export function evaluateBranchQuota(usedBranches: number, maxBranches: number): {
   used: number;
   max: number;
@@ -128,7 +249,18 @@ export function evaluateBranchQuota(usedBranches: number, maxBranches: number): 
   isNearLimit: boolean;
 } {
   const used = Math.max(0, Math.floor(Number(usedBranches) || 0));
-  const max = Math.max(1, Math.floor(Number(maxBranches) || 1));
+  const rawMax = Math.floor(Number(maxBranches) ?? 1);
+  if (rawMax <= 0) {
+    return {
+      used,
+      max: 0,
+      remaining: 9999,
+      usagePercent: 0,
+      isAtLimit: false,
+      isNearLimit: false
+    };
+  }
+  const max = Math.max(1, rawMax);
   const remaining = Math.max(0, max - used);
   const usagePercent = Math.min(100, Math.round((used / max) * 100));
   return {
@@ -138,6 +270,60 @@ export function evaluateBranchQuota(usedBranches: number, maxBranches: number): 
     usagePercent,
     isAtLimit: used >= max,
     isNearLimit: used < max && usagePercent >= 80
+  };
+}
+
+/**
+ * Evaluasi kuota user sub-akun tenant:
+ * - Starter: maxUsers = 3 (1 cabang)
+ * - Growth: maxUsers = 15 (maks 5 cabang)
+ * - Pro: userQuotaPerBranch = 3 (efektif 3 * max(1, branchCount))
+ */
+export function evaluateUserQuota(params: {
+  usedUsers: number;
+  branchCount: number;
+  maxUsers: number;
+  userQuotaPerBranch: number;
+}): {
+  used: number;
+  max: number;
+  remaining: number;
+  usagePercent: number;
+  isAtLimit: boolean;
+  isNearLimit: boolean;
+  isUnlimited: boolean;
+  perBranchLimit: number;
+} {
+  const used = Math.max(0, Math.floor(Number(params.usedUsers) || 0));
+  const branches = Math.max(1, Math.floor(Number(params.branchCount) || 1));
+  const perBranch = Math.max(0, Math.floor(Number(params.userQuotaPerBranch) || 0));
+  const fixedMax = Math.max(0, Math.floor(Number(params.maxUsers) || 0));
+
+  const effectiveMax = perBranch > 0 ? branches * perBranch : fixedMax;
+  if (effectiveMax <= 0) {
+    return {
+      used,
+      max: 0,
+      remaining: 9999,
+      usagePercent: 0,
+      isAtLimit: false,
+      isNearLimit: false,
+      isUnlimited: true,
+      perBranchLimit: perBranch
+    };
+  }
+
+  const remaining = Math.max(0, effectiveMax - used);
+  const usagePercent = Math.min(100, Math.round((used / effectiveMax) * 100));
+  return {
+    used,
+    max: effectiveMax,
+    remaining,
+    usagePercent,
+    isAtLimit: used >= effectiveMax,
+    isNearLimit: used < effectiveMax && usagePercent >= 80,
+    isUnlimited: false,
+    perBranchLimit: perBranch
   };
 }
 
@@ -176,4 +362,61 @@ export function getInvoiceAgingBadgeMeta(
     return { label: `Menunggak (${daysElapsed} hr)`, tone: "rose", daysElapsed };
   }
   return { label: `Belum Dibayar (${daysElapsed} hr)`, tone: "amber", daysElapsed };
+}
+
+/**
+ * Memastikan target redirect pasca-login tetap berada di path internal yang aman
+ * (mencegah open-redirect ke domain eksternal).
+ */
+export function resolveSafeBillingRedirect(rawRedirect?: string | null, fallback = "/store"): string {
+  const clean = String(rawRedirect || "").trim();
+  if (!clean || !clean.startsWith("/") || clean.startsWith("//") || clean.startsWith("/\\")) {
+    return fallback;
+  }
+  if (clean.startsWith("/console") || clean.startsWith("/store")) {
+    return clean;
+  }
+  return fallback;
+}
+
+export interface TrialRemainingInfo {
+  isExpired: boolean;
+  remainingMs: number;
+  remainingDays: number;
+  remainingHours: number;
+  label: string;
+}
+
+/**
+ * Menghitung sisa waktu masa uji coba gratis (default 3 hari) secara presisi.
+ */
+export function getTrialRemainingInfo(
+  trialEndsAt?: string | Date | null,
+  now: Date = new Date()
+): TrialRemainingInfo {
+  if (!trialEndsAt) {
+    return { isExpired: false, remainingMs: 0, remainingDays: 0, remainingHours: 0, label: "Uji Coba Aktif" };
+  }
+  const endMs = new Date(trialEndsAt).getTime();
+  if (!Number.isFinite(endMs)) {
+    return { isExpired: false, remainingMs: 0, remainingDays: 0, remainingHours: 0, label: "Uji Coba Aktif" };
+  }
+  const diff = endMs - now.getTime();
+  if (diff <= 0) {
+    return { isExpired: true, remainingMs: 0, remainingDays: 0, remainingHours: 0, label: "Masa Uji Coba Berakhir" };
+  }
+  const remainingDays = Math.floor(diff / (24 * 60 * 60 * 1000));
+  const remainingHours = Math.floor((diff % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
+  const label =
+    remainingDays > 0
+      ? `${remainingDays} hari ${remainingHours} jam tersisa`
+      : `${Math.max(1, Math.ceil(diff / (60 * 60 * 1000)))} jam tersisa`;
+
+  return {
+    isExpired: false,
+    remainingMs: diff,
+    remainingDays,
+    remainingHours,
+    label
+  };
 }

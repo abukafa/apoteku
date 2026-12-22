@@ -24,8 +24,8 @@
     </h1>
     <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
       {ctrl.isSuperAdmin
-        ? "Kelola seluruh apotek terdaftar, paket langganan, verifikasi pembayaran, dan Support Mode."
-        : "Kelola status langganan, tagihan, dan akses store apotek Anda."}
+        ? "Status seluruh apotek terdaftar, paket langganan, verifikasi pembayaran, dan Support Mode."
+        : "Status langganan, tagihan, dan akses store apotek Anda."}
     </p>
   </div>
 

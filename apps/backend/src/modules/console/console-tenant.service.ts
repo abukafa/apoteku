@@ -1,9 +1,14 @@
 import { db, schema } from "@apoteku/db";
-import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
-import { calculateMrrFromSubscriptions, getSubscriptionBadgeMeta } from "@apoteku/core";
+import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
+import {
+  calculateMrrFromSubscriptions,
+  calculateSubscriptionPricing,
+  evaluateBranchQuota,
+  evaluateUserQuota,
+  getSubscriptionBadgeMeta,
+  normalizeSubscriptionDiscount
+} from "@apoteku/core";
 import { invalidateTenantStatusCache } from "../../middleware/tenant.js";
-import { createAuthHandoffToken } from "../auth/tenant-host.js";
-import { computeNextPeriodEnd } from "./console-billing.service.js";
 import {
   getConsoleSystemHealth,
   isSuperAdmin,
@@ -22,7 +27,11 @@ export async function getConsoleOverview(actor: ConsoleActor) {
       createdAt: schema.tenants.createdAt,
       status: schema.tenantSubscriptions.status,
       billingCycle: schema.subscriptionPlans.billingCycle,
-      price: schema.subscriptionPlans.price
+      pricingModel: schema.subscriptionPlans.pricingModel,
+      price: schema.subscriptionPlans.price,
+      discountType: schema.tenantSubscriptions.discountType,
+      discountValue: schema.tenantSubscriptions.discountValue,
+      branchCount: sql<number>`(SELECT count(*)::int FROM branches b WHERE b.tenant_id = ${schema.tenants.id})`
     })
     .from(schema.tenants)
     .leftJoin(schema.tenantSubscriptions, eq(schema.tenants.id, schema.tenantSubscriptions.tenantId))
@@ -38,7 +47,11 @@ export async function getConsoleOverview(actor: ConsoleActor) {
     subRows.map((r) => ({
       billingCycle: r.billingCycle || "MONTHLY",
       price: r.price || 0,
-      status: r.status || (r.isActive ? "ACTIVE" : "SUSPENDED")
+      status: r.status || (r.isActive ? "ACTIVE" : "SUSPENDED"),
+      pricingModel: r.pricingModel || "FLAT",
+      branchCount: Number(r.branchCount || 1),
+      discountType: r.discountType || "NONE",
+      discountValue: r.discountValue || 0
     }))
   );
 
@@ -117,15 +130,22 @@ export async function listConsoleTenants(
       planCode: schema.subscriptionPlans.code,
       planName: schema.subscriptionPlans.name,
       billingCycle: schema.subscriptionPlans.billingCycle,
+      pricingModel: schema.subscriptionPlans.pricingModel,
       planPrice: schema.subscriptionPlans.price,
       subscriptionId: schema.tenantSubscriptions.id,
       subscriptionStatus: schema.tenantSubscriptions.status,
       maxBranches: schema.tenantSubscriptions.maxBranches,
+      maxUsers: schema.tenantSubscriptions.maxUsers,
+      userQuotaPerBranch: schema.tenantSubscriptions.userQuotaPerBranch,
+      discountType: schema.tenantSubscriptions.discountType,
+      discountValue: schema.tenantSubscriptions.discountValue,
+      voucherCode: schema.tenantSubscriptions.voucherCode,
+      discountNotes: schema.tenantSubscriptions.discountNotes,
       currentPeriodStart: schema.tenantSubscriptions.currentPeriodStart,
       currentPeriodEnd: schema.tenantSubscriptions.currentPeriodEnd,
       paymentGateway: schema.tenantSubscriptions.paymentGateway,
       branchCount: sql<number>`(SELECT count(*)::int FROM branches b WHERE b.tenant_id = ${schema.tenants.id})`,
-      userCount: sql<number>`(SELECT count(*)::int FROM users u WHERE u.tenant_id = ${schema.tenants.id})`,
+      userCount: sql<number>`(SELECT count(*)::int FROM users u WHERE u.tenant_id = ${schema.tenants.id} AND u.is_active = true)`,
       pendingInvoiceId: sql<string | null>`(
         SELECT bi.id FROM billing_invoices bi
         WHERE bi.tenant_id = ${schema.tenants.id} AND bi.status = 'PENDING_VERIFICATION'
@@ -142,9 +162,28 @@ export async function listConsoleTenants(
   const start = (page - 1) * limit;
   const items = rows.slice(start, start + limit).map((r) => {
     const subStatus = r.subscriptionStatus || (r.isActive ? "ACTIVE" : "SUSPENDED");
+    const effectivePricing = calculateSubscriptionPricing({
+      billingCycle: r.billingCycle || "MONTHLY",
+      unitPrice: r.planPrice || 0,
+      pricingModel: r.pricingModel || "FLAT",
+      branchCount: Number(r.branchCount || 1),
+      discountType: r.discountType || "NONE",
+      discountValue: r.discountValue || 0
+    });
+    const branchQuota = evaluateBranchQuota(Number(r.branchCount || 0), r.maxBranches ?? 1);
+    const userQuota = evaluateUserQuota({
+      usedUsers: Number(r.userCount || 0),
+      branchCount: Number(r.branchCount || 1),
+      maxUsers: Number(r.maxUsers ?? 3),
+      userQuotaPerBranch: Number(r.userQuotaPerBranch ?? 0)
+    });
     return {
       ...r,
       subscriptionStatus: subStatus,
+      discountValue: Number(r.discountValue || 0),
+      effectivePricing,
+      branchQuota,
+      userQuota,
       badge: getSubscriptionBadgeMeta(subStatus),
       displaySubdomain: r.subdomain
         ? `${r.subdomain}.apoteku.id`
@@ -155,7 +194,8 @@ export async function listConsoleTenants(
   const plans = await db
     .select()
     .from(schema.subscriptionPlans)
-    .where(eq(schema.subscriptionPlans.isActive, true));
+    .where(eq(schema.subscriptionPlans.isActive, true))
+    .orderBy(asc(schema.subscriptionPlans.price), asc(schema.subscriptionPlans.name));
 
   return {
     items,
@@ -167,114 +207,6 @@ export async function listConsoleTenants(
   };
 }
 
-export async function createConsoleTenant(
-  actor: ConsoleActor,
-  body: {
-    name: string;
-    subdomain: string;
-    planCode: string;
-    ownerName: string;
-    ownerEmail: string;
-    ownerUsername: string;
-    ownerPassword: string;
-    branchName?: string;
-    phone?: string;
-  }
-) {
-  const cleanSub = body.subdomain
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, "");
-  if (!cleanSub || cleanSub.length < 3) {
-    throw new Error("Subdomain minimal 3 karakter alfanumerik/dash.");
-  }
-
-  const [dup] = await db
-    .select({ id: schema.tenants.id })
-    .from(schema.tenants)
-    .where(sql`LOWER(${schema.tenants.subdomain}) = ${cleanSub}`)
-    .limit(1);
-  if (dup) {
-    throw new Error(`Subdomain "${cleanSub}.apoteku.id" sudah digunakan.`);
-  }
-
-  const [plan] = await db
-    .select()
-    .from(schema.subscriptionPlans)
-    .where(eq(schema.subscriptionPlans.code, body.planCode || "BASIC_MONTHLY"))
-    .limit(1);
-  if (!plan) {
-    throw new Error("Paket langganan tidak ditemukan.");
-  }
-
-  const tenantCode = `APT-${cleanSub.toUpperCase().slice(0, 12)}-${Math.floor(100 + Math.random() * 900)}`;
-  const hashedPassword = await Bun.password.hash(body.ownerPassword || "apoteku123", {
-    algorithm: "bcrypt",
-    cost: 10
-  });
-
-  return await db.transaction(async (tx) => {
-    const [tenant] = await tx
-      .insert(schema.tenants)
-      .values({
-        code: tenantCode,
-        subdomain: cleanSub,
-        name: body.name.trim(),
-        email: body.ownerEmail.trim().toLowerCase(),
-        phone: body.phone?.trim() || null,
-        website: `https://${cleanSub}.apoteku.id`,
-        isActive: true
-      })
-      .returning();
-
-    const [branch] = await tx
-      .insert(schema.branches)
-      .values({
-        tenantId: tenant.id,
-        code: "PST",
-        name: body.branchName?.trim() || `${body.name.trim()} - Pusat`,
-        phone: body.phone?.trim() || null
-      })
-      .returning();
-
-    await tx.insert(schema.users).values({
-      tenantId: tenant.id,
-      branchId: branch.id,
-      username: body.ownerUsername.trim().toLowerCase(),
-      email: body.ownerEmail.trim().toLowerCase(),
-      passwordHash: hashedPassword,
-      fullName: body.ownerName.trim(),
-      role: "OWNER",
-      isActive: true
-    });
-
-    const subStatus = plan.billingCycle === "TRIAL" ? "TRIAL" : "ACTIVE";
-    const periodStart = new Date();
-    const [sub] = await tx
-      .insert(schema.tenantSubscriptions)
-      .values({
-        tenantId: tenant.id,
-        planId: plan.id,
-        status: subStatus,
-        paymentGateway: "MANUAL_QRIS",
-        maxBranches: plan.maxBranches,
-        currentPeriodStart: periodStart,
-        currentPeriodEnd: computeNextPeriodEnd(plan.billingCycle, periodStart)
-      })
-      .returning();
-
-    await tx.insert(schema.platformAuditLogs).values({
-      actorUserId: actor.userId || null,
-      actorRole: actor.role,
-      action: "TENANT_CREATE",
-      targetTenantId: tenant.id,
-      metadata: { subdomain: cleanSub, planCode: plan.code }
-    });
-
-    return { tenant, branch, sub };
-  });
-}
-
 export async function updateConsoleTenant(
   actor: ConsoleActor,
   tenantId: string,
@@ -283,6 +215,12 @@ export async function updateConsoleTenant(
     planCode?: string;
     subscriptionStatus?: string;
     maxBranches?: number;
+    maxUsers?: number;
+    userQuotaPerBranch?: number;
+    discountType?: string;
+    discountValue?: number;
+    voucherCode?: string | null;
+    discountNotes?: string | null;
     isActive?: boolean;
   }
 ) {
@@ -306,14 +244,14 @@ export async function updateConsoleTenant(
         .where(eq(schema.tenants.id, tenantId));
     }
 
-    let planId: string | undefined;
+    let matchedPlan: typeof schema.subscriptionPlans.$inferSelect | undefined;
     if (body.planCode) {
       const [plan] = await tx
         .select()
         .from(schema.subscriptionPlans)
         .where(eq(schema.subscriptionPlans.code, body.planCode))
         .limit(1);
-      if (plan) planId = plan.id;
+      if (plan) matchedPlan = plan;
     }
 
     const [sub] = await tx
@@ -323,12 +261,46 @@ export async function updateConsoleTenant(
       .limit(1);
 
     if (sub) {
+      const hasDiscountPatch =
+        body.discountType !== undefined ||
+        body.discountValue !== undefined ||
+        body.voucherCode !== undefined ||
+        body.discountNotes !== undefined;
+
+      const normDiscount = hasDiscountPatch
+        ? normalizeSubscriptionDiscount({
+            discountType: body.discountType ?? sub.discountType,
+            discountValue: body.discountValue ?? Number(sub.discountValue || 0),
+            voucherCode: body.voucherCode === undefined ? sub.voucherCode : body.voucherCode,
+            discountNotes: body.discountNotes === undefined ? sub.discountNotes : body.discountNotes
+          })
+        : null;
+
       await tx
         .update(schema.tenantSubscriptions)
         .set({
-          ...(planId ? { planId } : {}),
+          ...(matchedPlan
+            ? {
+                planId: matchedPlan.id,
+                maxBranches: matchedPlan.maxBranches,
+                maxUsers: matchedPlan.maxUsers,
+                userQuotaPerBranch: matchedPlan.userQuotaPerBranch
+              }
+            : {}),
           ...(body.subscriptionStatus ? { status: body.subscriptionStatus } : {}),
-          ...(body.maxBranches ? { maxBranches: body.maxBranches } : {}),
+          ...(body.maxBranches !== undefined ? { maxBranches: Math.max(0, Number(body.maxBranches) || 0) } : {}),
+          ...(body.maxUsers !== undefined ? { maxUsers: Math.max(0, Number(body.maxUsers) || 0) } : {}),
+          ...(body.userQuotaPerBranch !== undefined
+            ? { userQuotaPerBranch: Math.max(0, Number(body.userQuotaPerBranch) || 0) }
+            : {}),
+          ...(normDiscount
+            ? {
+                discountType: normDiscount.discountType,
+                discountValue: String(normDiscount.discountValue),
+                voucherCode: normDiscount.voucherCode,
+                discountNotes: normDiscount.discountNotes
+              }
+            : {}),
           updatedAt: new Date()
         })
         .where(eq(schema.tenantSubscriptions.id, sub.id));
@@ -345,78 +317,4 @@ export async function updateConsoleTenant(
 
   invalidateTenantStatusCache(tenantId);
   return { success: true };
-}
-
-export async function createSupportImpersonation(actor: ConsoleActor, tenantId: string) {
-  const [tenant] = await db
-    .select()
-    .from(schema.tenants)
-    .where(eq(schema.tenants.id, tenantId))
-    .limit(1);
-  if (!tenant) {
-    throw new Error("Tenant tidak ditemukan.");
-  }
-
-  let superAdminUser: { id: string; fullName: string; username: string } | undefined;
-  if (actor.userId) {
-    const [act] = await db
-      .select({
-        id: schema.users.id,
-        fullName: schema.users.fullName,
-        username: schema.users.username
-      })
-      .from(schema.users)
-      .where(and(eq(schema.users.id, actor.userId), eq(schema.users.isActive, true)))
-      .limit(1);
-    superAdminUser = act;
-  }
-
-  if (!superAdminUser) {
-    const [fallbackSuper] = await db
-      .select({
-        id: schema.users.id,
-        fullName: schema.users.fullName,
-        username: schema.users.username
-      })
-      .from(schema.users)
-      .where(and(eq(schema.users.role, "SUPERADMIN"), eq(schema.users.isActive, true)))
-      .limit(1);
-    superAdminUser = fallbackSuper;
-  }
-
-  if (!superAdminUser) {
-    throw new Error("Akun Superadmin aktif tidak ditemukan.");
-  }
-
-  const targetSubdomain = tenant.subdomain || tenant.code.toLowerCase();
-  const handoffCode = createAuthHandoffToken({
-    userId: superAdminUser.id,
-    tenantId: tenant.id,
-    targetSubdomain,
-    activeBranchId: "ALL",
-    supportMode: {
-      actorUserId: superAdminUser.id,
-      actorName: superAdminUser.fullName,
-      tenantName: tenant.name,
-      returnUrl: "/console"
-    }
-  });
-
-  await db.insert(schema.platformAuditLogs).values({
-    actorUserId: superAdminUser.id,
-    actorRole: actor.role,
-    action: "IMPERSONATE_ENTER",
-    targetTenantId: tenant.id,
-    metadata: {
-      mode: "SUPERADMIN_OWN_ACCOUNT",
-      actorUsername: superAdminUser.username,
-      subdomain: targetSubdomain
-    }
-  });
-
-  return {
-    handoffCode,
-    targetSubdomain,
-    tenantName: tenant.name
-  };
 }

@@ -14,12 +14,14 @@ export {
   setMaintenanceMode
 } from "./console-health.service.js";
 export {
-  createConsoleTenant,
-  createSupportImpersonation,
   getConsoleOverview,
   listConsoleTenants,
   updateConsoleTenant
 } from "./console-tenant.service.js";
+export {
+  createConsoleTenant,
+  createSupportImpersonation
+} from "./console-provisioning.service.js";
 
 export async function listTenantInvoices(actor: ConsoleActor, tenantId: string) {
   if (!isSuperAdmin(actor)) {
@@ -59,6 +61,8 @@ export async function verifyBillingInvoice(actor: ConsoleActor, invoiceId: strin
     if (inv.subscriptionId) {
       let targetPlanId: string | undefined;
       let targetMaxBranches: number | undefined;
+      let targetMaxUsers: number | undefined;
+      let targetUserQuotaPerBranch: number | undefined;
       let nextPeriodEnd: Date | null | undefined;
 
       if (inv.gatewayRef && inv.gatewayRef.startsWith("PLAN:")) {
@@ -71,6 +75,8 @@ export async function verifyBillingInvoice(actor: ConsoleActor, invoiceId: strin
         if (plan) {
           targetPlanId = plan.id;
           targetMaxBranches = plan.maxBranches;
+          targetMaxUsers = plan.maxUsers;
+          targetUserQuotaPerBranch = plan.userQuotaPerBranch;
           const cycle = String(plan.billingCycle || "").toUpperCase();
           if (cycle === "LIFETIME") {
             nextPeriodEnd = null;
@@ -87,7 +93,11 @@ export async function verifyBillingInvoice(actor: ConsoleActor, invoiceId: strin
         .set({
           status: "ACTIVE",
           ...(targetPlanId ? { planId: targetPlanId } : {}),
-          ...(targetMaxBranches ? { maxBranches: targetMaxBranches } : {}),
+          ...(targetMaxBranches !== undefined ? { maxBranches: targetMaxBranches } : {}),
+          ...(targetMaxUsers !== undefined ? { maxUsers: targetMaxUsers } : {}),
+          ...(targetUserQuotaPerBranch !== undefined
+            ? { userQuotaPerBranch: targetUserQuotaPerBranch }
+            : {}),
           ...(nextPeriodEnd !== undefined
             ? { currentPeriodStart: new Date(), currentPeriodEnd: nextPeriodEnd }
             : {}),

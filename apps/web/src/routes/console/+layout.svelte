@@ -24,6 +24,9 @@
   let isMobileSidebarOpen = $state(false);
   let isDesktopSidebarOpen = $state(true);
   let totalTenants = $state(0);
+  let isExchangingHandoff = $state(
+    typeof window !== "undefined" && Boolean(new URLSearchParams(window.location.search).get("handoff"))
+  );
 
   const isSuperAdmin = $derived(authStore.user?.role === "SUPERADMIN");
 
@@ -36,6 +39,21 @@
   }
 
   onMount(async () => {
+    if (typeof window !== "undefined") {
+      const handoffCode = new URLSearchParams(window.location.search).get("handoff");
+      if (handoffCode) {
+        try {
+          await authStore.exchangeHandoff(handoffCode);
+          const url = new URL(window.location.href);
+          url.searchParams.delete("handoff");
+          url.searchParams.delete("support_mode");
+          window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+        } finally {
+          isExchangingHandoff = false;
+        }
+      }
+    }
+
     const user = authStore.user;
     if (!user) {
       goto("/login");
@@ -77,7 +95,12 @@
   });
 </script>
 
-{#if accessDeniedError}
+{#if isExchangingHandoff}
+  <div class="min-h-screen bg-slate-900 flex flex-col items-center justify-center p-6 text-white">
+    <div class="w-10 h-10 border-4 border-white/20 border-t-emerald-400 rounded-full animate-spin mb-3"></div>
+    <p class="text-xs font-medium text-slate-300">Menyiapkan sesi Console Billing...</p>
+  </div>
+{:else if accessDeniedError}
   <DynamicErrorView zone="console" errorInput={accessDeniedError} />
 {:else if authorized}
   <div class="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans antialiased flex">

@@ -2,6 +2,8 @@ import { Elysia, t } from "elysia";
 import { resolveRequestTenantContext } from "./tenant-host.js";
 import { db, schema } from "@apoteku/db";
 import { eq, or, and, sql } from "drizzle-orm";
+import { assertTenantUserQuota } from "../console/console-quota.service.js";
+import { selfRegisterTenant } from "../console/console-provisioning.service.js";
 import {
   resolveEffectivePermissions,
   type UserRole,
@@ -116,6 +118,13 @@ export const authAccountRoutes = new Elysia({ name: "auth-account-routes" })
           .where(eq(schema.users.tenantId, tenant.id));
 
         const isFirstUser = totalUsers === 0;
+        if (!isFirstUser) {
+          const quotaCheck = await assertTenantUserQuota(tenant.id);
+          if (!quotaCheck.allowed) {
+            set.status = 403;
+            return { success: false, error: quotaCheck.error };
+          }
+        }
         const assignedRole = sanitizeSelfRegisterRole(isFirstUser);
 
         // Tentukan cabang default (validasi UUID & pastikan cabang milik tenant aktif)
@@ -525,6 +534,68 @@ export const authAccountRoutes = new Elysia({ name: "auth-account-routes" })
       detail: {
         tags: ["Auth & Users"],
         summary: "Verifikasi Password untuk Buka Kunci Layar Kasir POS"
+      }
+    }
+  )
+
+  // 1g. SELF-SERVICE TENANT REGISTRATION (Dari Halaman Utama / Belum Login -> Uji Coba 3 Hari & Checkout)
+  .post(
+    "/auth/register-tenant",
+    async ({ body, headers, set }) => {
+      try {
+        const tenantCtx = await resolveRequestTenantContext(
+          headers as Record<string, string | undefined>
+        );
+        if (tenantCtx.status === "tenant_subdomain") {
+          set.status = 403;
+          return {
+            success: false,
+            error: "Pendaftaran apotek baru hanya dapat dilakukan melalui domain utama apoteku.id."
+          };
+        }
+
+        const result = await selfRegisterTenant({
+          pharmacyName: body.pharmacyName,
+          subdomain: body.subdomain,
+          planCode: body.planCode,
+          ownerName: body.ownerName,
+          ownerEmail: body.ownerEmail,
+          ownerUsername: body.ownerUsername,
+          ownerPassword: body.ownerPassword,
+          phone: body.phone
+        });
+
+        return {
+          success: true,
+          message: `Apotek ${result.tenant.name} berhasil didaftarkan! Mengalihkan ke portal apotek Anda...`,
+          data: {
+            tenantId: result.tenant.id,
+            subdomain: result.redirectSubdomain,
+            redirectSubdomain: result.redirectSubdomain,
+            handoffCode: result.handoffCode,
+            selectedPlanCode: result.selectedPlanCode,
+            trialEndsAt: result.sub.currentPeriodEnd
+          }
+        };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Object({
+        pharmacyName: t.String(),
+        subdomain: t.String(),
+        planCode: t.Optional(t.String()),
+        ownerName: t.String(),
+        ownerEmail: t.String(),
+        ownerUsername: t.String(),
+        ownerPassword: t.String(),
+        phone: t.Optional(t.String())
+      }),
+      detail: {
+        tags: ["Auth & Users"],
+        summary: "Pendaftaran Apotek Baru Mandiri (Gratis Trial 3 Hari + Lanjut Pembayaran)"
       }
     }
   );

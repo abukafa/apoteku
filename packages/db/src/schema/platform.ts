@@ -12,20 +12,23 @@ import {
 } from "drizzle-orm/pg-core";
 import { tenants, users } from "./auth.js";
 
-// 1. SUBSCRIPTION PLANS (Paket Langganan SaaS Apoteku)
+// 1. SUBSCRIPTION PLANS (Paket Langganan SaaS Apoteku: Starter, Growth, Pro)
 export const subscriptionPlans = pgTable("subscription_plans", {
   id: uuid("id").defaultRandom().primaryKey(),
-  code: varchar("code", { length: 50 }).notNull().unique(), // FOUNDING_LIFETIME | BASIC_MONTHLY | PREMIUM_ANNUAL | TRIAL_7D
+  code: varchar("code", { length: 50 }).notNull().unique(), // STARTER_MONTHLY | STARTER_ANNUAL | GROWTH_MONTHLY | GROWTH_ANNUAL | PRO_MONTHLY | PRO_ANNUAL
   name: varchar("name", { length: 120 }).notNull(),
-  billingCycle: varchar("billing_cycle", { length: 30 }).notNull(), // LIFETIME | MONTHLY | ANNUAL | TRIAL
+  billingCycle: varchar("billing_cycle", { length: 30 }).notNull(), // MONTHLY | ANNUAL | LIFETIME | TRIAL
+  pricingModel: varchar("pricing_model", { length: 30 }).default("FLAT").notNull(), // FLAT | PER_BRANCH
   price: numeric("price", { precision: 14, scale: 2 }).default("0.00").notNull(),
-  maxBranches: integer("max_branches").default(1).notNull(),
+  maxBranches: integer("max_branches").default(1).notNull(), // <= 0 berarti Unlimited cabang
+  maxUsers: integer("max_users").default(3).notNull(), // <= 0 menggunakan userQuotaPerBranch atau unlimited
+  userQuotaPerBranch: integer("user_quota_per_branch").default(0).notNull(), // > 0 (mis. Pro = 3 sub-akun per cabang)
   trialDays: integer("trial_days").default(0).notNull(),
   isActive: boolean("is_active").default(true).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
 });
 
-// 2. TENANT SUBSCRIPTIONS (Langganan Aktif per Tenant)
+// 2. TENANT SUBSCRIPTIONS (Langganan Aktif per Tenant + Diskon / Voucher)
 export const tenantSubscriptions = pgTable(
   "tenant_subscriptions",
   {
@@ -39,7 +42,13 @@ export const tenantSubscriptions = pgTable(
       .notNull(),
     status: varchar("status", { length: 40 }).default("ACTIVE").notNull(), // ACTIVE | TRIAL | VERIFICATION_PENDING | PAST_DUE | SUSPENDED
     paymentGateway: varchar("payment_gateway", { length: 40 }).default("MANUAL_QRIS").notNull(), // MIDTRANS | XENDIT | MANUAL_QRIS
-    maxBranches: integer("max_branches").default(1).notNull(),
+    maxBranches: integer("max_branches").default(1).notNull(), // <= 0 berarti Unlimited
+    maxUsers: integer("max_users").default(3).notNull(),
+    userQuotaPerBranch: integer("user_quota_per_branch").default(0).notNull(),
+    discountType: varchar("discount_type", { length: 20 }).default("NONE").notNull(), // NONE | PERCENT | FIXED
+    discountValue: numeric("discount_value", { precision: 14, scale: 2 }).default("0.00").notNull(),
+    voucherCode: varchar("voucher_code", { length: 60 }),
+    discountNotes: text("discount_notes"),
     currentPeriodStart: timestamp("current_period_start", { withTimezone: true }).defaultNow().notNull(),
     currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
     autoRenew: boolean("auto_renew").default(true).notNull(),
@@ -61,6 +70,9 @@ export const billingInvoices = pgTable(
       onDelete: "set null"
     }),
     invoiceNo: varchar("invoice_no", { length: 80 }).notNull().unique(),
+    baseAmount: numeric("base_amount", { precision: 14, scale: 2 }).default("0.00").notNull(),
+    discountAmount: numeric("discount_amount", { precision: 14, scale: 2 }).default("0.00").notNull(),
+    voucherCode: varchar("voucher_code", { length: 60 }),
     amount: numeric("amount", { precision: 14, scale: 2 }).default("0.00").notNull(),
     status: varchar("status", { length: 40 }).default("UNPAID").notNull(), // PAID | PENDING_VERIFICATION | UNPAID | EXPIRED
     paymentMethod: varchar("payment_method", { length: 50 }).default("QRIS").notNull(),

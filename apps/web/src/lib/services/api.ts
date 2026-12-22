@@ -103,7 +103,14 @@ function humanizeApiError(
       );
     }
 
-    if (browser && status === 403 && (errorCode === "TENANT_SUSPENDED" || errorCode === "TENANT_INACTIVE")) {
+    if (
+      browser &&
+      status === 403 &&
+      (errorCode === "TENANT_SUSPENDED" ||
+        errorCode === "TENANT_INACTIVE" ||
+        errorCode === "TENANT_TRIAL_EXPIRED" ||
+        errorCode === "TENANT_PAYMENT_REQUIRED")
+    ) {
       window.dispatchEvent(
         new CustomEvent("apoteku:tenant-suspended", {
           detail: { code: errorCode, message: parsed.message || parsed.error }
@@ -815,6 +822,24 @@ export const api = {
         body: JSON.stringify(payload)
       });
     },
+    async getPublicPlans() {
+      return await apiFetch<{ success: boolean; data: any[] }>("/api/auth/plans");
+    },
+    async registerTenant(payload: {
+      pharmacyName: string;
+      subdomain: string;
+      planCode?: string;
+      ownerName: string;
+      ownerEmail: string;
+      ownerUsername: string;
+      ownerPassword: string;
+      phone?: string;
+    }) {
+      return await apiFetch<any>("/api/auth/register-tenant", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    },
     async getDomainInfo(hostOverride?: string) {
       const q = hostOverride ? `?host=${encodeURIComponent(hostOverride)}` : "";
       return await apiFetch<{
@@ -852,7 +877,7 @@ export const api = {
       return await apiFetch<any>("/api/auth/status");
     },
     async me() {
-      return await apiFetch<{ success: boolean; data?: { user: any }; error?: string }>("/api/auth/me");
+      return await apiFetch<{ success: boolean; data?: { user: any; subscription?: any }; error?: string }>("/api/auth/me");
     }
   },
   users: {
@@ -1527,6 +1552,10 @@ export const api = {
       ownerPassword: string;
       branchName?: string;
       phone?: string;
+      discountType?: string;
+      discountValue?: number;
+      voucherCode?: string;
+      discountNotes?: string;
     }) {
       return await apiFetch<{ success: boolean; message?: string; data?: any; error?: string }>(
         "/api/console/tenants",
@@ -1540,11 +1569,31 @@ export const api = {
         planCode?: string;
         subscriptionStatus?: string;
         maxBranches?: number;
+        maxUsers?: number;
+        userQuotaPerBranch?: number;
+        discountType?: string;
+        discountValue?: number;
+        voucherCode?: string | null;
+        discountNotes?: string | null;
         isActive?: boolean;
       }
     ) {
       return await apiFetch<{ success: boolean; message?: string; error?: string }>(
         `/api/console/tenants/${tenantId}`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      );
+    },
+    async updateTenantDiscount(
+      tenantId: string,
+      payload: {
+        discountType: string;
+        discountValue: number;
+        voucherCode?: string | null;
+        discountNotes?: string | null;
+      }
+    ) {
+      return await apiFetch<{ success: boolean; message?: string; data?: any; error?: string }>(
+        `/api/console/tenants/${tenantId}/discount`,
         { method: "PATCH", body: JSON.stringify(payload) }
       );
     },
@@ -1635,8 +1684,11 @@ export const api = {
       code: string;
       name: string;
       billingCycle: string;
+      pricingModel?: string;
       price: number;
       maxBranches: number;
+      maxUsers?: number;
+      userQuotaPerBranch?: number;
       trialDays?: number;
     }) {
       return await apiFetch<{ success: boolean; message?: string; data?: any; error?: string }>(
@@ -1648,8 +1700,11 @@ export const api = {
       planId: string,
       payload: {
         name?: string;
+        pricingModel?: string;
         price?: number;
         maxBranches?: number;
+        maxUsers?: number;
+        userQuotaPerBranch?: number;
         trialDays?: number;
         isActive?: boolean;
       }

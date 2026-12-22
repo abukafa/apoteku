@@ -458,6 +458,20 @@ const MIGRATIONS: SchemaMigration[] = [
           is_active = true;
       `);
     }
+  },
+  {
+    id: "20261222_01_billing_qris_gateway_columns",
+    description: "Tambah kolom QRIS payment gateway (Midtrans/EMVCo) pada tabel billing_invoices",
+    up: async () => {
+      await queryClient.unsafe(`
+        ALTER TABLE billing_invoices
+          ADD COLUMN IF NOT EXISTS gateway_provider varchar(40),
+          ADD COLUMN IF NOT EXISTS gateway_transaction_id varchar(120),
+          ADD COLUMN IF NOT EXISTS qr_string text,
+          ADD COLUMN IF NOT EXISTS qr_url text,
+          ADD COLUMN IF NOT EXISTS qr_expires_at timestamptz;
+      `);
+    }
   }
 ];
 

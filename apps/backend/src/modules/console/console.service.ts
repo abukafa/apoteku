@@ -38,7 +38,15 @@ export async function listTenantInvoices(actor: ConsoleActor, tenantId: string) 
     .orderBy(desc(schema.billingInvoices.createdAt));
 }
 
-export async function verifyBillingInvoice(actor: ConsoleActor, invoiceId: string) {
+export async function activatePaidBillingInvoice(
+  invoiceId: string,
+  opts?: {
+    verifiedBy?: string | null;
+    actorRole?: string;
+    auditAction?: string;
+    metadata?: Record<string, unknown>;
+  }
+) {
   const [inv] = await db
     .select()
     .from(schema.billingInvoices)
@@ -48,13 +56,17 @@ export async function verifyBillingInvoice(actor: ConsoleActor, invoiceId: strin
     throw new Error("Invoice tidak ditemukan.");
   }
 
+  if (inv.status === "PAID") {
+    return { success: true, alreadyPaid: true, invoice: inv };
+  }
+
   await db.transaction(async (tx) => {
     await tx
       .update(schema.billingInvoices)
       .set({
         status: "PAID",
         paidAt: new Date(),
-        verifiedBy: actor.userId || null
+        verifiedBy: opts?.verifiedBy || null
       })
       .where(eq(schema.billingInvoices.id, invoiceId));
 
@@ -107,14 +119,26 @@ export async function verifyBillingInvoice(actor: ConsoleActor, invoiceId: strin
     }
 
     await tx.insert(schema.platformAuditLogs).values({
-      actorUserId: actor.userId || null,
-      actorRole: actor.role,
-      action: "BILLING_VERIFY",
+      actorUserId: opts?.verifiedBy || null,
+      actorRole: opts?.actorRole || "SYSTEM",
+      action: opts?.auditAction || "BILLING_VERIFY",
       targetTenantId: inv.tenantId,
-      metadata: { invoiceId, invoiceNo: inv.invoiceNo }
+      metadata: {
+        invoiceId,
+        invoiceNo: inv.invoiceNo,
+        ...(opts?.metadata || {})
+      }
     });
   });
 
   invalidateTenantStatusCache(inv.tenantId);
-  return { success: true };
+  return { success: true, alreadyPaid: false };
+}
+
+export async function verifyBillingInvoice(actor: ConsoleActor, invoiceId: string) {
+  return activatePaidBillingInvoice(invoiceId, {
+    verifiedBy: actor.userId || null,
+    actorRole: actor.role,
+    auditAction: "BILLING_VERIFY"
+  });
 }

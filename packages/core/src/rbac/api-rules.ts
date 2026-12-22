@@ -38,6 +38,7 @@ export const API_ACCESS_RULES: ApiRule[] = [
   { pathPrefix: "/pos/drafts", requiredPermission: ["pos:access", "pos:checkout", "sales:read"] as const, description: "Ambil daftar draft transaksi kasir" },
   { pathPrefix: "/pos/sync-sales", method: "POST", requiredPermission: "pos:checkout", description: "Sinkronisasi penjualan kasir" },
   { pathPrefix: "/pos/transactions", method: "POST", requiredPermission: "pos:checkout", description: "Submit transaksi penjualan" },
+  { pathPrefix: "/pos/qris", requiredPermission: ["pos:access", "pos:checkout"] as const, description: "Generate dan cek status QRIS dinamis transaksi kasir" },
   { pathPrefix: "/shifts/open", method: "POST", requiredPermission: "pos:shift:open", description: "Buka shift kasir" },
   { pathPrefix: "/shifts/close", method: "POST", requiredPermission: ["pos:shift:close", "finance:cashflow:manage"] as const, description: "Tutup shift kasir" },
   { pathPrefix: "/shifts/reconcile", requiredPermission: ["pos:shift:close", "finance:read", "finance:cashflow:manage"] as const, description: "Rekonsiliasi shift kasir" },

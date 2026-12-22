@@ -77,6 +77,11 @@ export const billingInvoices = pgTable(
     status: varchar("status", { length: 40 }).default("UNPAID").notNull(), // PAID | PENDING_VERIFICATION | UNPAID | EXPIRED
     paymentMethod: varchar("payment_method", { length: 50 }).default("QRIS").notNull(),
     gatewayRef: varchar("gateway_ref", { length: 120 }),
+    gatewayProvider: varchar("gateway_provider", { length: 40 }),
+    gatewayTransactionId: varchar("gateway_transaction_id", { length: 120 }),
+    qrString: text("qr_string"),
+    qrUrl: text("qr_url"),
+    qrExpiresAt: timestamp("qr_expires_at", { withTimezone: true }),
     paidAt: timestamp("paid_at", { withTimezone: true }),
     verifiedBy: uuid("verified_by").references(() => users.id, { onDelete: "set null" }),
     notes: text("notes"),

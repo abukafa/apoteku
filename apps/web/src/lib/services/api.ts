@@ -469,6 +469,25 @@ export const api = {
         method: "POST",
         body: JSON.stringify(payload)
       });
+    },
+    async chargeQris(payload: {
+      branchId?: string;
+      orderId?: string;
+      amount: number;
+      customerName?: string;
+      items?: Array<{ id: string; name: string; price: number; quantity: number }>;
+    }) {
+      return await apiFetch<{ success: boolean; data?: any; error?: string }>("/api/pos/qris/charge", {
+        method: "POST",
+        branchId: payload.branchId,
+        body: JSON.stringify(payload)
+      });
+    },
+    async checkQrisStatus(orderId: string, branchId?: string) {
+      return await apiFetch<{ success: boolean; data?: any; error?: string }>(
+        `/api/pos/qris/${encodeURIComponent(orderId)}/status`,
+        { branchId }
+      );
     }
   },
   media: {
@@ -1739,6 +1758,11 @@ export const api = {
     async getInvoiceQris(invoiceId: string) {
       return await apiFetch<{ success: boolean; data?: any; error?: string }>(
         `/api/console/billing/invoices/${invoiceId}/qris`
+      );
+    },
+    async checkInvoiceStatus(invoiceId: string) {
+      return await apiFetch<{ success: boolean; data?: any; error?: string }>(
+        `/api/console/billing/invoices/${invoiceId}/status`
       );
     }
   }

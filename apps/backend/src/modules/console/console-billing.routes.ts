@@ -10,7 +10,9 @@ import {
   createSubscriptionPlan,
   generateDueRenewalInvoices,
   getInvoiceDynamicQris,
+  handleMidtransWebhook,
   requestPlanUpgrade,
+  syncBillingInvoiceQrisStatus,
   updateQrisBillingConfig,
   updateSubscriptionPlan
 } from "./console-billing.service.js";
@@ -42,13 +44,34 @@ export const consoleBillingRoutes = new Elysia()
     }
   })
 
-  // Webhook stub untuk Midtrans / Xendit (public endpoint)
-  .post("/billing/webhook/:gateway", async ({ params, body }) => {
+  // Webhook payment gateway Midtrans (public endpoint, verifikasi signature SHA-512)
+  .post("/billing/webhook/:gateway", async ({ params, body, set }: any) => {
+    const gw = String(params.gateway || "").trim().toUpperCase();
+    const payload = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+
+    if (gw === "MIDTRANS") {
+      try {
+        const result = await handleMidtransWebhook(payload);
+        return {
+          success: true,
+          gateway: "MIDTRANS",
+          ...result
+        };
+      } catch (err: any) {
+        if (err?.message === "INVALID_MIDTRANS_SIGNATURE") {
+          set.status = 401;
+          return { success: false, error: "Signature webhook Midtrans tidak valid." };
+        }
+        set.status = 400;
+        return { success: false, error: err?.message || "Gagal memproses webhook Midtrans." };
+      }
+    }
+
     return {
       success: true,
       received: true,
-      gateway: String(params.gateway || "").toUpperCase(),
-      payloadKeys: body && typeof body === "object" ? Object.keys(body) : []
+      gateway: gw,
+      payloadKeys: Object.keys(payload)
     };
   })
 
@@ -240,6 +263,19 @@ export const consoleBillingRoutes = new Elysia()
   .get("/billing/invoices/:id/qris", async ({ currentUserId, currentUserRole, tenant, params, set }: any) => {
     try {
       const data = await getInvoiceDynamicQris(
+        toConsoleActor({ currentUserId, currentUserRole, tenant }),
+        params.id
+      );
+      return { success: true, data };
+    } catch (err: any) {
+      set.status = err.message === "FORBIDDEN_TENANT_SCOPE" ? 403 : 400;
+      return { success: false, error: err.message };
+    }
+  })
+
+  .get("/billing/invoices/:id/status", async ({ currentUserId, currentUserRole, tenant, params, set }: any) => {
+    try {
+      const data = await syncBillingInvoiceQrisStatus(
         toConsoleActor({ currentUserId, currentUserRole, tenant }),
         params.id
       );

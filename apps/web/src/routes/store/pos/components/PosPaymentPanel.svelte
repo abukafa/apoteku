@@ -1,5 +1,7 @@
 <script lang="ts">
-    import NumberInput from "$lib/components/ui/NumberInput.svelte";
+  import QRCode from "qrcode";
+  import NumberInput from "$lib/components/ui/NumberInput.svelte";
+  import { alertStore } from "$lib/stores/alertStore.svelte";
   import type { PaymentMethod, Customer, CartItem, PriceTier } from "../types";
   import { formatTime } from "../utils";
 
@@ -15,6 +17,12 @@
     qrisRef = "",
     qrisCountdown = 0,
     qrisStatus = "WAITING",
+    qrisQrString = "",
+    qrisQrImageUrl = "",
+    qrisProvider = "SIMULATION",
+    qrisMode = "UNCONFIGURED",
+    qrisLoading = false,
+    qrisChecking = false,
     tempoDueDate = $bindable(""),
     tempoDownPayment = $bindable(0),
     selectedCustomer = null,
@@ -38,6 +46,7 @@
     onCheckoutSubmit,
     onInitQris,
     onSimulateQrisSuccess,
+    onCheckQrisStatus = () => {},
     onFocusSearchInput
   }: {
     isPaymentPanelVisible?: boolean;
@@ -51,6 +60,12 @@
     qrisRef?: string;
     qrisCountdown?: number;
     qrisStatus?: string;
+    qrisQrString?: string;
+    qrisQrImageUrl?: string;
+    qrisProvider?: string;
+    qrisMode?: string;
+    qrisLoading?: boolean;
+    qrisChecking?: boolean;
     tempoDueDate?: string;
     tempoDownPayment?: number;
     selectedCustomer?: Customer | null;
@@ -72,10 +87,47 @@
     courierName?: string;
     isTaxApplied?: boolean;
     onCheckoutSubmit: () => void;
-    onInitQris: () => void;
+    onInitQris: (force?: boolean) => void;
     onSimulateQrisSuccess: () => void;
+    onCheckQrisStatus?: () => void;
     onFocusSearchInput: () => void;
   } = $props();
+
+  let qrisQrDataUrl = $state("");
+  let qrisImgLoadError = $state(false);
+
+  $effect(() => {
+    qrisImgLoadError = false;
+    if (selectedPaymentMethod === "QRIS" && qrisQrString) {
+      QRCode.toDataURL(qrisQrString, { width: 192, margin: 1 })
+        .then((url) => {
+          qrisQrDataUrl = url;
+        })
+        .catch(() => {
+          qrisQrDataUrl = "";
+        });
+    } else {
+      qrisQrDataUrl = "";
+    }
+  });
+
+  const displayPosQrSrc = $derived((!qrisImgLoadError && qrisQrImageUrl) ? qrisQrImageUrl : qrisQrDataUrl);
+
+  function copyPosQrUrl() {
+    if (!qrisQrImageUrl || typeof navigator === "undefined") return;
+    navigator.clipboard.writeText(qrisQrImageUrl);
+    alertStore.toast(
+      "Tempel URL ini ke kotak QR Code Image URL di simulator.sandbox.midtrans.com.",
+      "success",
+      "URL QR Simulator Disalin"
+    );
+  }
+
+  function copyPosQrisString() {
+    if (!qrisQrString || typeof navigator === "undefined") return;
+    navigator.clipboard.writeText(qrisQrString);
+    alertStore.toast("String EMVCo QRIS POS disalin.", "success", "QRIS Disalin");
+  }
 </script>
 
 <!-- BOTTOM SUMMARIES & IN-PLACE PAYMENT PANEL (ZERO MODAL) -->
@@ -170,26 +222,112 @@
         </span>
       </div>
     {:else if selectedPaymentMethod === "QRIS"}
-      <div class="grid grid-cols-12 gap-2 items-center">
+      <div class="grid grid-cols-12 gap-2 items-start">
         <div class="col-span-3"></div>
         <div class="col-span-9">
-          <div class="p-2 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-between text-xs">
-            <div>
-              <div class="font-bold text-blue-900">QRIS Dinamis: {qrisRef}</div>
-              <div class="text-[10px] text-blue-700">Waktu: {formatTime(qrisCountdown)} &bull; Status: {qrisStatus}</div>
+          <div class="p-2.5 rounded-lg bg-blue-50/90 border border-blue-200 text-xs space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-bold text-blue-900 flex items-center gap-1.5 flex-wrap">
+                  <span>QRIS: {qrisRef || "-"}</span>
+                  {#if qrisProvider === "MIDTRANS"}
+                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-800">
+                      Midtrans {qrisMode === "SANDBOX" ? "Sandbox" : "Live"}
+                    </span>
+                  {:else}
+                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-200 text-slate-700">
+                      Simulasi
+                    </span>
+                  {/if}
+                </div>
+                <div class="text-[10px] text-blue-700">
+                  Waktu: {formatTime(qrisCountdown)} &bull; Status: {qrisStatus}
+                </div>
+              </div>
+              {#if qrisStatus === "WAITING"}
+                <div class="flex items-center gap-1 shrink-0">
+                  {#if qrisProvider === "MIDTRANS"}
+                    <button
+                      type="button"
+                      disabled={qrisChecking}
+                      onclick={onCheckQrisStatus}
+                      class="px-2 py-1 rounded bg-white border border-blue-300 hover:bg-blue-100 text-blue-800 font-bold text-[10px] cursor-pointer disabled:opacity-50"
+                    >
+                      {qrisChecking ? "Cek..." : "Cek Status"}
+                    </button>
+                  {/if}
+                  <button
+                    type="button"
+                    onclick={onSimulateQrisSuccess}
+                    class="px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white font-bold text-[10px] cursor-pointer"
+                  >
+                    {qrisProvider === "MIDTRANS" ? "Tandai Lunas" : "Simulasi Berhasil"}
+                  </button>
+                </div>
+              {:else if qrisStatus === "PAID"}
+                <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px] shrink-0">
+                  Lunas
+                </span>
+              {:else}
+                <button
+                  type="button"
+                  onclick={() => onInitQris(true)}
+                  class="px-2 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10px] cursor-pointer shrink-0"
+                >
+                  Buat Ulang QR
+                </button>
+              {/if}
             </div>
-            {#if qrisStatus === "WAITING"}
-              <button
-                type="button"
-                onclick={onSimulateQrisSuccess}
-                class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white font-bold text-[10px] cursor-pointer"
-              >
-                Simulasi Berhasil
-              </button>
-            {:else}
-              <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">
-                Lunas
-              </span>
+
+            {#if qrisLoading}
+              <div class="text-[11px] text-blue-700 py-2 text-center">Membuat QRIS Dinamis...</div>
+            {:else if displayPosQrSrc}
+              <div class="flex items-center gap-3 pt-1 border-t border-blue-200/70">
+                <img
+                  src={displayPosQrSrc}
+                  alt="QRIS POS Dinamis"
+                  onerror={() => {
+                    qrisImgLoadError = true;
+                  }}
+                  class="w-24 h-24 rounded-md border border-blue-200 bg-white p-1 shrink-0 object-contain"
+                />
+                <div class="text-[10px] text-blue-800 space-y-1.5 min-w-0">
+                  <p class="leading-snug">
+                    {qrisProvider === "MIDTRANS"
+                      ? "Scan QR menggunakan e-wallet atau cek status otomatis tiap 3 detik."
+                      : "Mode fallback/offline. Klik Simulasi Berhasil setelah menerima pembayaran."}
+                  </p>
+                  <div class="flex flex-wrap gap-1.5">
+                    {#if qrisQrImageUrl}
+                      <button
+                        type="button"
+                        onclick={copyPosQrUrl}
+                        class="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-900 font-semibold text-[10px] cursor-pointer"
+                      >
+                        Salin URL QR (Simulator)
+                      </button>
+                    {/if}
+                    {#if qrisQrString}
+                      <button
+                        type="button"
+                        onclick={copyPosQrisString}
+                        class="px-2 py-0.5 rounded bg-white border border-blue-200 hover:bg-blue-100 text-blue-800 font-semibold text-[10px] cursor-pointer"
+                      >
+                        Salin String QRIS
+                      </button>
+                    {/if}
+                    {#if qrisStatus === "WAITING"}
+                      <button
+                        type="button"
+                        onclick={() => onInitQris(true)}
+                        class="px-2 py-0.5 rounded bg-white border border-blue-200 hover:bg-blue-100 text-blue-700 font-semibold text-[10px] cursor-pointer"
+                      >
+                        Muat Ulang QR
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+              </div>
             {/if}
           </div>
         </div>

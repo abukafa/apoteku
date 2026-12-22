@@ -109,8 +109,18 @@ export class PosState {
   tempoDueDate = $state("");
   tempoDownPayment = $state(0);
   qrisRef = $state("");
-  qrisCountdown = $state(180);
+  qrisOrderId = $state("");
+  qrisQrString = $state("");
+  qrisQrImageUrl = $state("");
+  qrisProvider = $state<"MIDTRANS" | "SIMULATION">("SIMULATION");
+  qrisMode = $state("UNCONFIGURED");
+  qrisAmount = $state(0);
+  qrisLoading = $state(false);
+  qrisChecking = $state(false);
+  qrisCountdown = $state(900);
   qrisStatus = $state("WAITING");
+  private qrisCountdownTimer: ReturnType<typeof setInterval> | null = null;
+  private qrisPollTimer: ReturnType<typeof setInterval> | null = null;
 
   // Held & Autosave
   heldCarts = $state<HeldCart[]>([]);
@@ -511,6 +521,7 @@ export class PosState {
     this.deliveryRecipientPhone = "";
     this.tempoDueDate = "";
     this.selectedPaymentMethod = "CASH";
+    this.resetQrisState();
     this.shippingCost = 0;
     this.isTaxApplied = false;
     this.serviceFee = 0;
@@ -1208,7 +1219,184 @@ export class PosState {
     }
   }
 
+  stopQrisSessionTimers() {
+    if (this.qrisCountdownTimer) {
+      clearInterval(this.qrisCountdownTimer);
+      this.qrisCountdownTimer = null;
+    }
+    if (this.qrisPollTimer) {
+      clearInterval(this.qrisPollTimer);
+      this.qrisPollTimer = null;
+    }
+  }
+
+  resetQrisState() {
+    this.stopQrisSessionTimers();
+    this.qrisRef = "";
+    this.qrisOrderId = "";
+    this.qrisQrString = "";
+    this.qrisQrImageUrl = "";
+    this.qrisProvider = "SIMULATION";
+    this.qrisMode = "UNCONFIGURED";
+    this.qrisAmount = 0;
+    this.qrisLoading = false;
+    this.qrisChecking = false;
+    this.qrisCountdown = 900;
+    this.qrisStatus = "WAITING";
+  }
+
+  async initQrisPayment(forceRegenerate = false) {
+    const grandTotal = Math.round(Number(this.totals?.grandTotal || 0));
+    if (grandTotal <= 0) {
+      this.resetQrisState();
+      return;
+    }
+
+    if (
+      !forceRegenerate &&
+      this.qrisOrderId &&
+      this.qrisAmount === grandTotal &&
+      this.qrisStatus === "WAITING" &&
+      this.qrisCountdown > 30
+    ) {
+      return;
+    }
+
+    this.stopQrisSessionTimers();
+    this.qrisStatus = "WAITING";
+    this.qrisAmount = grandTotal;
+
+    if (!networkStore.effectiveOnline) {
+      const localOrderId = `POS-OFF-${Date.now().toString(36).toUpperCase()}`;
+      this.qrisOrderId = localOrderId;
+      this.qrisRef = localOrderId;
+      this.qrisProvider = "SIMULATION";
+      this.qrisMode = "UNCONFIGURED";
+      this.qrisQrString = `APOTEKU-POS|${localOrderId}|IDR${grandTotal}`;
+      this.qrisQrImageUrl = "";
+      this.qrisCountdown = 900;
+      this.startQrisCountdownTimer();
+      return;
+    }
+
+    this.qrisLoading = true;
+    try {
+      const activeItems = this.cart
+        .filter((i) => !i.isVoided && i.quantity > 0)
+        .map((i) => ({
+          id: String(i.productId || i.id).slice(0, 50),
+          name: String(i.name || "Produk Apotek").slice(0, 50),
+          price: Math.max(1, Math.round(Number(i.unitPrice || 1))),
+          quantity: Math.max(1, Math.round(Number(i.quantity || 1)))
+        }));
+
+      const res = await api.pos.chargeQris({
+        branchId: this.selectedBranchId,
+        amount: grandTotal,
+        customerName: this.patientName || "Pelanggan Umum",
+        items: activeItems.length > 0 ? activeItems : undefined
+      });
+
+      if (res?.success && res.data) {
+        const d = res.data;
+        this.qrisOrderId = d.orderId;
+        this.qrisRef = d.orderId;
+        this.qrisQrString = d.qrString || "";
+        this.qrisQrImageUrl = d.qrImageUrl || "";
+        this.qrisProvider = d.provider === "MIDTRANS" ? "MIDTRANS" : "SIMULATION";
+        this.qrisMode = d.mode || "UNCONFIGURED";
+        this.qrisCountdown = d.expiresAt
+          ? Math.max(30, Math.floor((new Date(d.expiresAt).getTime() - Date.now()) / 1000))
+          : 900;
+        this.qrisStatus = d.normalizedStatus === "PAID" ? "PAID" : "WAITING";
+
+        this.startQrisCountdownTimer();
+        if (this.qrisProvider === "MIDTRANS" && this.qrisStatus !== "PAID") {
+          this.qrisPollTimer = setInterval(() => {
+            void this.checkQrisPaymentStatus(true);
+          }, 3000);
+        }
+      } else {
+        throw new Error(res?.error || "Gagal membuat QRIS.");
+      }
+    } catch (err: any) {
+      const fallbackId = `POS-SIM-${Date.now().toString(36).toUpperCase()}`;
+      this.qrisOrderId = fallbackId;
+      this.qrisRef = fallbackId;
+      this.qrisProvider = "SIMULATION";
+      this.qrisMode = "UNCONFIGURED";
+      this.qrisQrString = `APOTEKU-POS|${fallbackId}|IDR${grandTotal}`;
+      this.qrisQrImageUrl = "";
+      this.qrisCountdown = 900;
+      this.startQrisCountdownTimer();
+      alertStore.toast(err?.message || "Gateway QRIS offline, memakai mode simulasi.", "warning", "Fallback QRIS");
+    } finally {
+      this.qrisLoading = false;
+    }
+  }
+
+  private startQrisCountdownTimer() {
+    if (this.qrisCountdownTimer) clearInterval(this.qrisCountdownTimer);
+    this.qrisCountdownTimer = setInterval(() => {
+      if (this.qrisCountdown > 0) {
+        this.qrisCountdown -= 1;
+      } else {
+        this.stopQrisSessionTimers();
+      }
+    }, 1000);
+  }
+
+  async checkQrisPaymentStatus(silent = false) {
+    if (
+      !this.qrisOrderId ||
+      this.qrisChecking ||
+      this.qrisStatus === "PAID" ||
+      this.selectedPaymentMethod !== "QRIS"
+    ) {
+      return;
+    }
+
+    this.qrisChecking = true;
+    try {
+      const res = await api.pos.checkQrisStatus(this.qrisOrderId, this.selectedBranchId);
+      if (res?.success && res.data?.paid) {
+        this.qrisStatus = "PAID";
+        this.stopQrisSessionTimers();
+        playBeep(true);
+        alertStore.toast("Pembayaran QRIS terkonfirmasi lunas!", "success", "QRIS Lunas");
+        if (this.cart.some((i) => !i.isVoided && i.quantity > 0) && !this.isCompletingCheckout) {
+          await this.handleCheckoutSubmit();
+        }
+      } else if (res?.success && (res.data?.status === "EXPIRED" || res.data?.status === "FAILED")) {
+        this.stopQrisSessionTimers();
+        this.qrisStatus = res.data.status;
+        if (!silent) {
+          alertStore.warning("QRIS Kadaluarsa", "Silakan buat ulang kode QRIS baru.");
+        }
+      } else if (!silent) {
+        alertStore.toast(
+          `Status Midtrans: ${res?.data?.transactionStatus || "pending"}`,
+          "info",
+          "Menunggu Pembayaran"
+        );
+      }
+    } catch (err: any) {
+      if (!silent) {
+        alertStore.toast(err?.message || "Gagal cek status QRIS.", "warning", "Cek Status QRIS");
+      }
+    } finally {
+      this.qrisChecking = false;
+    }
+  }
+
+  markQrisManualPaid() {
+    this.qrisStatus = "PAID";
+    this.stopQrisSessionTimers();
+    alertStore.toast("Pembayaran QRIS ditandai lunas.", "success", "QRIS Terkonfirmasi");
+  }
+
   disposeRealtime() {
+    this.stopQrisSessionTimers();
     if (this.deltaSyncTimer) {
       clearTimeout(this.deltaSyncTimer);
       this.deltaSyncTimer = null;

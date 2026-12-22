@@ -479,6 +479,12 @@
     qrisRef={pos.qrisRef}
     qrisCountdown={pos.qrisCountdown}
     qrisStatus={pos.qrisStatus}
+    qrisQrString={pos.qrisQrString}
+    qrisQrImageUrl={pos.qrisQrImageUrl}
+    qrisProvider={pos.qrisProvider}
+    qrisMode={pos.qrisMode}
+    qrisLoading={pos.qrisLoading}
+    qrisChecking={pos.qrisChecking}
     bind:tempoDueDate={pos.tempoDueDate}
     bind:tempoDownPayment={pos.tempoDownPayment}
     selectedCustomer={pos.selectedCustomer}
@@ -494,13 +500,14 @@
     courierName={pos.courierName}
     bind:isTaxApplied={pos.isTaxApplied}
     onCheckoutSubmit={() => pos.handleCheckoutSubmit()}
-    onInitQris={() => {
-      pos.qrisRef = "QR-" + Math.floor(100000 + Math.random() * 900000);
-      pos.qrisCountdown = 180;
-      pos.qrisStatus = "WAITING";
+    onInitQris={(force = false) => {
+      void pos.initQrisPayment(force);
+    }}
+    onCheckQrisStatus={() => {
+      void pos.checkQrisPaymentStatus(false);
     }}
     onSimulateQrisSuccess={() => {
-      pos.qrisStatus = "PAID";
+      pos.markQrisManualPaid();
       pos.handleCheckoutSubmit();
     }}
     onFocusSearchInput={() => pos.focusSearchInput()}

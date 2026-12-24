@@ -19,6 +19,7 @@
   import { resolveDomainContextWithFallback, type ResolvedDomainInfo } from "$lib/stores/domainCache";
   import { api } from "$lib/services/api";
   import BlockedSubdomainScreen from "$lib/components/ui/BlockedSubdomainScreen.svelte";
+  import PwaInstallPrompt from "$lib/components/ui/PwaInstallPrompt.svelte";
   import RegisterForm from "./RegisterForm.svelte";
   import TenantRegisterForm from "./TenantRegisterForm.svelte";
 
@@ -513,6 +514,10 @@
       />
     {/if}
   </div>
+
+  {#if isSubdomainTenant}
+    <PwaInstallPrompt variant="login-card" />
+  {/if}
 
   <div class="relative z-10 mt-6 text-center text-xs text-white/70">
     <div>&copy; 2026 {domainInfo.isRootDomain ? "apoteku.id" : domainInfo.pharmacyName} &bull; Powered by <a href="http://semangkamedia.github.io" target="_blank" class="text-blue-400 hover:underline">Semangkamedia</a></div>

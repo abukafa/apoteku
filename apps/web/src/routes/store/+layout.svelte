@@ -11,6 +11,7 @@
   import BlockedSubdomainScreen from "$lib/components/ui/BlockedSubdomainScreen.svelte";
   import OfflineRestrictedScreen from "$lib/components/ui/OfflineRestrictedScreen.svelte";
   import DynamicErrorView from "$lib/components/ui/DynamicErrorView.svelte";
+  import PwaInstallPrompt from "$lib/components/ui/PwaInstallPrompt.svelte";
   import { systemErrorStore } from "$lib/stores/systemErrorStore.svelte";
   import { networkStore } from "$lib/stores/networkStore.svelte";
   import { preSyncOfflineReadSnapshots } from "$lib/stores/readSnapshotCache";
@@ -287,6 +288,8 @@
         onToggleMobileMenu={() => (isMobileOpen = !isMobileOpen)}
         isSidebarOpen={isDesktopOpen}
       />
+
+      <PwaInstallPrompt variant="banner" />
 
       {#if authStore.subscriptionInfo?.status === "TRIAL" && authStore.subscriptionInfo?.trialInfo && authStore.user?.role !== "SUPERADMIN"}
         {@const tInfo = authStore.subscriptionInfo.trialInfo}

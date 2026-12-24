@@ -9,41 +9,65 @@ const sw = self as unknown as ServiceWorkerGlobalScope;
 
 const CACHE_NAME = `apoteku-shell-${version}`;
 const MEDIA_CACHE_NAME = "apoteku-media-v1";
-const VALID_FILES = files.filter((f) => !f.split("/").some((seg) => seg.startsWith(".")));
+const VALID_FILES = files.filter(
+  (f) => !f.split("/").some((seg) => seg.startsWith(".")) && !f.startsWith("/img/mockup/")
+);
 const STATIC_ASSETS = new Set([...build, ...VALID_FILES]);
-const SHELL_ROUTES = [
-  "/",
-  "/login",
-  "/store",
-  "/store/pos",
-  "/store/penjualan",
-  "/store/stok",
-  "/store/pelayanan",
-  "/store/stok/opname",
-  "/store/pengaturan",
-  "/store/manual"
-];
+
+function isTenantSubdomain(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (!host || host === "localhost" || host === "127.0.0.1") return false;
+  if (host.endsWith(".localhost")) {
+    return host.split(".").length >= 2 && host !== "www.localhost";
+  }
+  const parts = host.split(".");
+  return parts.length >= 3 && parts[0] !== "www";
+}
+
+function isOfflineEligiblePath(pathname: string, hostname: string): boolean {
+  if (pathname === "/store" || pathname.startsWith("/store/")) return true;
+  if (isTenantSubdomain(hostname) && (pathname === "/login" || pathname === "/login/")) return true;
+  return false;
+}
+
+function getReferrerPathname(referrer: string, origin: string): string | null {
+  if (!referrer) return null;
+  try {
+    const refUrl = new URL(referrer);
+    if (refUrl.origin !== origin) return null;
+    return refUrl.pathname;
+  } catch {
+    return null;
+  }
+}
+
+const SHELL_ROUTES = isTenantSubdomain(sw.location.hostname)
+  ? ["/login", "/store", "/store/pos"]
+  : ["/store", "/store/pos"];
 
 sw.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
-      const cache = await caches.open(CACHE_NAME);
-      const urlsToCache = Array.from(new Set([...STATIC_ASSETS, ...SHELL_ROUTES]));
+      // Hanya pre-cache aset & shell saat SW terpasang di subdomain tenant agar root domain tidak memakan memori
+      if (isTenantSubdomain(sw.location.hostname)) {
+        const cache = await caches.open(CACHE_NAME);
+        const urlsToCache = Array.from(new Set([...STATIC_ASSETS, ...SHELL_ROUTES]));
 
-      // Cache per-URL secara toleran agar 1 file 404/gagal tidak menggagalkan seluruh instalasi SW
-      await Promise.allSettled(
-        urlsToCache.map(async (route) => {
-          try {
-            const req = new Request(route, { credentials: "same-origin" });
-            const res = await fetch(req);
-            if (res.ok) {
-              await cache.put(req, res);
+        // Cache per-URL secara toleran agar 1 file 404/gagal tidak menggagalkan seluruh instalasi SW
+        await Promise.allSettled(
+          urlsToCache.map(async (route) => {
+            try {
+              const req = new Request(route, { credentials: "same-origin" });
+              const res = await fetch(req);
+              if (res.ok) {
+                await cache.put(req, res);
+              }
+            } catch {
+              // Abaikan error per-file saat preload
             }
-          } catch {
-            // Abaikan error per-file saat preload
-          }
-        })
-      );
+          })
+        );
+      }
       await sw.skipWaiting();
     })()
   );
@@ -116,10 +140,18 @@ sw.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 1. Aset statis build & public files -> Cache-First (termasuk normalisasi path relatif _app/immutable pada rute bersarang)
+  const refPath = getReferrerPathname(request.referrer, url.origin);
+  const isEligibleContext =
+    isOfflineEligiblePath(url.pathname, url.hostname) ||
+    (refPath !== null && isOfflineEligiblePath(refPath, url.hostname));
+
+  // 1. Aset statis build & public files -> Cache-First (hanya untuk konteks /store/* & <tenant>.domain/login/)
   const immutableMatch = url.pathname.match(/(\/_app\/immutable\/.*)$/);
   const staticPath = immutableMatch ? immutableMatch[1] : url.pathname;
   if (STATIC_ASSETS.has(staticPath)) {
+    if (!isEligibleContext && !isTenantSubdomain(url.hostname)) {
+      return;
+    }
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
@@ -136,11 +168,9 @@ sw.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 2. Navigasi halaman HTML -> Network-First dengan fallback App Shell (khusus /store/*, /, /login)
+  // 2. Navigasi halaman HTML -> Network-First dengan fallback App Shell (khusus /store/* & <tenant>.domain/login/)
   if (request.mode === "navigate") {
-    const isOfflineSupportedShell =
-      url.pathname.startsWith("/store") || url.pathname === "/" || url.pathname === "/login";
-    if (!isOfflineSupportedShell) {
+    if (!isOfflineEligiblePath(url.pathname, url.hostname)) {
       return;
     }
     const buildAbsoluteShellFallback = async (cachedRes: Response): Promise<Response> => {
@@ -173,14 +203,14 @@ sw.addEventListener("fetch", (event) => {
 
           if (url.pathname.startsWith("/store")) {
             const storeFallback =
-              (await cache.match("/store/pos")) ||
-              (await cache.match("/store")) ||
-              (await cache.match("/"));
+              (await cache.match("/store/pos")) || (await cache.match("/store"));
             if (storeFallback) return buildAbsoluteShellFallback(storeFallback);
           }
 
-          const rootFallback = await cache.match("/");
-          if (rootFallback) return buildAbsoluteShellFallback(rootFallback);
+          if (isTenantSubdomain(url.hostname) && url.pathname.startsWith("/login")) {
+            const loginFallback = await cache.match("/login");
+            if (loginFallback) return buildAbsoluteShellFallback(loginFallback);
+          }
 
           return new Response(
             "<!doctype html><html lang='id'><body><h3>Mode Offline</h3><p>Aplikasi belum ter-cache. Hubungkan internet sekali lalu muat ulang halaman.</p></body></html>",
@@ -192,7 +222,10 @@ sw.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 3. Sub-aset SvelteKit dinamis / __data.json lainnya -> Network-First fallback cache
+  // 3. Sub-aset SvelteKit dinamis / __data.json lainnya -> hanya cache untuk /store/* & <tenant>.domain/login/
+  if (!isEligibleContext) {
+    return;
+  }
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE_NAME);

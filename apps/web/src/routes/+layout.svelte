@@ -5,6 +5,7 @@
   import "../app.css";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import { systemErrorStore } from "$lib/stores/systemErrorStore.svelte";
+  import { pwaInstallStore } from "$lib/stores/pwaInstallStore.svelte";
   import AlertHost from "$lib/components/ui/AlertHost.svelte";
   import DynamicErrorView from "$lib/components/ui/DynamicErrorView.svelte";
 
@@ -16,10 +17,12 @@
 
   afterNavigate(() => {
     systemErrorStore.clear(false);
+    pwaInstallStore.maybeNotifyEligibleToast($page.url.pathname);
   });
 
   onMount(() => {
     tenantStore.fetchTenant();
+    pwaInstallStore.init();
   });
 </script>
 

@@ -63,7 +63,7 @@
   }
 </script>
 
-<form onsubmit={onSubmit} class="bg-white rounded-xl border border-slate-200/90 p-5 shadow-sm max-w-3xl space-y-5 text-xs">
+<form onsubmit={onSubmit} class="bg-white rounded-xl border border-slate-200/90 p-5 shadow-sm space-y-5 text-xs">
   <div>
     <h2 class="text-sm font-bold text-slate-900">Konfigurasi Pembayaran Multi-Channel, QRIS &amp; Auto-Billing</h2>
     <p class="text-[11px] text-slate-500 mt-0.5">

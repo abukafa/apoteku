@@ -12,9 +12,17 @@
     busyId: string | null;
     highlightedPlanCode?: string | null;
     onUpgradePlan: (plan: ConsolePlan) => void;
+    onCancelScheduledDowngrade?: () => void;
   }
 
-  let { currentSub, plans, busyId, highlightedPlanCode = null, onUpgradePlan }: Props = $props();
+  let {
+    currentSub,
+    plans,
+    busyId,
+    highlightedPlanCode = null,
+    onUpgradePlan,
+    onCancelScheduledDowngrade
+  }: Props = $props();
 
   const subBadge = $derived(getSubscriptionBadgeMeta(currentSub?.status || "ACTIVE"));
 
@@ -85,4 +93,23 @@
     {highlightedPlanCode}
     onSelectPlan={handleSelectPlan}
   />
+
+  {#if currentSub?.scheduledPlanId}
+    <div class="rounded-xl bg-amber-50 border border-amber-200 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div class="text-amber-900">
+        <strong>Jadwal Perubahan Paket:</strong> Setelah masa aktif saat ini berakhir
+        {currentSub.currentPeriodEnd ? ` (${new Date(currentSub.currentPeriodEnd).toLocaleDateString("id-ID")})` : ""},
+        langganan akan beralih ke <strong>{currentSub.scheduledPlanName || "Paket Baru"}</strong>.
+      </div>
+      {#if onCancelScheduledDowngrade}
+        <button
+          type="button"
+          onclick={onCancelScheduledDowngrade}
+          class="px-3 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-bold text-[11px]"
+        >
+          Batalkan Jadwal
+        </button>
+      {/if}
+    </div>
+  {/if}
 </div>

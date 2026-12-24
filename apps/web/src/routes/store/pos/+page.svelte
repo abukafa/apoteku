@@ -477,10 +477,16 @@
     bind:cashPaid={pos.cashPaid}
     changeAmount={pos.changeAmount}
     qrisRef={pos.qrisRef}
+    qrisChannel={pos.qrisChannel}
     qrisCountdown={pos.qrisCountdown}
     qrisStatus={pos.qrisStatus}
     qrisQrString={pos.qrisQrString}
     qrisQrImageUrl={pos.qrisQrImageUrl}
+    qrisDeeplinkUrl={pos.qrisDeeplinkUrl}
+    qrisBankName={pos.qrisBankName}
+    qrisVaNumber={pos.qrisVaNumber}
+    qrisBillerCode={pos.qrisBillerCode}
+    qrisBillKey={pos.qrisBillKey}
     qrisProvider={pos.qrisProvider}
     qrisMode={pos.qrisMode}
     qrisLoading={pos.qrisLoading}
@@ -502,6 +508,9 @@
     onCheckoutSubmit={() => pos.handleCheckoutSubmit()}
     onInitQris={(force = false) => {
       void pos.initQrisPayment(force);
+    }}
+    onSwitchDigitalChannel={(channel) => {
+      void pos.switchDigitalPaymentChannel(channel);
     }}
     onCheckQrisStatus={() => {
       void pos.checkQrisPaymentStatus(false);

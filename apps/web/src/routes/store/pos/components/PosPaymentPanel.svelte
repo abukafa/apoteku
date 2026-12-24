@@ -15,10 +15,16 @@
     cashPaid = $bindable(0),
     changeAmount = 0,
     qrisRef = "",
+    qrisChannel = "QRIS",
     qrisCountdown = 0,
     qrisStatus = "WAITING",
     qrisQrString = "",
     qrisQrImageUrl = "",
+    qrisDeeplinkUrl = "",
+    qrisBankName = "",
+    qrisVaNumber = "",
+    qrisBillerCode = "",
+    qrisBillKey = "",
     qrisProvider = "SIMULATION",
     qrisMode = "UNCONFIGURED",
     qrisLoading = false,
@@ -47,6 +53,7 @@
     onInitQris,
     onSimulateQrisSuccess,
     onCheckQrisStatus = () => {},
+    onSwitchDigitalChannel = (_ch: string) => {},
     onFocusSearchInput
   }: {
     isPaymentPanelVisible?: boolean;
@@ -58,10 +65,16 @@
     cashPaid?: number;
     changeAmount?: number;
     qrisRef?: string;
+    qrisChannel?: string;
     qrisCountdown?: number;
     qrisStatus?: string;
     qrisQrString?: string;
     qrisQrImageUrl?: string;
+    qrisDeeplinkUrl?: string;
+    qrisBankName?: string;
+    qrisVaNumber?: string;
+    qrisBillerCode?: string;
+    qrisBillKey?: string;
     qrisProvider?: string;
     qrisMode?: string;
     qrisLoading?: boolean;
@@ -90,6 +103,7 @@
     onInitQris: (force?: boolean) => void;
     onSimulateQrisSuccess: () => void;
     onCheckQrisStatus?: () => void;
+    onSwitchDigitalChannel?: (channel: string) => void;
     onFocusSearchInput: () => void;
   } = $props();
 
@@ -164,7 +178,7 @@
           class="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-800"
         >
           <option value="CASH">1 - Tunai / Uang</option>
-          <option value="QRIS">2 - QRIS Dinamis</option>
+          <option value="QRIS">2 - QRIS / E-Wallet / VA</option>
           <option value="TEMPO">3 - Bon / Kredit Tempo</option>
           <option value="TRANSFER">4 - Transfer Bank</option>
           <option value="DEBIT">5 - Kartu Debit / EDC</option>
@@ -279,25 +293,116 @@
               {/if}
             </div>
 
+            <!-- Sub-selector Channel Digital POS -->
+            <div class="flex flex-wrap items-center gap-1 pb-1 border-b border-blue-200/70">
+              {#each [
+                { code: "QRIS", label: "QRIS" },
+                { code: "GOPAY", label: "GoPay" },
+                { code: "SHOPEEPAY", label: "ShopeePay" }
+              ] as ch}
+                <button
+                  type="button"
+                  onclick={() => onSwitchDigitalChannel(ch.code)}
+                  class="px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer {qrisChannel === ch.code
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-100'}"
+                >
+                  {ch.label}
+                </button>
+              {/each}
+              <select
+                aria-label="Pilih Virtual Account Bank"
+                value={qrisChannel.startsWith("VA_") ? qrisChannel : ""}
+                onchange={(e) => {
+                  const v = (e.currentTarget as HTMLSelectElement).value;
+                  if (v) onSwitchDigitalChannel(v);
+                }}
+                class="px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer {qrisChannel.startsWith('VA_')
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-white text-blue-800 border-blue-200'}"
+              >
+                <option value="">VA Bank ▾</option>
+                <option value="VA_BCA" class="text-slate-900 bg-white">BCA VA</option>
+                <option value="VA_BSI" class="text-slate-900 bg-white">BSI VA</option>
+                <option value="VA_BNI" class="text-slate-900 bg-white">BNI VA</option>
+                <option value="VA_BRI" class="text-slate-900 bg-white">BRI VA</option>
+                <option value="VA_MANDIRI" class="text-slate-900 bg-white">Mandiri Bill</option>
+                <option value="VA_PERMATA" class="text-slate-900 bg-white">Permata VA</option>
+                <option value="VA_CIMB" class="text-slate-900 bg-white">CIMB VA</option>
+              </select>
+            </div>
+
             {#if qrisLoading}
-              <div class="text-[11px] text-blue-700 py-2 text-center">Membuat QRIS Dinamis...</div>
-            {:else if displayPosQrSrc}
-              <div class="flex items-center gap-3 pt-1 border-t border-blue-200/70">
-                <img
-                  src={displayPosQrSrc}
-                  alt="QRIS POS Dinamis"
-                  onerror={() => {
-                    qrisImgLoadError = true;
+              <div class="text-[11px] text-blue-700 py-2 text-center">Membuat instruksi {qrisChannel}...</div>
+            {:else if qrisChannel === "VA_MANDIRI" && qrisBillerCode && qrisBillKey}
+              <div class="p-2 rounded bg-white border border-blue-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div>
+                  <span class="text-slate-500">Biller:</span>
+                  <strong class="font-mono text-slate-900 mr-2">{qrisBillerCode}</strong>
+                  <span class="text-slate-500">Bill Key:</span>
+                  <strong class="font-mono text-blue-800">{qrisBillKey}</strong>
+                </div>
+                <button
+                  type="button"
+                  onclick={() => {
+                    if (typeof navigator !== "undefined") {
+                      navigator.clipboard.writeText(qrisBillKey);
+                      alertStore.toast("Bill Key disalin.", "success", "Disalin");
+                    }
                   }}
-                  class="w-24 h-24 rounded-md border border-blue-200 bg-white p-1 shrink-0 object-contain"
-                />
+                  class="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-800 font-semibold text-[10px] cursor-pointer"
+                >
+                  Salin Bill Key
+                </button>
+              </div>
+            {:else if qrisVaNumber}
+              <div class="p-2 rounded bg-white border border-blue-200 flex items-center justify-between gap-2 text-[11px]">
+                <div>
+                  <div class="text-[10px] text-slate-500">VA {qrisBankName || qrisChannel.replace("VA_", "")}</div>
+                  <div class="font-mono font-black text-sm text-blue-900">{qrisVaNumber}</div>
+                </div>
+                <button
+                  type="button"
+                  onclick={() => {
+                    if (typeof navigator !== "undefined") {
+                      navigator.clipboard.writeText(qrisVaNumber);
+                      alertStore.toast("Nomor VA disalin.", "success", "Disalin");
+                    }
+                  }}
+                  class="px-2 py-1 rounded bg-blue-50 border border-blue-200 text-blue-800 font-semibold text-[10px] cursor-pointer"
+                >
+                  Salin VA
+                </button>
+              </div>
+            {:else if displayPosQrSrc || qrisDeeplinkUrl}
+              <div class="flex items-center gap-3 pt-1">
+                {#if displayPosQrSrc}
+                  <img
+                    src={displayPosQrSrc}
+                    alt="QR Pembayaran POS"
+                    onerror={() => {
+                      qrisImgLoadError = true;
+                    }}
+                    class="w-24 h-24 rounded-md border border-blue-200 bg-white p-1 shrink-0 object-contain"
+                  />
+                {/if}
                 <div class="text-[10px] text-blue-800 space-y-1.5 min-w-0">
                   <p class="leading-snug">
                     {qrisProvider === "MIDTRANS"
-                      ? "Scan QR menggunakan e-wallet atau cek status otomatis tiap 3 detik."
+                      ? `Scan QR / bayar via ${qrisChannel}; status otomatis dicek tiap 3 detik.`
                       : "Mode fallback/offline. Klik Simulasi Berhasil setelah menerima pembayaran."}
                   </p>
                   <div class="flex flex-wrap gap-1.5">
+                    {#if qrisDeeplinkUrl}
+                      <a
+                        href={qrisDeeplinkUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold text-[10px]"
+                      >
+                        Buka App {qrisChannel}
+                      </a>
+                    {/if}
                     {#if qrisQrImageUrl}
                       <button
                         type="button"
@@ -322,7 +427,7 @@
                         onclick={() => onInitQris(true)}
                         class="px-2 py-0.5 rounded bg-white border border-blue-200 hover:bg-blue-100 text-blue-700 font-semibold text-[10px] cursor-pointer"
                       >
-                        Muat Ulang QR
+                        Muat Ulang
                       </button>
                     {/if}
                   </div>

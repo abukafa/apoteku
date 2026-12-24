@@ -1,15 +1,35 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import QRCode from "qrcode";
-  import { CheckCircle2, Copy, Loader2, QrCode, RefreshCw, ShieldCheck, X } from "lucide-svelte";
-  import { formatRupiah } from "@apoteku/core";
-  import { alertStore } from "$lib/stores/alertStore.svelte";
+  import {
+    Building2,
+    CheckCircle2,
+    Landmark,
+    Loader2,
+    QrCode,
+    RefreshCw,
+    Smartphone,
+    X
+  } from "lucide-svelte";
+  import {
+    DEFAULT_ENABLED_PAYMENT_CHANNELS,
+    PAYMENT_CHANNEL_CATALOG,
+    formatRupiah,
+    type ManualBankAccount,
+    type PaymentChannelCategory,
+    type PaymentInstructions
+  } from "@apoteku/core";
+  import PaymentChannelInstructions from "./PaymentChannelInstructions.svelte";
 
   let {
     open = false,
     invoiceNo = "",
     amount = 0,
     merchantName = "APOTEKU INDONESIA",
+    paymentChannel = "QRIS",
+    paymentInstructions = null as PaymentInstructions | null,
+    enabledPaymentChannels = [...DEFAULT_ENABLED_PAYMENT_CHANNELS] as string[],
+    manualBankAccounts = [] as ManualBankAccount[],
     dynamicQris = null as string | null,
     qrImageUrl = null as string | null,
     qrExpiresAt = null as string | null,
@@ -20,14 +40,20 @@
     canConfirmPayment = false,
     isConfirming = false,
     isCheckingStatus = false,
+    isSwitchingChannel = false,
     onClose = () => {},
     onConfirmPayment = () => {},
-    onCheckStatus = () => {}
+    onCheckStatus = () => {},
+    onSelectChannel = (_channel: string) => {}
   }: {
     open?: boolean;
     invoiceNo?: string;
     amount?: number;
     merchantName?: string;
+    paymentChannel?: string;
+    paymentInstructions?: PaymentInstructions | null;
+    enabledPaymentChannels?: string[];
+    manualBankAccounts?: ManualBankAccount[];
     dynamicQris?: string | null;
     qrImageUrl?: string | null;
     qrExpiresAt?: string | null;
@@ -38,15 +64,35 @@
     canConfirmPayment?: boolean;
     isConfirming?: boolean;
     isCheckingStatus?: boolean;
+    isSwitchingChannel?: boolean;
     onClose?: () => void;
     onConfirmPayment?: () => void;
     onCheckStatus?: () => void;
+    onSelectChannel?: (channel: string) => void;
   } = $props();
 
   let qrDataUrl = $state<string>("");
   let qrImgLoadError = $state<boolean>(false);
   let remainingSeconds = $state<number>(0);
   let countdownTimer: ReturnType<typeof setInterval> | null = null;
+
+  const availableChannels = $derived.by(() => {
+    const enabled = new Set(
+      enabledPaymentChannels?.length ? enabledPaymentChannels : DEFAULT_ENABLED_PAYMENT_CHANNELS
+    );
+    return PAYMENT_CHANNEL_CATALOG.filter((c) => c.supportsBilling && enabled.has(c.code));
+  });
+
+  const activeChannelMeta = $derived(
+    PAYMENT_CHANNEL_CATALOG.find((c) => c.code === paymentChannel) || PAYMENT_CHANNEL_CATALOG[0]
+  );
+
+  const selectedCategory = $derived<PaymentChannelCategory>(activeChannelMeta.category);
+
+  const vaChannels = $derived(availableChannels.filter((c) => c.category === "VIRTUAL_ACCOUNT"));
+  const ewalletChannels = $derived(availableChannels.filter((c) => c.category === "EWALLET"));
+  const hasQris = $derived(availableChannels.some((c) => c.code === "QRIS"));
+  const hasManual = $derived(availableChannels.some((c) => c.code === "MANUAL_TRANSFER"));
 
   function stopTimer() {
     if (countdownTimer) {
@@ -57,15 +103,18 @@
 
   function formatCountdown(secs: number): string {
     const s = Math.max(0, Math.floor(secs));
-    const m = Math.floor(s / 60);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
     const rem = s % 60;
+    if (h > 0) return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
     return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
   }
 
   $effect(() => {
     qrImgLoadError = false;
-    if (open && dynamicQris) {
-      QRCode.toDataURL(dynamicQris, { width: 260, margin: 2 })
+    const rawQr = paymentInstructions?.qrString || dynamicQris;
+    if (open && rawQr) {
+      QRCode.toDataURL(rawQr, { width: 240, margin: 2 })
         .then((url) => {
           qrDataUrl = url;
         })
@@ -79,12 +128,13 @@
 
   $effect(() => {
     stopTimer();
-    if (!open || !qrExpiresAt) {
+    const exp = paymentInstructions?.expiresAt || qrExpiresAt;
+    if (!open || !exp) {
       remainingSeconds = 0;
       return;
     }
     const updateRemaining = () => {
-      const diff = Math.max(0, Math.floor((new Date(qrExpiresAt).getTime() - Date.now()) / 1000));
+      const diff = Math.max(0, Math.floor((new Date(exp).getTime() - Date.now()) / 1000));
       remainingSeconds = diff;
       if (diff <= 0) stopTimer();
     };
@@ -95,38 +145,44 @@
 
   onDestroy(() => stopTimer());
 
-  function copyQrImageUrl() {
-    if (!qrImageUrl || typeof navigator === "undefined") return;
-    navigator.clipboard.writeText(qrImageUrl);
-    alertStore.success(
-      "URL QR Simulator Disalin",
-      "Tempel URL ini ke kotak QR Code Image URL di simulator.sandbox.midtrans.com."
-    );
-  }
-
-  function copyQrisPayload() {
-    if (!dynamicQris || typeof navigator === "undefined") return;
-    navigator.clipboard.writeText(dynamicQris);
-    alertStore.success(
-      "String EMVCo QRIS Disalin",
-      "String EMVCo disalin (untuk simulator Midtrans web, gunakan tombol Salin URL QR Simulator)."
-    );
+  function selectCategory(category: PaymentChannelCategory) {
+    if (isSwitchingChannel) return;
+    if (category === "QRIS") onSelectChannel("QRIS");
+    else if (category === "VIRTUAL_ACCOUNT" && vaChannels[0]) onSelectChannel(vaChannels[0].code);
+    else if (category === "EWALLET" && ewalletChannels[0]) onSelectChannel(ewalletChannels[0].code);
+    else if (category === "MANUAL_BANK") onSelectChannel("MANUAL_TRANSFER");
   }
 
   const isMidtrans = $derived(gatewayProvider === "MIDTRANS");
-  const displayQrSrc = $derived((!qrImgLoadError && qrImageUrl) ? qrImageUrl : qrDataUrl);
+  const effectiveQrUrl = $derived(paymentInstructions?.qrImageUrl || qrImageUrl);
+  const displayQrSrc = $derived((!qrImgLoadError && effectiveQrUrl) ? effectiveQrUrl : qrDataUrl);
+  const effectiveManualAccounts = $derived(
+    (paymentInstructions?.manualAccounts && paymentInstructions.manualAccounts.length > 0
+      ? paymentInstructions.manualAccounts
+      : manualBankAccounts
+    ).filter((a) => a.isActive !== false)
+  );
 </script>
 
 {#if open}
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden">
+  <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden my-auto">
+      <!-- Header -->
       <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2.5">
           <div class="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center">
-            <QrCode class="w-4 h-4" />
+            {#if selectedCategory === "VIRTUAL_ACCOUNT"}
+              <Landmark class="w-4 h-4" />
+            {:else if selectedCategory === "EWALLET"}
+              <Smartphone class="w-4 h-4" />
+            {:else if selectedCategory === "MANUAL_BANK"}
+              <Building2 class="w-4 h-4" />
+            {:else}
+              <QrCode class="w-4 h-4" />
+            {/if}
           </div>
           <div>
-            <h3 class="text-sm font-bold text-slate-900">Pembayaran QRIS Dinamis</h3>
+            <h3 class="text-sm font-bold text-slate-900">Checkout Pembayaran Langganan</h3>
             <p class="text-[11px] text-slate-500 font-mono">{invoiceNo}</p>
           </div>
         </div>
@@ -138,6 +194,10 @@
           {:else if gatewayProvider === "EMVCO"}
             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">
               QRIS EMVCo
+            </span>
+          {:else if gatewayProvider === "MANUAL"}
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">
+              Transfer Manual
             </span>
           {/if}
           <button
@@ -151,98 +211,161 @@
         </div>
       </div>
 
-      <div class="p-5 space-y-4 text-center">
-        <div class="bg-indigo-50/70 border border-indigo-100 rounded-xl p-3">
-          <div class="text-[11px] text-indigo-600 font-semibold uppercase tracking-wide">{merchantName}</div>
-          <div class="text-2xl font-black text-slate-900 mt-0.5">{formatRupiah(amount)}</div>
-          <div class="text-[11px] text-slate-500 mt-1 flex items-center justify-center gap-2">
-            <span>Nominal terkunci otomatis</span>
-            {#if remainingSeconds > 0}
-              <span class="px-1.5 py-0.5 rounded bg-white border border-indigo-200 font-mono font-bold text-indigo-700">
-                {formatCountdown(remainingSeconds)}
-              </span>
-            {/if}
+      <div class="p-5 space-y-4">
+        <!-- Nominal Banner -->
+        <div class="bg-indigo-50/70 border border-indigo-100 rounded-xl p-3 flex items-center justify-between gap-3">
+          <div>
+            <div class="text-[11px] text-indigo-600 font-semibold uppercase tracking-wide">{merchantName}</div>
+            <div class="text-2xl font-black text-slate-900 mt-0.5">{formatRupiah(amount)}</div>
           </div>
+          {#if remainingSeconds > 0}
+            <div class="text-right">
+              <div class="text-[10px] text-slate-500">Batas Waktu</div>
+              <div class="px-2 py-0.5 rounded bg-white border border-indigo-200 font-mono font-bold text-xs text-indigo-700 mt-0.5">
+                {formatCountdown(remainingSeconds)}
+              </div>
+            </div>
+          {/if}
         </div>
 
+        <!-- Selector Kategori Pembayaran -->
+        {#if canConfirmPayment && availableChannels.length > 1}
+          <div class="space-y-2">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {#if hasQris}
+                <button
+                  type="button"
+                  disabled={isSwitchingChannel}
+                  onclick={() => selectCategory("QRIS")}
+                  class="px-2.5 py-2 rounded-lg text-xs font-bold border transition-colors {selectedCategory === 'QRIS'
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}"
+                >
+                  QRIS Instan
+                </button>
+              {/if}
+              {#if vaChannels.length > 0}
+                <button
+                  type="button"
+                  disabled={isSwitchingChannel}
+                  onclick={() => selectCategory("VIRTUAL_ACCOUNT")}
+                  class="px-2.5 py-2 rounded-lg text-xs font-bold border transition-colors {selectedCategory === 'VIRTUAL_ACCOUNT'
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}"
+                >
+                  Virtual Account
+                </button>
+              {/if}
+              {#if ewalletChannels.length > 0}
+                <button
+                  type="button"
+                  disabled={isSwitchingChannel}
+                  onclick={() => selectCategory("EWALLET")}
+                  class="px-2.5 py-2 rounded-lg text-xs font-bold border transition-colors {selectedCategory === 'EWALLET'
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}"
+                >
+                  E-Wallet
+                </button>
+              {/if}
+              {#if hasManual}
+                <button
+                  type="button"
+                  disabled={isSwitchingChannel}
+                  onclick={() => selectCategory("MANUAL_BANK")}
+                  class="px-2.5 py-2 rounded-lg text-xs font-bold border transition-colors {selectedCategory === 'MANUAL_BANK'
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}"
+                >
+                  Transfer Manual
+                </button>
+              {/if}
+            </div>
+
+            {#if selectedCategory === "VIRTUAL_ACCOUNT" && vaChannels.length > 0}
+              <div class="flex flex-wrap gap-1.5 pt-1">
+                {#each vaChannels as va (va.code)}
+                  <button
+                    type="button"
+                    disabled={isSwitchingChannel}
+                    onclick={() => onSelectChannel(va.code)}
+                    class="px-2.5 py-1 rounded-md text-[11px] font-bold border transition-colors {paymentChannel === va.code
+                      ? 'bg-indigo-50 text-indigo-700 border-indigo-400'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}"
+                  >
+                    {va.shortLabel}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+
+            {#if selectedCategory === "EWALLET" && ewalletChannels.length > 0}
+              <div class="flex flex-wrap gap-1.5 pt-1">
+                {#each ewalletChannels as ew (ew.code)}
+                  <button
+                    type="button"
+                    disabled={isSwitchingChannel}
+                    onclick={() => onSelectChannel(ew.code)}
+                    class="px-2.5 py-1 rounded-md text-[11px] font-bold border transition-colors {paymentChannel === ew.code
+                      ? 'bg-indigo-50 text-indigo-700 border-indigo-400'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}"
+                  >
+                    {ew.shortLabel}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/if}
+
         {#if gatewayWarning}
-          <div class="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-800 text-left">
+          <div class="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-800">
             {gatewayWarning}
           </div>
         {/if}
 
-        {#if qrisConfigured && displayQrSrc}
-          <div class="inline-flex flex-col items-center p-3 bg-white border border-slate-200 rounded-2xl shadow-xs">
-            <img
-              src={displayQrSrc}
-              alt="QR Code Pembayaran QRIS"
-              onerror={() => {
-                qrImgLoadError = true;
-              }}
-              class="w-56 h-56 object-contain"
-            />
-            <span class="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
-              <ShieldCheck class="w-3.5 h-3.5" />
-              Scan dengan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking
-            </span>
-          </div>
+        <PaymentChannelInstructions
+          {amount}
+          {paymentChannel}
+          {selectedCategory}
+          {activeChannelMeta}
+          {paymentInstructions}
+          {effectiveManualAccounts}
+          {qrisConfigured}
+          {isSwitchingChannel}
+          {gatewayMode}
+          {displayQrSrc}
+          {effectiveQrUrl}
+          {dynamicQris}
+          onQrImageError={() => {
+            qrImgLoadError = true;
+          }}
+        />
 
-          {#if isMidtrans}
-            <div class="rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-2 text-[11px] text-emerald-800 flex items-center justify-center gap-2">
+        {#if isMidtrans && !isSwitchingChannel}
+          <div class="rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-2 text-[11px] text-emerald-800 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
               {#if isCheckingStatus}
                 <Loader2 class="w-3.5 h-3.5 animate-spin text-emerald-600 shrink-0" />
               {:else}
                 <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
               {/if}
-              <span>Mengecek status pembayaran otomatis setiap 4 detik...</span>
+              <span>Mengecek status pembayaran otomatis tiap 4 detik...</span>
             </div>
-          {/if}
-
-          <div class="flex flex-wrap justify-center gap-2">
-            {#if qrImageUrl}
-              <button
-                type="button"
-                onclick={copyQrImageUrl}
-                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200"
-              >
-                <Copy class="w-3.5 h-3.5" />
-                <span>Salin URL QR (Simulator)</span>
-              </button>
-            {/if}
-
-            {#if dynamicQris}
-              <button
-                type="button"
-                onclick={copyQrisPayload}
-                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200"
-              >
-                <Copy class="w-3.5 h-3.5" />
-                <span>Salin String QRIS</span>
-              </button>
-            {/if}
-
-            {#if isMidtrans}
-              <button
-                type="button"
-                disabled={isCheckingStatus}
-                onclick={onCheckStatus}
-                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 disabled:opacity-50"
-              >
-                <RefreshCw class="w-3.5 h-3.5 {isCheckingStatus ? 'animate-spin' : ''}" />
-                <span>{isCheckingStatus ? "Mengecek..." : "Cek Status Pembayaran"}</span>
-              </button>
-            {/if}
-          </div>
-        {:else}
-          <div class="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-800 text-left space-y-1">
-            <div class="font-bold">QRIS Belum Dikonfigurasi</div>
-            <p>
-              Isi <code class="font-mono">MIDTRANS_SERVER_KEY</code> di <code class="font-mono">.env</code> atau atur string QRIS Statis di menu <strong>Pengaturan QRIS Dinamis &amp; Auto-Billing</strong>.
-            </p>
+            <button
+              type="button"
+              disabled={isCheckingStatus}
+              onclick={onCheckStatus}
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-800 font-semibold text-[11px] shrink-0 disabled:opacity-50"
+            >
+              <RefreshCw class="w-3 h-3 {isCheckingStatus ? 'animate-spin' : ''}" />
+              <span>Cek Status</span>
+            </button>
           </div>
         {/if}
       </div>
 
+      <!-- Footer -->
       <div class="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex flex-wrap justify-end gap-2">
         <button
           type="button"
@@ -260,7 +383,7 @@
             class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
           >
             <CheckCircle2 class="w-4 h-4" />
-            <span>{isConfirming ? "Mengirim..." : "Saya Sudah Bayar (Konfirmasi)"}</span>
+            <span>{isConfirming ? "Mengirim..." : "Saya Sudah Transfer (Konfirmasi)"}</span>
           </button>
         {/if}
       </div>

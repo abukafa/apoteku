@@ -16,7 +16,11 @@ import {
   getQrisBillingConfig
 } from "./console-billing.service.js";
 
-export { assertTenantBranchQuota, assertTenantUserQuota } from "./console-quota.service.js";
+export {
+  assertTenantBranchQuota,
+  assertTenantUserQuota,
+  getBranchesQuotaOverview
+} from "./console-quota.service.js";
 
 function isSuperAdmin(actor: ConsoleActor): boolean {
   return actor.role.toUpperCase() === "SUPERADMIN";
@@ -238,7 +242,11 @@ export async function getBillingOverview(
         discountValue: schema.tenantSubscriptions.discountValue,
         voucherCode: schema.tenantSubscriptions.voucherCode,
         discountNotes: schema.tenantSubscriptions.discountNotes,
+        currentPeriodStart: schema.tenantSubscriptions.currentPeriodStart,
         currentPeriodEnd: schema.tenantSubscriptions.currentPeriodEnd,
+        scheduledPlanId: schema.tenantSubscriptions.scheduledPlanId,
+        scheduledAt: schema.tenantSubscriptions.scheduledAt,
+        scheduledPlanName: sql<string | null>`(SELECT sp.name FROM subscription_plans sp WHERE sp.id = ${schema.tenantSubscriptions.scheduledPlanId} LIMIT 1)`,
         planId: schema.subscriptionPlans.id,
         planCode: schema.subscriptionPlans.code,
         planName: schema.subscriptionPlans.name,
@@ -401,97 +409,4 @@ export async function submitInvoicePayment(
   }
 
   return updated;
-}
-
-export async function getBranchesQuotaOverview(actor: ConsoleActor, search?: string) {
-  const superAdmin = isSuperAdmin(actor);
-  const scopedTenantId = superAdmin ? null : await resolveActorTenantId(actor);
-  const q = (search || "").trim();
-
-  const conditions = [];
-  if (scopedTenantId) conditions.push(eq(schema.tenants.id, scopedTenantId));
-  if (q) {
-    conditions.push(
-      or(ilike(schema.tenants.name, `%${q}%`), ilike(schema.tenants.subdomain, `%${q}%`))
-    );
-  }
-
-  const tenantRows = await db
-    .select({
-      id: schema.tenants.id,
-      code: schema.tenants.code,
-      name: schema.tenants.name,
-      subdomain: schema.tenants.subdomain,
-      planCode: schema.subscriptionPlans.code,
-      planName: schema.subscriptionPlans.name,
-      pricingModel: schema.subscriptionPlans.pricingModel,
-      subscriptionStatus: schema.tenantSubscriptions.status,
-      maxBranches: schema.tenantSubscriptions.maxBranches,
-      maxUsers: schema.tenantSubscriptions.maxUsers,
-      userQuotaPerBranch: schema.tenantSubscriptions.userQuotaPerBranch,
-      userCount: sql<number>`(SELECT count(*)::int FROM users u WHERE u.tenant_id = ${schema.tenants.id} AND u.is_active = true)`
-    })
-    .from(schema.tenants)
-    .leftJoin(schema.tenantSubscriptions, eq(schema.tenants.id, schema.tenantSubscriptions.tenantId))
-    .leftJoin(schema.subscriptionPlans, eq(schema.tenantSubscriptions.planId, schema.subscriptionPlans.id))
-    .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(schema.tenants.createdAt));
-
-  const branchRows = await db
-    .select({
-      id: schema.branches.id,
-      tenantId: schema.branches.tenantId,
-      code: schema.branches.code,
-      name: schema.branches.name,
-      address: schema.branches.address,
-      phone: schema.branches.phone,
-      siaNumber: schema.branches.siaNumber,
-      sipaNumber: schema.branches.sipaNumber
-    })
-    .from(schema.branches)
-    .where(scopedTenantId ? eq(schema.branches.tenantId, scopedTenantId) : undefined)
-    .orderBy(schema.branches.code);
-
-  const branchesByTenant = new Map<string, typeof branchRows>();
-  for (const b of branchRows) {
-    const list = branchesByTenant.get(b.tenantId) || [];
-    list.push(b);
-    branchesByTenant.set(b.tenantId, list);
-  }
-
-  const items = tenantRows.map((t) => {
-    const branches = branchesByTenant.get(t.id) || [];
-    const maxBranches = t.maxBranches ?? 1;
-    const quota = evaluateBranchQuota(branches.length, maxBranches);
-    const userQuota = evaluateUserQuota({
-      usedUsers: Number(t.userCount || 0),
-      branchCount: branches.length || 1,
-      maxUsers: Number(t.maxUsers ?? 3),
-      userQuotaPerBranch: Number(t.userQuotaPerBranch ?? 0)
-    });
-    return {
-      ...t,
-      displaySubdomain: t.subdomain ? `${t.subdomain}.apoteku.id` : `${t.code.toLowerCase()}.apoteku.id`,
-      badge: getSubscriptionBadgeMeta(t.subscriptionStatus || "ACTIVE"),
-      quota,
-      userQuota,
-      isUnlimitedBranches: maxBranches <= 0,
-      branches
-    };
-  });
-
-  const totalBranches = items.reduce((acc, i) => acc + i.quota.used, 0);
-  const totalQuota = items.reduce((acc, i) => acc + (i.quota.max > 0 ? i.quota.max : i.quota.used), 0);
-  const unlimitedCount = items.filter((i) => i.isUnlimitedBranches).length;
-  const atLimitCount = items.filter((i) => i.quota.isAtLimit).length;
-
-  return {
-    summary: {
-      totalBranches,
-      totalQuota,
-      unlimitedCount,
-      atLimitCount
-    },
-    items
-  };
 }

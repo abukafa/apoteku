@@ -77,8 +77,9 @@ export async function activatePaidBillingInvoice(
       let targetUserQuotaPerBranch: number | undefined;
       let nextPeriodEnd: Date | null | undefined;
 
-      if (inv.gatewayRef && inv.gatewayRef.startsWith("PLAN:")) {
-        const planId = inv.gatewayRef.slice(5);
+      if (inv.gatewayRef && (inv.gatewayRef.startsWith("PLAN:") || inv.gatewayRef.startsWith("RENEW:"))) {
+        const isEarlyRenewal = inv.gatewayRef.startsWith("RENEW:");
+        const planId = inv.gatewayRef.slice(isEarlyRenewal ? 6 : 5);
         const [plan] = await tx
           .select()
           .from(schema.subscriptionPlans)
@@ -93,9 +94,18 @@ export async function activatePaidBillingInvoice(
           if (cycle === "LIFETIME") {
             nextPeriodEnd = null;
           } else {
-            const d = new Date();
-            d.setDate(d.getDate() + (cycle === "ANNUAL" ? 365 : 30));
-            nextPeriodEnd = d;
+            const [curSub] = await tx
+              .select({ currentPeriodEnd: schema.tenantSubscriptions.currentPeriodEnd })
+              .from(schema.tenantSubscriptions)
+              .where(eq(schema.tenantSubscriptions.id, inv.subscriptionId))
+              .limit(1);
+            const now = new Date();
+            const baseDate =
+              isEarlyRenewal && curSub?.currentPeriodEnd && new Date(curSub.currentPeriodEnd).getTime() > now.getTime()
+                ? new Date(curSub.currentPeriodEnd)
+                : now;
+            baseDate.setDate(baseDate.getDate() + (cycle === "ANNUAL" ? 365 : 30));
+            nextPeriodEnd = baseDate;
           }
         }
       }
@@ -104,6 +114,8 @@ export async function activatePaidBillingInvoice(
         .update(schema.tenantSubscriptions)
         .set({
           status: "ACTIVE",
+          scheduledPlanId: null,
+          scheduledAt: null,
           ...(targetPlanId ? { planId: targetPlanId } : {}),
           ...(targetMaxBranches !== undefined ? { maxBranches: targetMaxBranches } : {}),
           ...(targetMaxUsers !== undefined ? { maxUsers: targetMaxUsers } : {}),

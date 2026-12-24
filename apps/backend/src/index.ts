@@ -5,7 +5,7 @@ import { staticPlugin } from "@elysiajs/static";
 import { existsSync, mkdirSync } from "node:fs";
 import { queryClient } from "@apoteku/db/client";
 import { posRoutes } from "./modules/pos/pos.routes.js";
-import { posQrisRoutes } from "./modules/pos/pos-qris.routes.js";
+import { posQrisRoutes, posPaymentsRoutes } from "./modules/pos/pos-qris.routes.js";
 import { mediaRoutes, UPLOADS_ROOT } from "./modules/media/media.routes.js";
 import { erpRoutes } from "./modules/erp/erp.routes.js";
 import { shiftRoutes } from "./modules/shift/shift.routes.js";
@@ -203,6 +203,7 @@ export const app = new Elysia()
   .use(consoleRoutes)
   .use(posRoutes)
   .use(posQrisRoutes)
+  .use(posPaymentsRoutes)
   .use(mediaRoutes)
   .use(erpRoutes)
   .use(shiftRoutes)

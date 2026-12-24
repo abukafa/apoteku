@@ -164,7 +164,7 @@
                 class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-[11px]"
               >
                 <QrCode class="w-3.5 h-3.5" />
-                <span>{isSuperAdmin ? "QRIS" : "Bayar QRIS"}</span>
+                <span>{isSuperAdmin ? "Instruksi" : "Bayar"}</span>
               </button>
             {/if}
             {#if isSuperAdmin && inv.status !== "PAID"}

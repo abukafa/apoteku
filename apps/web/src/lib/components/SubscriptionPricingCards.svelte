@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ArrowRight, CheckCircle2, Sparkles, Building2, Users, Zap } from "lucide-svelte";
-  import { calculateSubscriptionPricing, formatRupiah } from "@apoteku/core";
+  import { calculateSubscriptionPricing, evaluatePlanTransition, formatRupiah } from "@apoteku/core";
 
   export interface PricingPlanItem {
     id: string;
@@ -124,21 +124,30 @@
     return `/login?redirect=${encodeURIComponent(target)}`;
   }
 
-  function resolveCtaLabel(plan: PricingPlanItem, isCurrentActive: boolean): string {
+  function resolveCtaLabel(
+    plan: PricingPlanItem,
+    isCurrentActive: boolean,
+    transition: ReturnType<typeof evaluatePlanTransition> | null,
+    isScheduledTarget: boolean
+  ): string {
     if (busyId === plan.id) return "Memproses...";
     if (isCurrentActive) return "Paket Aktif";
+    if (isScheduledTarget) return "Dijadwalkan Akhir Periode";
     if (mode === "public") {
       return isAuthenticated ? "Pilih Paket Ini" : "Mulai Dengan Paket Ini";
     }
+    if (transition) {
+      return transition.ctaLabel;
+    }
     const subStatus = String(currentSub?.status || "").toUpperCase();
     if (!currentSub || subStatus === "TRIAL" || subStatus === "PENDING_PAYMENT") {
-      return "Pilih & Bayar QRIS";
+      return "Pilih & Bayar";
     }
-    return "Upgrade Paket (QRIS)";
+    return "Upgrade Paket";
   }
 
-  function handleCardClick(e: MouseEvent, plan: PricingPlanItem, isCurrentActive: boolean) {
-    if (isCurrentActive) {
+  function handleCardClick(e: MouseEvent, plan: PricingPlanItem, isDisabled: boolean) {
+    if (isDisabled) {
       e.preventDefault();
       return;
     }
@@ -212,6 +221,36 @@
               discountValue: currentSub?.discountValue || 0
             })
           : null}
+      {@const transition =
+        mode === "console"
+          ? evaluatePlanTransition({
+              currentPlan: currentSub?.planId
+                ? {
+                    id: currentSub.planId,
+                    code: currentSub.planCode || "",
+                    name: currentSub.planName || "",
+                    billingCycle: currentSub.billingCycle || "MONTHLY",
+                    pricingModel: currentSub.pricingModel || "FLAT",
+                    price: currentSub.price ?? 0,
+                    maxBranches: currentSub.maxBranches ?? 1,
+                    maxUsers: currentSub.maxUsers ?? 3,
+                    userQuotaPerBranch: currentSub.userQuotaPerBranch ?? 0
+                  }
+                : null,
+              currentStatus: currentSub?.status,
+              currentPeriodStart: currentSub?.currentPeriodStart,
+              currentPeriodEnd: currentSub?.currentPeriodEnd,
+              targetPlan: plan,
+              usedBranches: Number(currentSub?.branchCount || 1),
+              usedUsers: Number(currentSub?.userCount || 1),
+              discountType: currentSub?.discountType || "NONE",
+              discountValue: currentSub?.discountValue || 0
+            })
+          : null}
+      {@const isScheduledTarget =
+        mode === "console" && Boolean(currentSub?.scheduledPlanId) && currentSub.scheduledPlanId === plan.id}
+      {@const isCtaDisabled =
+        isCurrentActive || isScheduledTarget || Boolean(transition && !transition.allowed)}
 
       <div
         class="relative rounded-2xl p-6 flex flex-col justify-between transition-all {isCurrentActive
@@ -260,13 +299,24 @@
               </span>
             </div>
 
-            {#if est && est.discountAmount > 0}
+            {#if transition && transition.prorationCredit > 0}
+              <div class="mt-1.5 rounded-lg bg-indigo-50 border border-indigo-200 px-2.5 py-1.5 text-[11px] text-indigo-800 space-y-0.5">
+                <div>Kredit sisa masa ({transition.remainingDays} hr): <strong>-{formatRupiah(transition.prorationCredit)}</strong></div>
+                <div class="font-bold text-indigo-950">Total Bayar: {formatRupiah(transition.finalPayableAmount)}</div>
+              </div>
+            {:else if est && est.discountAmount > 0}
               <div class="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700">
                 Tagihan Anda: {formatRupiah(est.finalAmount)} (Hemat {formatRupiah(est.discountAmount)})
               </div>
             {:else if est && plan.pricingModel === "PER_BRANCH"}
               <div class="mt-1 text-[11px] text-slate-500 font-medium">
                 Estimasi {est.billableBranches} cabang: <strong class="text-slate-800">{formatRupiah(est.finalAmount)}</strong>
+              </div>
+            {/if}
+
+            {#if transition && !transition.allowed && transition.transitionType === "DOWNGRADE" && transition.blockReason}
+              <div class="mt-2 rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-[10px] text-rose-700 leading-snug">
+                {transition.blockReason}
               </div>
             {/if}
           </div>
@@ -299,16 +349,20 @@
 
         <a
           href={buildUnifiedCheckoutHref(plan.code)}
-          aria-disabled={isCurrentActive}
-          onclick={(e) => handleCardClick(e, plan, isCurrentActive)}
+          aria-disabled={isCtaDisabled}
+          onclick={(e) => handleCardClick(e, plan, isCtaDisabled)}
           class="mt-6 w-full py-2.5 px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition-all {isCurrentActive
             ? 'bg-emerald-100 text-emerald-700 cursor-default pointer-events-none'
-            : meta?.featured
-              ? 'bg-gradient-to-r from-[#0b409c] to-[#1d63d8] hover:opacity-95 text-white shadow-sm shadow-blue-600/20'
-              : 'bg-slate-900 hover:bg-slate-800 text-white'}"
+            : isScheduledTarget
+              ? 'bg-amber-100 text-amber-800 cursor-default pointer-events-none'
+              : transition && !transition.allowed
+                ? 'bg-slate-200 text-slate-500 cursor-not-allowed pointer-events-none'
+                : meta?.featured
+                  ? 'bg-gradient-to-r from-[#0b409c] to-[#1d63d8] hover:opacity-95 text-white shadow-sm shadow-blue-600/20'
+                  : 'bg-slate-900 hover:bg-slate-800 text-white'}"
         >
-          <span>{resolveCtaLabel(plan, isCurrentActive)}</span>
-          {#if !isCurrentActive}
+          <span>{resolveCtaLabel(plan, isCurrentActive, transition, isScheduledTarget)}</span>
+          {#if !isCtaDisabled}
             <ArrowRight class="w-3.5 h-3.5" />
           {/if}
         </a>

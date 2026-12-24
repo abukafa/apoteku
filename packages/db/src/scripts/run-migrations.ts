@@ -472,6 +472,39 @@ const MIGRATIONS: SchemaMigration[] = [
           ADD COLUMN IF NOT EXISTS qr_expires_at timestamptz;
       `);
     }
+  },
+  {
+    id: "20261222_02_multi_channel_billing_payments",
+    description: "Tambah kolom multi-channel payment (VA, E-Wallet, Manual) pada billing_invoices dan platform_settings",
+    up: async () => {
+      await queryClient.unsafe(`
+        ALTER TABLE billing_invoices
+          ADD COLUMN IF NOT EXISTS payment_channel varchar(40),
+          ADD COLUMN IF NOT EXISTS payment_instructions jsonb;
+
+        ALTER TABLE platform_settings
+          ADD COLUMN IF NOT EXISTS enabled_payment_channels jsonb,
+          ADD COLUMN IF NOT EXISTS manual_bank_accounts jsonb;
+
+        UPDATE billing_invoices
+        SET payment_channel = COALESCE(payment_channel, NULLIF(payment_method, ''), 'QRIS')
+        WHERE payment_channel IS NULL;
+      `);
+    }
+  },
+  {
+    id: "20261224_01_subscription_transitions",
+    description: "Tambah kolom scheduled_plan_id/scheduled_at pada tenant_subscriptions dan proration_credit pada billing_invoices",
+    up: async () => {
+      await queryClient.unsafe(`
+        ALTER TABLE tenant_subscriptions
+          ADD COLUMN IF NOT EXISTS scheduled_plan_id uuid REFERENCES subscription_plans(id) ON DELETE SET NULL,
+          ADD COLUMN IF NOT EXISTS scheduled_at timestamptz;
+
+        ALTER TABLE billing_invoices
+          ADD COLUMN IF NOT EXISTS proration_credit numeric(14, 2) NOT NULL DEFAULT 0.00;
+      `);
+    }
   }
 ];
 

@@ -256,8 +256,8 @@ export class PosService {
         const normalizedPaymentMethod =
           rawPayment === "DEBIT" || rawPayment === "EDC_DEBIT" ? "EDC_DEBIT" :
           rawPayment === "CREDIT" || rawPayment === "EDC_CREDIT" ? "EDC_CREDIT" :
-          rawPayment === "QRIS" ? "QRIS" :
-          rawPayment === "TRANSFER" ? "TRANSFER" :
+          rawPayment === "QRIS" || rawPayment === "GOPAY" || rawPayment === "SHOPEEPAY" || rawPayment === "EWALLET" ? "QRIS" :
+          rawPayment === "TRANSFER" || rawPayment.startsWith("VA_") ? "TRANSFER" :
           rawPayment === "TEMPO" ? "TEMPO" :
           "CASH";
 

@@ -1,11 +1,36 @@
 import {
+  buildMidtransChargePayload,
   detectMidtransEnvironment,
+  extractMidtransPaymentInstructions,
+  getPaymentChannelMeta,
   mapMidtransQrisStatus,
   normalizeMidtransGrossAmount,
   verifyMidtransWebhookSignature,
   type MidtransEnvironmentInfo,
-  type NormalizedQrisPaymentStatus
+  type NormalizedQrisPaymentStatus,
+  type PaymentChannelCode,
+  type PaymentInstructions
 } from "@apoteku/core";
+
+export interface MidtransDirectChargeRequest {
+  channel: PaymentChannelCode;
+  orderId: string;
+  grossAmount: number;
+  callbackUrl?: string;
+  expiresInMinutes?: number;
+  itemName?: string;
+  itemDetails?: Array<{
+    id: string;
+    name: string;
+    price: number;
+    quantity: number;
+  }>;
+  customerDetails?: {
+    first_name?: string;
+    email?: string;
+    phone?: string;
+  };
+}
 
 export interface MidtransQrisChargeRequest {
   orderId: string;
@@ -91,45 +116,31 @@ export function parseMidtransExpiryTime(expiryTime?: string | null, fallbackMinu
   return new Date(Date.now() + fallbackMinutes * 60_000);
 }
 
-export async function createMidtransQrisCharge(
-  req: MidtransQrisChargeRequest,
+export async function createMidtransDirectCharge(
+  req: MidtransDirectChargeRequest,
   fetcher: typeof fetch = fetch
-): Promise<MidtransQrisChargeResult> {
+): Promise<PaymentInstructions> {
   const serverKey = String(process.env.MIDTRANS_SERVER_KEY || "").trim();
   const env = detectMidtransEnvironment(serverKey, process.env.MIDTRANS_IS_PRODUCTION);
   if (!env.configured) {
     throw new Error("MIDTRANS_SERVER_KEY_NOT_CONFIGURED");
   }
 
+  const meta = getPaymentChannelMeta(req.channel);
   const grossAmount = normalizeMidtransGrossAmount(req.grossAmount);
-  const expiresInMinutes = Math.max(5, Math.min(60 * 24, Number(req.expiresInMinutes ?? 15)));
+  const defaultMinutes = meta.category === "VIRTUAL_ACCOUNT" ? 24 * 60 : 15;
+  const expiresInMinutes = Math.max(5, Math.min(60 * 24 * 7, Number(req.expiresInMinutes ?? defaultMinutes)));
 
-  const payload: Record<string, unknown> = {
-    payment_type: "qris",
-    transaction_details: {
-      order_id: req.orderId,
-      gross_amount: grossAmount
-    },
-    qris: {
-      acquirer: req.acquirer || "gopay"
-    },
-    custom_expiry: {
-      expiry_duration: expiresInMinutes,
-      unit: "minute"
-    }
-  };
-
-  if (req.itemDetails?.length) {
-    payload.item_details = req.itemDetails.map((item) => ({
-      id: item.id.slice(0, 50),
-      name: item.name.slice(0, 50),
-      price: Math.round(Number(item.price)),
-      quantity: Math.max(1, Math.round(Number(item.quantity)))
-    }));
-  }
-  if (req.customerDetails) {
-    payload.customer_details = req.customerDetails;
-  }
+  const payload = buildMidtransChargePayload({
+    channel: meta.code,
+    orderId: req.orderId,
+    grossAmount,
+    expiresInMinutes,
+    callbackUrl: req.callbackUrl,
+    itemName: req.itemName,
+    itemDetails: req.itemDetails,
+    customerDetails: req.customerDetails
+  });
 
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -153,25 +164,45 @@ export async function createMidtransQrisCharge(
     throw new Error(`MIDTRANS_CHARGE_FAILED:${statusCode}:${msg}`);
   }
 
-  const actions = Array.isArray(data.actions) ? data.actions : [];
-  // Prioritaskan `generate-qr-code` (URL v2/qris/{id}/qr-code) karena dibutuhkan oleh Midtrans Sandbox Simulator
-  const qrAction =
-    actions.find((a: any) => a?.name === "generate-qr-code") ||
-    actions.find((a: any) => a?.name === "generate-qr-code-v2") ||
-    null;
+  const expiresAt = parseMidtransExpiryTime(data.expiry_time, expiresInMinutes);
+  return extractMidtransPaymentInstructions(
+    meta.code,
+    env.mode,
+    data,
+    req.orderId,
+    grossAmount,
+    expiresAt.toISOString()
+  );
+}
 
-  const transactionStatus = String(data.transaction_status || "pending");
+export async function createMidtransQrisCharge(
+  req: MidtransQrisChargeRequest,
+  fetcher: typeof fetch = fetch
+): Promise<MidtransQrisChargeResult> {
+  const instructions = await createMidtransDirectCharge(
+    {
+      channel: "QRIS",
+      orderId: req.orderId,
+      grossAmount: req.grossAmount,
+      callbackUrl: req.callbackUrl,
+      expiresInMinutes: req.expiresInMinutes ?? 15,
+      itemDetails: req.itemDetails,
+      customerDetails: req.customerDetails
+    },
+    fetcher
+  );
+
   return {
     provider: "MIDTRANS",
-    mode: env.mode,
-    orderId: String(data.order_id || req.orderId),
-    transactionId: data.transaction_id ? String(data.transaction_id) : null,
-    grossAmount,
-    qrString: data.qr_string ? String(data.qr_string) : null,
-    qrImageUrl: qrAction?.url ? String(qrAction.url) : null,
-    transactionStatus,
-    normalizedStatus: mapMidtransQrisStatus(transactionStatus, data.fraud_status),
-    expiresAt: parseMidtransExpiryTime(data.expiry_time, expiresInMinutes)
+    mode: instructions.mode,
+    orderId: instructions.orderId,
+    transactionId: instructions.transactionId || null,
+    grossAmount: instructions.grossAmount,
+    qrString: instructions.qrString || null,
+    qrImageUrl: instructions.qrImageUrl || null,
+    transactionStatus: instructions.transactionStatus || "pending",
+    normalizedStatus: instructions.normalizedStatus || "PENDING",
+    expiresAt: instructions.expiresAt ? new Date(instructions.expiresAt) : new Date(Date.now() + 15 * 60_000)
   };
 }
 
@@ -254,12 +285,19 @@ export interface PosQrisSession {
   orderId: string;
   tenantId: string;
   branchId: string;
+  channel?: PaymentChannelCode;
   amount: number;
   provider: "MIDTRANS" | "SIMULATION";
   mode: MidtransEnvironmentInfo["mode"];
   transactionId: string | null;
   qrString: string | null;
   qrImageUrl: string | null;
+  deeplinkUrl?: string | null;
+  bankName?: string | null;
+  vaNumber?: string | null;
+  billerCode?: string | null;
+  billKey?: string | null;
+  instructions?: PaymentInstructions | null;
   transactionStatus: string;
   normalizedStatus: NormalizedQrisPaymentStatus;
   expiresAt: string;

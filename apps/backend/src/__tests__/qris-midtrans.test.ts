@@ -368,7 +368,7 @@ describe("Midtrans QRIS Service & End-to-End Integration", () => {
       }
     });
     expect(wh.status).toBe(200);
-    expect(wh.json.scope).toBe("POS_QRIS");
+    expect(wh.json.scope).toBe("POS_PAYMENT");
     expect(wh.json.normalizedStatus).toBe("PAID");
 
     const posStatus = await callApi("/api/pos/qris/POS-E2E-001/status", {
@@ -495,5 +495,243 @@ describe("Midtrans QRIS Service & End-to-End Integration", () => {
     });
     expect(pollAfterPaid.status).toBe(200);
     expect(pollAfterPaid.json.data.paid).toBe(true);
+  });
+
+  it("supports switching billing payment channels (VA BCA -> Mandiri Bill) and POS E-Wallet/VA webhooks", async () => {
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("api.sandbox.midtrans.com/v2/charge")) {
+        const parsed = JSON.parse(String(init?.body || "{}"));
+        const orderId = parsed.transaction_details.order_id;
+        if (parsed.payment_type === "bank_transfer") {
+          return new Response(
+            JSON.stringify({
+              status_code: "201",
+              transaction_id: `tx-va-${orderId}`,
+              order_id: orderId,
+              transaction_status: "pending",
+              va_numbers: [{ bank: parsed.bank_transfer.bank, va_number: "9880011223344" }]
+            }),
+            { status: 201 }
+          );
+        }
+        if (parsed.payment_type === "echannel") {
+          return new Response(
+            JSON.stringify({
+              status_code: "201",
+              transaction_id: `tx-mdr-${orderId}`,
+              order_id: orderId,
+              transaction_status: "pending",
+              biller_code: "70012",
+              bill_key: "4455667788"
+            }),
+            { status: 201 }
+          );
+        }
+        if (parsed.payment_type === "gopay") {
+          return new Response(
+            JSON.stringify({
+              status_code: "201",
+              transaction_id: `tx-gpy-${orderId}`,
+              order_id: orderId,
+              transaction_status: "pending",
+              actions: [
+                { name: "generate-qr-code", url: "https://api.sandbox.midtrans.com/v2/gopay/qr" },
+                { name: "deeplink-redirect", url: "https://simulator.sandbox.midtrans.com/gopay/deeplink" }
+              ]
+            }),
+            { status: 201 }
+          );
+        }
+      }
+      return originalFetch(input as any);
+    }) as typeof fetch;
+
+    // 1. Tenant B upgrade langsung pakai VA_BCA
+    const upgB = await callApi("/api/console/billing/upgrade", {
+      method: "POST",
+      host: `${SUB_B}.localhost:5173`,
+      userId: OWNER_B_ID,
+      tenantId: TENANT_B_ID,
+      body: { planId: PAID_PLAN_ID, paymentChannel: "VA_BCA" }
+    });
+    expect(upgB.status).toBe(200);
+    expect(upgB.json.data.paymentChannel).toBe("VA_BCA");
+    expect(upgB.json.data.paymentInstructions.vaNumber).toBe("9880011223344");
+
+    const invIdB = upgB.json.data.invoice.id;
+
+    // 2. Tenant B ganti channel ke VA_MANDIRI pada invoice yang sama -> tidak buat invoice baru
+    const switched = await callApi(`/api/console/billing/invoices/${invIdB}/channel`, {
+      method: "POST",
+      host: `${SUB_B}.localhost:5173`,
+      userId: OWNER_B_ID,
+      tenantId: TENANT_B_ID,
+      body: { channel: "VA_MANDIRI" }
+    });
+    expect(switched.status).toBe(200);
+    expect(switched.json.data.paymentChannel).toBe("VA_MANDIRI");
+    expect(switched.json.data.paymentInstructions.billerCode).toBe("70012");
+    expect(switched.json.data.paymentInstructions.billKey).toBe("4455667788");
+
+    const switchedOrderId = switched.json.data.paymentInstructions.orderId;
+    expect(switchedOrderId).toContain("-MDR-");
+
+    // 3. Webhook settlement menggunakan switchedOrderId tetap melunaskan invoice Tenant B
+    const sigB = await computeMidtransSignature(switchedOrderId, "200", "250000.00", TEST_SANDBOX_KEY);
+    const whB = await callApi("/api/console/billing/webhook/midtrans", {
+      method: "POST",
+      body: {
+        order_id: switchedOrderId,
+        status_code: "200",
+        gross_amount: "250000.00",
+        transaction_status: "settlement",
+        transaction_id: `tx-mdr-${switchedOrderId}`,
+        signature_key: sigB
+      }
+    });
+    expect(whB.status).toBe(200);
+    expect(whB.json.scope).toBe("BILLING_INVOICE");
+    expect(whB.json.normalizedStatus).toBe("PAID");
+
+    const [invRowB] = await db
+      .select()
+      .from(schema.billingInvoices)
+      .where(eq(schema.billingInvoices.id, invIdB))
+      .limit(1);
+    expect(invRowB.status).toBe("PAID");
+    expect(invRowB.paymentChannel).toBe("VA_MANDIRI");
+
+    // 4. POS /api/pos/payments/charge untuk GOPAY
+    const posGopay = await callApi("/api/pos/payments/charge", {
+      method: "POST",
+      userId: CASHIER_A_ID,
+      tenantId: TENANT_A_ID,
+      branchId: BRANCH_A_ID,
+      body: { branchId: BRANCH_A_ID, channel: "GOPAY", amount: 55000 }
+    });
+    expect(posGopay.status).toBe(200);
+    expect(posGopay.json.data.channel).toBe("GOPAY");
+    expect(posGopay.json.data.deeplinkUrl).toContain("deeplink");
+    const posOrderId = posGopay.json.data.orderId;
+
+    const sigPos = await computeMidtransSignature(posOrderId, "200", "55000.00", TEST_SANDBOX_KEY);
+    await callApi("/api/console/billing/webhook/midtrans", {
+      method: "POST",
+      body: {
+        order_id: posOrderId,
+        status_code: "200",
+        gross_amount: "55000.00",
+        transaction_status: "settlement",
+        signature_key: sigPos
+      }
+    });
+
+    const posGopayStatus = await callApi(`/api/pos/payments/${posOrderId}/status`, {
+      method: "GET",
+      userId: CASHIER_A_ID,
+      tenantId: TENANT_A_ID,
+      branchId: BRANCH_A_ID
+    });
+    expect(posGopayStatus.status).toBe(200);
+    expect(posGopayStatus.json.data.paid).toBe(true);
+  });
+
+  it("handles proration upgrade, scheduled downgrade, and cancel-downgrade without double billing", async () => {
+    const GROWTH_PLAN_ID = crypto.randomUUID();
+    const PRO_PLAN_ID = crypto.randomUUID();
+
+    await db.insert(schema.subscriptionPlans).values([
+      {
+        id: GROWTH_PLAN_ID,
+        code: `GROWTH_M_${SUFFIX.toUpperCase()}`,
+        name: "Test Growth",
+        billingCycle: "MONTHLY",
+        pricingModel: "FLAT",
+        price: "850000",
+        maxBranches: 5,
+        maxUsers: 15,
+        userQuotaPerBranch: 0,
+        trialDays: 0,
+        isActive: true
+      },
+      {
+        id: PRO_PLAN_ID,
+        code: `PRO_M_${SUFFIX.toUpperCase()}`,
+        name: "Test Pro",
+        billingCycle: "MONTHLY",
+        pricingModel: "PER_BRANCH",
+        price: "150000",
+        maxBranches: 0,
+        maxUsers: 0,
+        userQuotaPerBranch: 3,
+        trialDays: 0,
+        isActive: true
+      }
+    ]);
+
+    try {
+      const now = new Date();
+      const fifteenDaysAgo = new Date(now.getTime() - 15 * 86400_000);
+      const fifteenDaysLeft = new Date(now.getTime() + 15 * 86400_000);
+
+      // Set Tenant A aktif di Growth sisa 15 hari (dari 30 hari -> proration ~50% = 425.000)
+      await db
+        .update(schema.tenantSubscriptions)
+        .set({
+          planId: GROWTH_PLAN_ID,
+          status: "ACTIVE",
+          maxBranches: 5,
+          maxUsers: 15,
+          currentPeriodStart: fifteenDaysAgo,
+          currentPeriodEnd: fifteenDaysLeft,
+          scheduledPlanId: null
+        })
+        .where(eq(schema.tenantSubscriptions.tenantId, TENANT_A_ID));
+
+      // 1. Klik paket lebih rendah (PAID_PLAN_ID = STARTER) -> dijadwalkan akhir periode tanpa invoice
+      const sched = await callApi("/api/console/billing/upgrade", {
+        method: "POST",
+        userId: OWNER_A_ID,
+        tenantId: TENANT_A_ID,
+        body: { planId: PAID_PLAN_ID }
+      });
+      expect(sched.status).toBe(200);
+      expect(sched.json.data.scheduledDowngrade).toBe(true);
+      expect(sched.json.data.invoice).toBeNull();
+
+      // 2. Batalkan jadwal downgrade
+      const cancelSched = await callApi("/api/console/billing/cancel-downgrade", {
+        method: "POST",
+        userId: OWNER_A_ID,
+        tenantId: TENANT_A_ID,
+        body: {}
+      });
+      expect(cancelSched.status).toBe(200);
+
+      const [subAfterCancel] = await db
+        .select()
+        .from(schema.tenantSubscriptions)
+        .where(eq(schema.tenantSubscriptions.tenantId, TENANT_A_ID))
+        .limit(1);
+      expect(subAfterCancel.scheduledPlanId).toBeNull();
+
+      // 3. Klik paket lebih tinggi (Pro 150k/cabang = 150k < kredit 425k -> aktif langsung tanpa tagihan dobel!)
+      const upgPro = await callApi("/api/console/billing/upgrade", {
+        method: "POST",
+        userId: OWNER_A_ID,
+        tenantId: TENANT_A_ID,
+        body: { planId: PRO_PLAN_ID }
+      });
+      expect(upgPro.status).toBe(200);
+      expect(upgPro.json.data.activatedImmediately).toBe(true);
+      expect(upgPro.json.data.prorationCredit).toBeGreaterThan(400000);
+    } finally {
+      await db
+        .update(schema.tenantSubscriptions)
+        .set({ planId: PAID_PLAN_ID, scheduledPlanId: null })
+        .where(eq(schema.tenantSubscriptions.tenantId, TENANT_A_ID));
+      await db.delete(schema.subscriptionPlans).where(inArray(schema.subscriptionPlans.id, [GROWTH_PLAN_ID, PRO_PLAN_ID]));
+    }
   });
 });

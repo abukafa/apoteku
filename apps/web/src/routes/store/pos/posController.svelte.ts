@@ -109,9 +109,15 @@ export class PosState {
   tempoDueDate = $state("");
   tempoDownPayment = $state(0);
   qrisRef = $state("");
+  qrisChannel = $state("QRIS");
   qrisOrderId = $state("");
   qrisQrString = $state("");
   qrisQrImageUrl = $state("");
+  qrisDeeplinkUrl = $state("");
+  qrisBankName = $state("");
+  qrisVaNumber = $state("");
+  qrisBillerCode = $state("");
+  qrisBillKey = $state("");
   qrisProvider = $state<"MIDTRANS" | "SIMULATION">("SIMULATION");
   qrisMode = $state("UNCONFIGURED");
   qrisAmount = $state(0);
@@ -762,7 +768,12 @@ export class PosState {
           shippingCourier: this.courierName,
           serviceFee: aggregatedServiceFee,
           serviceFeeNote: aggregatedServiceNote,
-          paymentMethod: this.selectedPaymentMethod === "DEBIT" ? "EDC_DEBIT" : this.selectedPaymentMethod,
+          paymentMethod:
+            this.selectedPaymentMethod === "DEBIT"
+              ? "EDC_DEBIT"
+              : this.selectedPaymentMethod === "QRIS" && this.qrisChannel.startsWith("VA_")
+                ? "TRANSFER"
+                : this.selectedPaymentMethod,
           items: activeCartItems,
           subtotal: this.totals.subtotal,
           invoiceDiscount: this.totals.totalDiscount,
@@ -1233,9 +1244,15 @@ export class PosState {
   resetQrisState() {
     this.stopQrisSessionTimers();
     this.qrisRef = "";
+    this.qrisChannel = "QRIS";
     this.qrisOrderId = "";
     this.qrisQrString = "";
     this.qrisQrImageUrl = "";
+    this.qrisDeeplinkUrl = "";
+    this.qrisBankName = "";
+    this.qrisVaNumber = "";
+    this.qrisBillerCode = "";
+    this.qrisBillKey = "";
     this.qrisProvider = "SIMULATION";
     this.qrisMode = "UNCONFIGURED";
     this.qrisAmount = 0;
@@ -1245,12 +1262,23 @@ export class PosState {
     this.qrisStatus = "WAITING";
   }
 
+  async switchDigitalPaymentChannel(channel: string) {
+    const nextChannel = String(channel || "QRIS").toUpperCase();
+    if (this.qrisChannel === nextChannel && this.qrisOrderId && this.qrisStatus === "WAITING") {
+      return;
+    }
+    this.qrisChannel = nextChannel;
+    await this.initQrisPayment(true);
+  }
+
   async initQrisPayment(forceRegenerate = false) {
     const grandTotal = Math.round(Number(this.totals?.grandTotal || 0));
     if (grandTotal <= 0) {
       this.resetQrisState();
       return;
     }
+
+    const activeChannel = this.qrisChannel || "QRIS";
 
     if (
       !forceRegenerate &&
@@ -1265,6 +1293,11 @@ export class PosState {
     this.stopQrisSessionTimers();
     this.qrisStatus = "WAITING";
     this.qrisAmount = grandTotal;
+    this.qrisDeeplinkUrl = "";
+    this.qrisBankName = "";
+    this.qrisVaNumber = "";
+    this.qrisBillerCode = "";
+    this.qrisBillKey = "";
 
     if (!networkStore.effectiveOnline) {
       const localOrderId = `POS-OFF-${Date.now().toString(36).toUpperCase()}`;
@@ -1272,7 +1305,7 @@ export class PosState {
       this.qrisRef = localOrderId;
       this.qrisProvider = "SIMULATION";
       this.qrisMode = "UNCONFIGURED";
-      this.qrisQrString = `APOTEKU-POS|${localOrderId}|IDR${grandTotal}`;
+      this.qrisQrString = activeChannel === "QRIS" ? `APOTEKU-POS|${localOrderId}|IDR${grandTotal}` : "";
       this.qrisQrImageUrl = "";
       this.qrisCountdown = 900;
       this.startQrisCountdownTimer();
@@ -1290,8 +1323,9 @@ export class PosState {
           quantity: Math.max(1, Math.round(Number(i.quantity || 1)))
         }));
 
-      const res = await api.pos.chargeQris({
+      const res = await api.pos.chargePayment({
         branchId: this.selectedBranchId,
+        channel: activeChannel,
         amount: grandTotal,
         customerName: this.patientName || "Pelanggan Umum",
         items: activeItems.length > 0 ? activeItems : undefined
@@ -1303,6 +1337,11 @@ export class PosState {
         this.qrisRef = d.orderId;
         this.qrisQrString = d.qrString || "";
         this.qrisQrImageUrl = d.qrImageUrl || "";
+        this.qrisDeeplinkUrl = d.deeplinkUrl || "";
+        this.qrisBankName = d.bankName || "";
+        this.qrisVaNumber = d.vaNumber || "";
+        this.qrisBillerCode = d.billerCode || "";
+        this.qrisBillKey = d.billKey || "";
         this.qrisProvider = d.provider === "MIDTRANS" ? "MIDTRANS" : "SIMULATION";
         this.qrisMode = d.mode || "UNCONFIGURED";
         this.qrisCountdown = d.expiresAt
@@ -1317,7 +1356,7 @@ export class PosState {
           }, 3000);
         }
       } else {
-        throw new Error(res?.error || "Gagal membuat QRIS.");
+        throw new Error(res?.error || "Gagal membuat pembayaran digital.");
       }
     } catch (err: any) {
       const fallbackId = `POS-SIM-${Date.now().toString(36).toUpperCase()}`;
@@ -1325,11 +1364,11 @@ export class PosState {
       this.qrisRef = fallbackId;
       this.qrisProvider = "SIMULATION";
       this.qrisMode = "UNCONFIGURED";
-      this.qrisQrString = `APOTEKU-POS|${fallbackId}|IDR${grandTotal}`;
+      this.qrisQrString = activeChannel === "QRIS" ? `APOTEKU-POS|${fallbackId}|IDR${grandTotal}` : "";
       this.qrisQrImageUrl = "";
       this.qrisCountdown = 900;
       this.startQrisCountdownTimer();
-      alertStore.toast(err?.message || "Gateway QRIS offline, memakai mode simulasi.", "warning", "Fallback QRIS");
+      alertStore.toast(err?.message || "Gateway pembayaran offline, memakai mode simulasi.", "warning", "Fallback Pembayaran");
     } finally {
       this.qrisLoading = false;
     }
@@ -1358,7 +1397,7 @@ export class PosState {
 
     this.qrisChecking = true;
     try {
-      const res = await api.pos.checkQrisStatus(this.qrisOrderId, this.selectedBranchId);
+      const res = await api.pos.checkPaymentStatus(this.qrisOrderId, this.selectedBranchId);
       if (res?.success && res.data?.paid) {
         this.qrisStatus = "PAID";
         this.stopQrisSessionTimers();

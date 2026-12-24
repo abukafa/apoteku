@@ -2,25 +2,38 @@ import { db, schema } from "@apoteku/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   calculateSubscriptionPricing,
-  normalizeSubscriptionDiscount
+  evaluatePlanTransition
 } from "@apoteku/core";
 import { invalidateTenantStatusCache } from "../../middleware/tenant.js";
 import type { ConsoleActor } from "./console.service.js";
 import {
+  attachPaymentChannelToInvoice,
   attachQrisToInvoice,
   getInvoiceDynamicQris,
   getQrisBillingConfig,
   handleMidtransWebhook,
+  switchBillingInvoiceChannel,
   syncBillingInvoiceQrisStatus,
   updateQrisBillingConfig
 } from "./console-billing-qris.service.js";
+import {
+  createSubscriptionPlan,
+  generateDueRenewalInvoices,
+  updateSubscriptionPlan,
+  updateTenantSubscriptionDiscount
+} from "./console-billing-plans.service.js";
 
 export {
+  createSubscriptionPlan,
+  generateDueRenewalInvoices,
   getInvoiceDynamicQris,
   getQrisBillingConfig,
   handleMidtransWebhook,
+  switchBillingInvoiceChannel,
   syncBillingInvoiceQrisStatus,
-  updateQrisBillingConfig
+  updateQrisBillingConfig,
+  updateSubscriptionPlan,
+  updateTenantSubscriptionDiscount
 };
 
 function isSuperAdmin(actor: ConsoleActor): boolean {
@@ -59,153 +72,9 @@ export function computeNextPeriodEnd(
   return end;
 }
 
-export async function createSubscriptionPlan(
-  actor: ConsoleActor,
-  body: {
-    code: string;
-    name: string;
-    billingCycle: string;
-    pricingModel?: string;
-    price: number;
-    maxBranches: number;
-    maxUsers?: number;
-    userQuotaPerBranch?: number;
-    trialDays?: number;
-  }
-) {
-  const cleanCode = body.code
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9_]/g, "_");
-  if (!cleanCode) throw new Error("Kode paket wajib diisi.");
-
-  const pricingModel = String(body.pricingModel || "FLAT").toUpperCase() === "PER_BRANCH" ? "PER_BRANCH" : "FLAT";
-  const maxBranches = Math.max(0, Number(body.maxBranches ?? 1));
-  const maxUsers = Math.max(0, Number(body.maxUsers ?? 3));
-  const userQuotaPerBranch = Math.max(0, Number(body.userQuotaPerBranch ?? 0));
-
-  const [created] = await db
-    .insert(schema.subscriptionPlans)
-    .values({
-      code: cleanCode,
-      name: body.name.trim(),
-      billingCycle: body.billingCycle.toUpperCase(),
-      pricingModel,
-      price: String(Math.max(0, Number(body.price) || 0)),
-      maxBranches,
-      maxUsers,
-      userQuotaPerBranch,
-      trialDays: Math.max(0, Number(body.trialDays) || 0),
-      isActive: true
-    })
-    .returning();
-
-  await db.insert(schema.platformAuditLogs).values({
-    actorUserId: actor.userId || null,
-    actorRole: actor.role,
-    action: "PLAN_CREATE",
-    metadata: { code: cleanCode, pricingModel, price: body.price, maxBranches, maxUsers, userQuotaPerBranch }
-  });
-
-  return created;
-}
-
-export async function updateSubscriptionPlan(
-  actor: ConsoleActor,
-  planId: string,
-  body: {
-    name?: string;
-    pricingModel?: string;
-    price?: number;
-    maxBranches?: number;
-    maxUsers?: number;
-    userQuotaPerBranch?: number;
-    trialDays?: number;
-    isActive?: boolean;
-  }
-) {
-  const [updated] = await db
-    .update(schema.subscriptionPlans)
-    .set({
-      ...(body.name !== undefined ? { name: body.name.trim() } : {}),
-      ...(body.pricingModel !== undefined
-        ? { pricingModel: String(body.pricingModel).toUpperCase() === "PER_BRANCH" ? "PER_BRANCH" : "FLAT" }
-        : {}),
-      ...(body.price !== undefined ? { price: String(Math.max(0, Number(body.price) || 0)) } : {}),
-      ...(body.maxBranches !== undefined ? { maxBranches: Math.max(0, Number(body.maxBranches) || 0) } : {}),
-      ...(body.maxUsers !== undefined ? { maxUsers: Math.max(0, Number(body.maxUsers) || 0) } : {}),
-      ...(body.userQuotaPerBranch !== undefined
-        ? { userQuotaPerBranch: Math.max(0, Number(body.userQuotaPerBranch) || 0) }
-        : {}),
-      ...(body.trialDays !== undefined ? { trialDays: Math.max(0, Number(body.trialDays) || 0) } : {}),
-      ...(body.isActive !== undefined ? { isActive: body.isActive } : {})
-    })
-    .where(eq(schema.subscriptionPlans.id, planId))
-    .returning();
-
-  if (!updated) throw new Error("Paket langganan tidak ditemukan.");
-
-  await db.insert(schema.platformAuditLogs).values({
-    actorUserId: actor.userId || null,
-    actorRole: actor.role,
-    action: "PLAN_UPDATE",
-    metadata: { planId, ...body }
-  });
-
-  return updated;
-}
-
-/**
- * Mengatur atau membatalkan diskon / voucher langsung pada langganan tenant (manual oleh Superadmin).
- */
-export async function updateTenantSubscriptionDiscount(
-  actor: ConsoleActor,
-  tenantId: string,
-  body: {
-    discountType: string;
-    discountValue: number;
-    voucherCode?: string | null;
-    discountNotes?: string | null;
-  }
-) {
-  const [sub] = await db
-    .select({ id: schema.tenantSubscriptions.id })
-    .from(schema.tenantSubscriptions)
-    .where(eq(schema.tenantSubscriptions.tenantId, tenantId))
-    .limit(1);
-
-  if (!sub) {
-    throw new Error("Data langganan tenant tidak ditemukan.");
-  }
-
-  const normalized = normalizeSubscriptionDiscount(body);
-
-  const [updated] = await db
-    .update(schema.tenantSubscriptions)
-    .set({
-      discountType: normalized.discountType,
-      discountValue: String(normalized.discountValue),
-      voucherCode: normalized.voucherCode,
-      discountNotes: normalized.discountNotes,
-      updatedAt: new Date()
-    })
-    .where(eq(schema.tenantSubscriptions.id, sub.id))
-    .returning();
-
-  await db.insert(schema.platformAuditLogs).values({
-    actorUserId: actor.userId || null,
-    actorRole: actor.role,
-    action: "SUBSCRIPTION_DISCOUNT_UPDATE",
-    targetTenantId: tenantId,
-    metadata: { ...normalized }
-  });
-
-  return updated;
-}
-
 export async function requestPlanUpgrade(
   actor: ConsoleActor,
-  body: { tenantId?: string; planId: string; paymentMethod?: string }
+  body: { tenantId?: string; planId: string; paymentMethod?: string; paymentChannel?: string }
 ) {
   const superAdmin = isSuperAdmin(actor);
   const targetTenantId = superAdmin ? body.tenantId : await resolveActorTenantId(actor);
@@ -220,7 +89,7 @@ export async function requestPlanUpgrade(
     .limit(1);
   if (!plan) throw new Error("Paket langganan tidak ditemukan atau tidak aktif.");
 
-  const [[sub], [{ branchCount }]] = await Promise.all([
+  const [[sub], [{ branchCount }], [{ userCount }]] = await Promise.all([
     db
       .select()
       .from(schema.tenantSubscriptions)
@@ -229,8 +98,22 @@ export async function requestPlanUpgrade(
     db
       .select({ branchCount: sql<number>`count(*)::int` })
       .from(schema.branches)
-      .where(eq(schema.branches.tenantId, targetTenantId))
+      .where(eq(schema.branches.tenantId, targetTenantId)),
+    db
+      .select({ userCount: sql<number>`count(*)::int` })
+      .from(schema.users)
+      .where(and(eq(schema.users.tenantId, targetTenantId), eq(schema.users.isActive, true)))
   ]);
+
+  let currentPlan: typeof schema.subscriptionPlans.$inferSelect | null = null;
+  if (sub?.planId) {
+    const [cp] = await db
+      .select()
+      .from(schema.subscriptionPlans)
+      .where(eq(schema.subscriptionPlans.id, sub.planId))
+      .limit(1);
+    currentPlan = cp || null;
+  }
 
   const pricing = calculateSubscriptionPricing({
     billingCycle: plan.billingCycle,
@@ -254,6 +137,8 @@ export async function requestPlanUpgrade(
           maxBranches: plan.maxBranches,
           maxUsers: plan.maxUsers,
           userQuotaPerBranch: plan.userQuotaPerBranch,
+          scheduledPlanId: null,
+          scheduledAt: null,
           status: plan.billingCycle === "TRIAL" ? "TRIAL" : "ACTIVE",
           currentPeriodStart: new Date(),
           currentPeriodEnd: nextEnd,
@@ -270,7 +155,103 @@ export async function requestPlanUpgrade(
     };
   }
 
-  const targetGatewayRef = `PLAN:${plan.id}`;
+  const transition = evaluatePlanTransition({
+    currentPlan,
+    currentStatus: sub?.status,
+    currentPeriodStart: sub?.currentPeriodStart,
+    currentPeriodEnd: sub?.currentPeriodEnd,
+    targetPlan: plan,
+    usedBranches: branchCount,
+    usedUsers: userCount,
+    discountType: sub?.discountType || "NONE",
+    discountValue: sub?.discountValue || 0
+  });
+
+  if (!transition.allowed && !superAdmin) {
+    throw new Error(transition.blockReason || "Transisi paket langganan tidak diizinkan.");
+  }
+
+  // Skenario Downgrade -> Jadwalkan pindah paket setelah masa aktif saat ini habis (tidak hangus & tidak bayar dobel)
+  if (transition.mode === "SCHEDULED_END_OF_PERIOD" && sub && !superAdmin) {
+    await db
+      .update(schema.tenantSubscriptions)
+      .set({
+        scheduledPlanId: plan.id,
+        scheduledAt: new Date(),
+        updatedAt: new Date()
+      })
+      .where(eq(schema.tenantSubscriptions.id, sub.id));
+
+    await db.insert(schema.platformAuditLogs).values({
+      actorUserId: actor.userId || null,
+      actorRole: actor.role,
+      action: "SUBSCRIPTION_DOWNGRADE_SCHEDULED",
+      targetTenantId,
+      metadata: {
+        fromPlanId: sub.planId,
+        toPlanId: plan.id,
+        toPlanName: plan.name,
+        effectiveAt: sub.currentPeriodEnd
+      }
+    });
+
+    return {
+      activatedImmediately: false,
+      scheduledDowngrade: true,
+      scheduledPlan: { id: plan.id, code: plan.code, name: plan.name },
+      effectiveAt: sub.currentPeriodEnd,
+      transition,
+      invoice: null,
+      dynamicQris: null,
+      pricing
+    };
+  }
+
+  // Skenario Upgrade / Cycle Change dengan kredit proration sisa masa >= harga paket baru
+  if (transition.finalPayableAmount <= 0 && sub) {
+    const nextEnd = computeNextPeriodEnd(plan.billingCycle, new Date(), plan.trialDays || 3);
+    await db
+      .update(schema.tenantSubscriptions)
+      .set({
+        planId: plan.id,
+        maxBranches: plan.maxBranches,
+        maxUsers: plan.maxUsers,
+        userQuotaPerBranch: plan.userQuotaPerBranch,
+        scheduledPlanId: null,
+        scheduledAt: null,
+        status: "ACTIVE",
+        currentPeriodStart: new Date(),
+        currentPeriodEnd: nextEnd,
+        updatedAt: new Date()
+      })
+      .where(eq(schema.tenantSubscriptions.id, sub.id));
+    invalidateTenantStatusCache(targetTenantId);
+
+    await db.insert(schema.platformAuditLogs).values({
+      actorUserId: actor.userId || null,
+      actorRole: actor.role,
+      action: "SUBSCRIPTION_PRORATION_SWITCH",
+      targetTenantId,
+      metadata: {
+        fromPlanId: sub.planId,
+        toPlanId: plan.id,
+        prorationCredit: transition.prorationCredit
+      }
+    });
+
+    return {
+      activatedImmediately: true,
+      prorationCredit: transition.prorationCredit,
+      transition,
+      invoice: null,
+      dynamicQris: null,
+      pricing
+    };
+  }
+
+  const targetGatewayRef =
+    transition.mode === "ACCUMULATE_PERIOD" ? `RENEW:${plan.id}` : `PLAN:${plan.id}`;
+  const payableAmount = transition.finalPayableAmount;
   const existingUnpaidInvoices = await db
     .select()
     .from(schema.billingInvoices)
@@ -283,18 +264,28 @@ export async function requestPlanUpgrade(
 
   // Re-use existing UNPAID invoice for the exact same plan and amount (prevents duplicate rows on modal close/reopen)
   const matchingUnpaid = existingUnpaidInvoices.find(
-    (inv) => inv.gatewayRef === targetGatewayRef && Number(inv.amount || 0) === pricing.finalAmount
+    (inv) => inv.gatewayRef === targetGatewayRef && Number(inv.amount || 0) === payableAmount
   );
 
+  const requestedChannel = body.paymentChannel || body.paymentMethod || undefined;
+
   if (matchingUnpaid) {
-    const qrisData = await attachQrisToInvoice(matchingUnpaid);
+    const qrisData = await attachPaymentChannelToInvoice(
+      matchingUnpaid,
+      requestedChannel || matchingUnpaid.paymentChannel || "QRIS"
+    );
     return {
       activatedImmediately: false,
       reusedExistingInvoice: true,
       invoice: matchingUnpaid,
+      transition,
       dynamicQris: qrisData.dynamicQris,
       qrImageUrl: qrisData.qrImageUrl,
       qrExpiresAt: qrisData.qrExpiresAt,
+      paymentChannel: qrisData.paymentChannel,
+      paymentInstructions: qrisData.paymentInstructions,
+      enabledPaymentChannels: qrisData.enabledPaymentChannels,
+      manualBankAccounts: qrisData.manualBankAccounts,
       gatewayProvider: qrisData.gatewayProvider,
       gatewayMode: qrisData.gatewayMode,
       gatewayWarning: qrisData.gatewayWarning,
@@ -306,7 +297,7 @@ export async function requestPlanUpgrade(
 
   // Cancel stale UNPAID upgrade invoices from previous plan selections before issuing the new one
   const staleUpgradeIds = existingUnpaidInvoices
-    .filter((inv) => inv.gatewayRef && inv.gatewayRef.startsWith("PLAN:"))
+    .filter((inv) => inv.gatewayRef && (inv.gatewayRef.startsWith("PLAN:") || inv.gatewayRef.startsWith("RENEW:")))
     .map((inv) => inv.id);
   if (staleUpgradeIds.length > 0) {
     await db
@@ -320,6 +311,10 @@ export async function requestPlanUpgrade(
     pricing.discountAmount > 0
       ? ` • Diskon ${sub?.voucherCode ? `[${sub.voucherCode}] ` : ""}Rp ${pricing.discountAmount.toLocaleString("id-ID")}`
       : "";
+  const prorationSuffix =
+    transition.prorationCredit > 0
+      ? ` • Kredit sisa masa (${transition.remainingDays} hr) Rp ${transition.prorationCredit.toLocaleString("id-ID")}`
+      : "";
 
   const invNo = `INV-UPG-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`;
   const [invoice] = await db
@@ -330,23 +325,30 @@ export async function requestPlanUpgrade(
       invoiceNo: invNo,
       baseAmount: String(pricing.baseAmount),
       discountAmount: String(pricing.discountAmount),
+      prorationCredit: String(transition.prorationCredit),
       voucherCode: sub?.voucherCode || null,
-      amount: String(pricing.finalAmount),
+      amount: String(payableAmount),
       status: "UNPAID",
-      paymentMethod: body.paymentMethod || "QRIS",
+      paymentMethod: requestedChannel || "QRIS",
+      paymentChannel: requestedChannel || "QRIS",
       gatewayRef: targetGatewayRef,
-      notes: `Upgrade / Perpanjangan paket ${plan.name}${branchSuffix}${discountSuffix}`
+      notes: `${transition.mode === "ACCUMULATE_PERIOD" ? "Perpanjangan awal" : "Upgrade"} paket ${plan.name}${branchSuffix}${discountSuffix}${prorationSuffix}`
     })
     .returning();
 
-  const qrisData = await attachQrisToInvoice(invoice);
+  const qrisData = await attachQrisToInvoice(invoice, { paymentChannel: requestedChannel || "QRIS" });
 
   return {
     activatedImmediately: false,
     invoice,
+    transition,
     dynamicQris: qrisData.dynamicQris,
     qrImageUrl: qrisData.qrImageUrl,
     qrExpiresAt: qrisData.qrExpiresAt,
+    paymentChannel: qrisData.paymentChannel,
+    paymentInstructions: qrisData.paymentInstructions,
+    enabledPaymentChannels: qrisData.enabledPaymentChannels,
+    manualBankAccounts: qrisData.manualBankAccounts,
     gatewayProvider: qrisData.gatewayProvider,
     gatewayMode: qrisData.gatewayMode,
     gatewayWarning: qrisData.gatewayWarning,
@@ -356,95 +358,28 @@ export async function requestPlanUpgrade(
   };
 }
 
-/**
- * Menerbitkan tagihan otomatis untuk langganan MONTHLY/ANNUAL yang mendekati atau melewati jatuh tempo.
- * Memperhitungkan tarif PER_BRANCH (Pro) dan diskon/voucher aktif pada tenant_subscriptions.
- */
-export async function generateDueRenewalInvoices(actor?: ConsoleActor) {
-  const cfg = await getQrisBillingConfig();
-  const horizonMs = cfg.billingAutoGenerateDaysBefore * 24 * 60 * 60 * 1000;
-  const horizonDate = new Date(Date.now() + horizonMs);
+export async function cancelScheduledDowngrade(actor: ConsoleActor, body?: { tenantId?: string }) {
+  const superAdmin = isSuperAdmin(actor);
+  const targetTenantId = superAdmin && body?.tenantId ? body.tenantId : await resolveActorTenantId(actor);
+  if (!targetTenantId) {
+    throw new Error("Tenant tujuan tidak ditemukan.");
+  }
 
-  const subs = await db
-    .select({
-      id: schema.tenantSubscriptions.id,
-      tenantId: schema.tenantSubscriptions.tenantId,
-      planId: schema.tenantSubscriptions.planId,
-      status: schema.tenantSubscriptions.status,
-      autoRenew: schema.tenantSubscriptions.autoRenew,
-      currentPeriodEnd: schema.tenantSubscriptions.currentPeriodEnd,
-      discountType: schema.tenantSubscriptions.discountType,
-      discountValue: schema.tenantSubscriptions.discountValue,
-      voucherCode: schema.tenantSubscriptions.voucherCode,
-      planName: schema.subscriptionPlans.name,
-      billingCycle: schema.subscriptionPlans.billingCycle,
-      pricingModel: schema.subscriptionPlans.pricingModel,
-      price: schema.subscriptionPlans.price,
-      branchCount: sql<number>`(SELECT count(*)::int FROM branches b WHERE b.tenant_id = ${schema.tenantSubscriptions.tenantId})`
+  await db
+    .update(schema.tenantSubscriptions)
+    .set({
+      scheduledPlanId: null,
+      scheduledAt: null,
+      updatedAt: new Date()
     })
-    .from(schema.tenantSubscriptions)
-    .innerJoin(schema.subscriptionPlans, eq(schema.tenantSubscriptions.planId, schema.subscriptionPlans.id))
-    .where(eq(schema.tenantSubscriptions.autoRenew, true));
+    .where(eq(schema.tenantSubscriptions.tenantId, targetTenantId));
 
-  const openInvoices = await db
-    .select({ tenantId: schema.billingInvoices.tenantId })
-    .from(schema.billingInvoices)
-    .where(inArray(schema.billingInvoices.status, ["UNPAID", "PENDING_VERIFICATION"]));
+  await db.insert(schema.platformAuditLogs).values({
+    actorUserId: actor.userId || null,
+    actorRole: actor.role,
+    action: "SUBSCRIPTION_DOWNGRADE_CANCELLED",
+    targetTenantId
+  });
 
-  const tenantsWithOpenInvoice = new Set(openInvoices.map((i) => i.tenantId));
-  let generatedCount = 0;
-
-  for (const s of subs) {
-    const cycle = String(s.billingCycle || "").toUpperCase();
-    if (cycle !== "MONTHLY" && cycle !== "ANNUAL") continue;
-    if (tenantsWithOpenInvoice.has(s.tenantId)) continue;
-
-    const isDue = !s.currentPeriodEnd || new Date(s.currentPeriodEnd) <= horizonDate;
-    if (!isDue) continue;
-
-    const pricing = calculateSubscriptionPricing({
-      billingCycle: cycle,
-      unitPrice: s.price,
-      pricingModel: s.pricingModel,
-      branchCount: Number(s.branchCount || 1),
-      discountType: s.discountType,
-      discountValue: s.discountValue
-    });
-
-    if (pricing.finalAmount <= 0) continue;
-
-    const branchSuffix = s.pricingModel === "PER_BRANCH" ? ` (${pricing.billableBranches} cabang)` : "";
-    const discountSuffix =
-      pricing.discountAmount > 0
-        ? ` • Diskon ${s.voucherCode ? `[${s.voucherCode}] ` : ""}Rp ${pricing.discountAmount.toLocaleString("id-ID")}`
-        : "";
-
-    const invNo = `INV-REN-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`;
-    await db.insert(schema.billingInvoices).values({
-      tenantId: s.tenantId,
-      subscriptionId: s.id,
-      invoiceNo: invNo,
-      baseAmount: String(pricing.baseAmount),
-      discountAmount: String(pricing.discountAmount),
-      voucherCode: s.voucherCode || null,
-      amount: String(pricing.finalAmount),
-      status: "UNPAID",
-      paymentMethod: "QRIS",
-      gatewayRef: `PLAN:${s.planId}`,
-      notes: `Tagihan perpanjangan otomatis (${s.planName}${branchSuffix}${discountSuffix})`
-    });
-    tenantsWithOpenInvoice.add(s.tenantId);
-    generatedCount++;
-  }
-
-  if (actor && generatedCount > 0) {
-    await db.insert(schema.platformAuditLogs).values({
-      actorUserId: actor.userId || null,
-      actorRole: actor.role,
-      action: "BILLING_AUTO_GENERATE",
-      metadata: { generatedCount }
-    });
-  }
-
-  return { generatedCount };
+  return { cancelled: true };
 }

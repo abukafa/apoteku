@@ -10,6 +10,7 @@ import {
 export type { ConsoleActor } from "./console-health.service.js";
 export {
   getConsoleSystemHealth,
+  getConsoleTrafficLogs,
   runConsoleQuickAction,
   setMaintenanceMode
 } from "./console-health.service.js";
@@ -20,7 +21,8 @@ export {
 } from "./console-tenant.service.js";
 export {
   createConsoleTenant,
-  createSupportImpersonation
+  createSupportImpersonation,
+  listSupportImpersonations
 } from "./console-provisioning.service.js";
 
 export async function listTenantInvoices(actor: ConsoleActor, tenantId: string) {

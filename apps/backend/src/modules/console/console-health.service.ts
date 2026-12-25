@@ -4,8 +4,20 @@ import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { db, queryClient, schema } from "@apoteku/db";
 import { eq } from "drizzle-orm";
-import { computePercent, formatBytesToGb } from "@apoteku/core";
-import { getTelemetrySnapshot } from "../../middleware/telemetry.js";
+import {
+  buildTrafficAnomalySeries,
+  computePercent,
+  computeTrafficSummary,
+  detectTrafficAnomalies,
+  filterTrafficLogs,
+  formatBytesToGb
+} from "@apoteku/core";
+import {
+  getRecentTrafficLogs,
+  getResourceHistory,
+  getTelemetrySnapshot,
+  sampleCurrentCpuRam
+} from "../../middleware/telemetry.js";
 import {
   getMaintenanceState,
   invalidateMaintenanceCache
@@ -52,15 +64,11 @@ function readSystemResources() {
   const totalMemBytes = os.totalmem();
   const freeMemBytes = os.freemem();
   const usedMemBytes = Math.max(0, totalMemBytes - freeMemBytes);
+  const { cpuPercent, ramPercent } = sampleCurrentCpuRam();
 
-  const load1m = os.loadavg()[0] || 0;
-  const cpuCount = Math.max(1, os.cpus().length);
-  let cpuPercent = Math.min(100, Math.round((load1m / cpuCount) * 100));
-  if (process.platform === "win32" && cpuPercent === 0) {
-    const usage = process.cpuUsage();
-    const totalMicros = usage.user + usage.system;
-    cpuPercent = Math.min(95, Math.max(4, Math.round((totalMicros / 1_000_000) % 35) + 8));
-  }
+  const cpus = os.cpus();
+  const loadAvgs = os.loadavg();
+  const mem = process.memoryUsage();
 
   let diskUsedPercent = 38;
   try {
@@ -78,27 +86,53 @@ function readSystemResources() {
   return {
     ramUsedGb: formatBytesToGb(usedMemBytes),
     ramTotalGb: formatBytesToGb(totalMemBytes),
-    ramPercent: computePercent(usedMemBytes, totalMemBytes),
+    ramPercent,
     cpuPercent,
     diskPercent: diskUsedPercent,
-    platform: `${os.platform()} (${os.arch()})`
+    platform: `${os.platform()} (${os.arch()})`,
+    vps: {
+      hostname: os.hostname(),
+      osType: os.type(),
+      osRelease: os.release(),
+      arch: os.arch(),
+      uptimeSeconds: Math.floor(os.uptime()),
+      processUptimeSeconds: Math.floor(process.uptime()),
+      bunVersion: typeof Bun !== "undefined" ? Bun.version : process.version,
+      cpuModel: cpus[0]?.model?.trim() || "Generic CPU",
+      cpuCores: Math.max(1, cpus.length),
+      loadAvg1m: Number((loadAvgs[0] || 0).toFixed(2)),
+      loadAvg5m: Number((loadAvgs[1] || 0).toFixed(2)),
+      loadAvg15m: Number((loadAvgs[2] || 0).toFixed(2)),
+      processRssMb: Math.round(mem.rss / (1024 * 1024)),
+      heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024))
+    }
   };
 }
 
 export async function getConsoleSystemHealth() {
   const resources = readSystemResources();
   const telemetry = getTelemetrySnapshot();
+  const resourceSeries = getResourceHistory();
   const maintenance = await getMaintenanceState();
 
   let dbConnected = false;
   let activeDbConnections = 0;
+  let dbSizePretty = "-";
+  let dbVersion = "-";
   try {
     await queryClient`SELECT 1`;
     dbConnected = true;
     const [poolRow] = await queryClient`
-      SELECT count(*)::int AS cnt FROM pg_stat_activity WHERE datname = current_database()
+      SELECT
+        count(*)::int AS cnt,
+        pg_size_pretty(pg_database_size(current_database())) AS db_size,
+        split_part(version(), ' ', 2) AS pg_ver
+      FROM pg_stat_activity
+      WHERE datname = current_database()
     `;
     activeDbConnections = Number(poolRow?.cnt || 1);
+    dbSizePretty = String(poolRow?.db_size || "-");
+    dbVersion = `PostgreSQL ${poolRow?.pg_ver || ""}`.trim();
   } catch {
     dbConnected = false;
   }
@@ -110,13 +144,20 @@ export async function getConsoleSystemHealth() {
     status: dbConnected ? "Normal (Bun + Elysia)" : "Degraded (DB Offline)",
     dbConnected,
     activeDbConnections,
+    database: {
+      connected: dbConnected,
+      activeConnections: activeDbConnections,
+      sizePretty: dbSizePretty,
+      version: dbVersion
+    },
     ...resources,
     traffic: telemetry,
+    resourceSeries,
     services: [
       {
         key: "postgres",
         label: "PostgreSQL Pool",
-        statusText: dbConnected ? "Active" : "Disconnected",
+        statusText: dbConnected ? `Active (${activeDbConnections} conn)` : "Disconnected",
         tone: dbConnected ? "emerald" : "rose"
       },
       {
@@ -139,6 +180,32 @@ export async function getConsoleSystemHealth() {
       }
     ],
     maintenance
+  };
+}
+
+export function getConsoleTrafficLogs(query?: {
+  statusGroup?: string;
+  search?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  limit?: number;
+}) {
+  const allLogs = getRecentTrafficLogs();
+  const filtered = filterTrafficLogs(allLogs, {
+    statusGroup: query?.statusGroup,
+    search: query?.search,
+    dateFrom: query?.dateFrom,
+    dateTo: query?.dateTo
+  });
+  const summary = computeTrafficSummary(filtered);
+  const anomalies = detectTrafficAnomalies(allLogs);
+  const anomalySeries = buildTrafficAnomalySeries(filtered, 1, 15);
+  const limit = Math.max(10, Math.min(500, Number(query?.limit || 150)));
+  return {
+    summary,
+    anomalies,
+    anomalySeries,
+    logs: filtered.slice(0, limit)
   };
 }
 

@@ -1,13 +1,15 @@
 import { Elysia, t } from "elysia";
 import { db, schema } from "@apoteku/db";
-import { desc } from "drizzle-orm";
+import { and, desc, gte, ilike, lte, or } from "drizzle-orm";
 import { toConsoleActor } from "./console-health.service.js";
 import {
   createConsoleTenant,
   createSupportImpersonation,
   getConsoleOverview,
   getConsoleSystemHealth,
+  getConsoleTrafficLogs,
   listConsoleTenants,
+  listSupportImpersonations,
   runConsoleQuickAction,
   setMaintenanceMode,
   updateConsoleTenant
@@ -148,21 +150,56 @@ export const consoleRoutes = new Elysia({ prefix: "/api/console" })
     }
   )
 
-  .post("/tenants/:id/impersonate", async ({ currentUserId, currentUserRole, tenant, params, set }: any) => {
-    try {
-      const data = await createSupportImpersonation(
-        toConsoleActor({ currentUserId, currentUserRole, tenant }),
-        params.id
-      );
-      return { success: true, data };
-    } catch (err: any) {
-      set.status = 400;
-      return { success: false, error: err.message };
+  .post(
+    "/tenants/:id/impersonate",
+    async ({ currentUserId, currentUserRole, tenant, params, body, set }: any) => {
+      try {
+        const data = await createSupportImpersonation(
+          toConsoleActor({ currentUserId, currentUserRole, tenant }),
+          params.id,
+          body?.reason
+        );
+        return { success: true, data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Optional(t.Object({ reason: t.Optional(t.String()) }))
     }
-  })
+  )
 
   .get("/system/health", async () => {
     const data = await getConsoleSystemHealth();
+    return { success: true, data };
+  })
+
+  .get(
+    "/system/logs",
+    ({ query }) => {
+      const data = getConsoleTrafficLogs({
+        statusGroup: query.statusGroup,
+        search: query.search,
+        dateFrom: query.dateFrom,
+        dateTo: query.dateTo,
+        limit: query.limit ? Number(query.limit) : 150
+      });
+      return { success: true, data };
+    },
+    {
+      query: t.Object({
+        statusGroup: t.Optional(t.String()),
+        search: t.Optional(t.String()),
+        dateFrom: t.Optional(t.String()),
+        dateTo: t.Optional(t.String()),
+        limit: t.Optional(t.String())
+      })
+    }
+  )
+
+  .get("/system/impersonations", async () => {
+    const data = await listSupportImpersonations(50);
     return { success: true, data };
   })
 
@@ -202,14 +239,41 @@ export const consoleRoutes = new Elysia({ prefix: "/api/console" })
     return { success: true, data };
   })
 
-  .get("/system/audit-logs", async () => {
-    const logs = await db
-      .select()
-      .from(schema.platformAuditLogs)
-      .orderBy(desc(schema.platformAuditLogs.createdAt))
-      .limit(100);
-    return { success: true, data: logs };
-  })
+  .get(
+    "/system/audit-logs",
+    async ({ query }) => {
+      const conditions = [];
+      if (query.dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(query.dateFrom)) {
+        conditions.push(gte(schema.platformAuditLogs.createdAt, new Date(`${query.dateFrom}T00:00:00.000`)));
+      }
+      if (query.dateTo && /^\d{4}-\d{2}-\d{2}$/.test(query.dateTo)) {
+        conditions.push(lte(schema.platformAuditLogs.createdAt, new Date(`${query.dateTo}T23:59:59.999`)));
+      }
+      if (query.search?.trim()) {
+        const q = `%${query.search.trim()}%`;
+        conditions.push(
+          or(
+            ilike(schema.platformAuditLogs.action, q),
+            ilike(schema.platformAuditLogs.actorRole, q)
+          )
+        );
+      }
+      const logs = await db
+        .select()
+        .from(schema.platformAuditLogs)
+        .where(conditions.length > 0 ? and(...conditions) : undefined)
+        .orderBy(desc(schema.platformAuditLogs.createdAt))
+        .limit(150);
+      return { success: true, data: logs };
+    },
+    {
+      query: t.Object({
+        dateFrom: t.Optional(t.String()),
+        dateTo: t.Optional(t.String()),
+        search: t.Optional(t.String())
+      })
+    }
+  )
 
   .get(
     "/onboarding",

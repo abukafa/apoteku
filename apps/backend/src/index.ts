@@ -76,7 +76,8 @@ export const app = new Elysia()
         "x-branch-id",
         "x-user-id",
         "x-user-role",
-        "x-custom-permissions"
+        "x-custom-permissions",
+        "x-device-id"
       ]
     })
   )

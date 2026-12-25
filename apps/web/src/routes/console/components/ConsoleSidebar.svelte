@@ -42,10 +42,10 @@
   ]);
 
   const systemMenu = [
-    { id: "health", href: "/console", label: "Server Health & VPS Status", sub: "CPU, RAM, Disk", icon: Activity },
-    { id: "logs", href: "/console", label: "Traffic & API Request Logs", sub: "", icon: ScrollText },
-    { id: "maintenance", href: "/console?maintenance=1", label: "Maintenance Mode", sub: "Toggle / Jadwal", icon: Wrench },
-    { id: "impersonation", href: "/console/tenants", label: "Support & Impersonation", sub: "Masuk ke Store", icon: Eye }
+    { id: "health", href: "/console/system/health", label: "Server Health & VPS Status", sub: "CPU, RAM, Disk", icon: Activity },
+    { id: "logs", href: "/console/system/logs", label: "Traffic & API Request Logs", sub: "Live HTTP & Audit", icon: ScrollText },
+    { id: "maintenance", href: "/console/system/maintenance", label: "Maintenance Mode", sub: "Toggle / Backup", icon: Wrench },
+    { id: "impersonation", href: "/console/system/impersonation", label: "Support & Impersonation", sub: "Masuk ke Store", icon: Eye }
   ];
 
   const settingsMenu = [
@@ -59,6 +59,10 @@
     if (id === "onboarding") return currentPath.startsWith("/console/onboarding");
     if (id === "billing") return currentPath.startsWith("/console/billing");
     if (id === "branches") return currentPath.startsWith("/console/branches");
+    if (id === "health") return currentPath.startsWith("/console/system/health");
+    if (id === "logs") return currentPath.startsWith("/console/system/logs");
+    if (id === "maintenance") return currentPath.startsWith("/console/system/maintenance");
+    if (id === "impersonation") return currentPath.startsWith("/console/system/impersonation");
     return false;
   }
 

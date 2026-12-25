@@ -1,5 +1,5 @@
 import { db, schema } from "@apoteku/db";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { normalizeSubscriptionDiscount, validateUsername } from "@apoteku/core";
 import { createAuthHandoffToken } from "../auth/tenant-host.js";
 import { computeNextPeriodEnd } from "./console-billing.service.js";
@@ -350,7 +350,11 @@ export async function selfRegisterTenant(body: {
 /**
  * Create a short-lived support handoff token for Superadmin access into a tenant storefront.
  */
-export async function createSupportImpersonation(actor: ConsoleActor, tenantId: string) {
+export async function createSupportImpersonation(
+  actor: ConsoleActor,
+  tenantId: string,
+  reason?: string
+) {
   const [tenant] = await db
     .select()
     .from(schema.tenants)
@@ -413,7 +417,8 @@ export async function createSupportImpersonation(actor: ConsoleActor, tenantId: 
     metadata: {
       mode: "SUPERADMIN_OWN_ACCOUNT",
       actorUsername: superAdminUser.username,
-      subdomain: targetSubdomain
+      subdomain: targetSubdomain,
+      reason: reason?.trim() || "Bantuan teknis Superadmin"
     }
   });
 
@@ -422,4 +427,27 @@ export async function createSupportImpersonation(actor: ConsoleActor, tenantId: 
     targetSubdomain,
     tenantName: tenant.name
   };
+}
+
+export async function listSupportImpersonations(limit = 50) {
+  const rows = await db
+    .select({
+      id: schema.platformAuditLogs.id,
+      createdAt: schema.platformAuditLogs.createdAt,
+      actorRole: schema.platformAuditLogs.actorRole,
+      actorName: schema.users.fullName,
+      actorUsername: schema.users.username,
+      targetTenantId: schema.platformAuditLogs.targetTenantId,
+      tenantName: schema.tenants.name,
+      tenantSubdomain: schema.tenants.subdomain,
+      metadata: schema.platformAuditLogs.metadata
+    })
+    .from(schema.platformAuditLogs)
+    .leftJoin(schema.users, eq(schema.platformAuditLogs.actorUserId, schema.users.id))
+    .leftJoin(schema.tenants, eq(schema.platformAuditLogs.targetTenantId, schema.tenants.id))
+    .where(eq(schema.platformAuditLogs.action, "IMPERSONATE_ENTER"))
+    .orderBy(desc(schema.platformAuditLogs.createdAt))
+    .limit(limit);
+
+  return rows;
 }

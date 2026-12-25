@@ -12,6 +12,26 @@ export interface ApiFetchOptions extends RequestInit {
   userId?: string;
 }
 
+const CLIENT_DEVICE_STORAGE_KEY = "apoteku_device_id";
+
+export function getClientDeviceId(): string {
+  if (!browser) return "";
+  try {
+    let existing = localStorage.getItem(CLIENT_DEVICE_STORAGE_KEY);
+    if (!existing) {
+      const rand =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID().slice(0, 12)
+          : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      existing = `dev-${rand}`;
+      localStorage.setItem(CLIENT_DEVICE_STORAGE_KEY, existing);
+    }
+    return existing;
+  } catch {
+    return "";
+  }
+}
+
 function getStoredAuthHeaders(): Record<string, string> {
   if (!browser) return {};
   const authHeaders: Record<string, string> = {};
@@ -243,6 +263,10 @@ export async function apiFetch<T>(
 
   if (browser && !reqHeaders["x-tenant-host"]) {
     reqHeaders["x-tenant-host"] = window.location.host;
+  }
+  if (browser && !reqHeaders["x-device-id"]) {
+    const devId = getClientDeviceId();
+    if (devId) reqHeaders["x-device-id"] = devId;
   }
 
   if (tenantId) reqHeaders["x-tenant-id"] = tenantId;
@@ -1639,12 +1663,15 @@ export const api = {
         { method: "PATCH", body: JSON.stringify(payload) }
       );
     },
-    async impersonateTenant(tenantId: string) {
+    async impersonateTenant(tenantId: string, reason?: string) {
       return await apiFetch<{
         success: boolean;
         data?: { handoffCode: string; targetSubdomain: string; tenantName: string };
         error?: string;
-      }>(`/api/console/tenants/${tenantId}/impersonate`, { method: "POST" });
+      }>(`/api/console/tenants/${tenantId}/impersonate`, {
+        method: "POST",
+        body: JSON.stringify({ reason })
+      });
     },
     async listTenantInvoices(tenantId: string) {
       return await apiFetch<{ success: boolean; data?: any[]; error?: string }>(
@@ -1659,6 +1686,29 @@ export const api = {
     },
     async getSystemHealth() {
       return await apiFetch<{ success: boolean; data: any; error?: string }>("/api/console/system/health");
+    },
+    async getSystemLogs(params?: {
+      statusGroup?: string;
+      search?: string;
+      dateFrom?: string;
+      dateTo?: string;
+      limit?: number;
+    }) {
+      const qs = new URLSearchParams();
+      if (params?.statusGroup) qs.set("statusGroup", params.statusGroup);
+      if (params?.search) qs.set("search", params.search);
+      if (params?.dateFrom) qs.set("dateFrom", params.dateFrom);
+      if (params?.dateTo) qs.set("dateTo", params.dateTo);
+      if (params?.limit) qs.set("limit", String(params.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return await apiFetch<{ success: boolean; data: any; error?: string }>(
+        `/api/console/system/logs${suffix}`
+      );
+    },
+    async getImpersonationHistory() {
+      return await apiFetch<{ success: boolean; data: any[]; error?: string }>(
+        "/api/console/system/impersonations"
+      );
     },
     async setMaintenanceMode(payload: {
       maintenanceMode: boolean;
@@ -1676,9 +1726,14 @@ export const api = {
         { method: "POST" }
       );
     },
-    async getAuditLogs() {
+    async getAuditLogs(params?: { dateFrom?: string; dateTo?: string; search?: string }) {
+      const qs = new URLSearchParams();
+      if (params?.dateFrom) qs.set("dateFrom", params.dateFrom);
+      if (params?.dateTo) qs.set("dateTo", params.dateTo);
+      if (params?.search) qs.set("search", params.search);
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
       return await apiFetch<{ success: boolean; data: any[]; error?: string }>(
-        "/api/console/system/audit-logs"
+        `/api/console/system/audit-logs${suffix}`
       );
     },
     async getOnboarding(search?: string) {

@@ -45,12 +45,6 @@
         </a>
       {:else}
         <a
-          href="#manual"
-          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:text-[#0b409c] hover:bg-slate-50 transition-colors"
-        >
-          <span>Panduan</span>
-        </a>
-        <a
           href="/login"
           class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#0b409c] to-[#1d63d8] hover:opacity-95 text-white text-xs font-bold shadow-sm shadow-blue-600/20 transition-all"
         >

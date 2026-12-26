@@ -53,7 +53,7 @@
 
     <div class="pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-400">
       <div>&copy; 2026 apoteku.id &bull; Seluruh hak cipta dilindungi.</div>
-      <div class="flex items-center gap-4">
+      <div class="hidden lg:flex items-center gap-4">
         <span class="font-medium text-slate-500">Store Active</span>
         <span>&bull;</span>
         <span>Tenant &amp; Maintenance Ready</span>

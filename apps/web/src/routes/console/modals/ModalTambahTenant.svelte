@@ -15,7 +15,7 @@
 
   let name = $state("");
   let subdomain = $state("");
-  let planCode = $state("STARTER_MONTHLY");
+  let planCode = $state("");
   let ownerName = $state("");
   let ownerEmail = $state("");
   let ownerUsername = $state("");

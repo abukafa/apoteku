@@ -21,7 +21,7 @@
         <div>
           <h3 class="text-sm font-bold text-slate-900">Billing & Tagihan — {tenant.name}</h3>
           <p class="text-[11px] text-slate-500">
-            Paket: <strong>{tenant.planName || "Starter (Bulanan)"}</strong> • Status: <strong>{tenant.badge.label}</strong>
+            Paket: <strong>{tenant.planName || "Belum Ada Paket"}</strong> • Status: <strong>{tenant.badge.label}</strong>
           </p>
         </div>
         <button type="button" onclick={onClose} class="text-slate-400 hover:text-slate-600 text-sm">✕</button>

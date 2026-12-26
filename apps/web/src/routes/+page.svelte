@@ -28,17 +28,48 @@
     type PricingPlanItem
   } from "$lib/components/SubscriptionPricingCards.svelte";
 
-  const FALLBACK_PUBLIC_PLANS: PricingPlanItem[] = [
-    { id: "starter-m", code: "STARTER_MONTHLY", name: "Starter (Bulanan)", billingCycle: "MONTHLY", pricingModel: "FLAT", price: 250000, maxBranches: 1, maxUsers: 3, userQuotaPerBranch: 0 },
-    { id: "starter-a", code: "STARTER_ANNUAL", name: "Starter (Tahunan)", billingCycle: "ANNUAL", pricingModel: "FLAT", price: 2500000, maxBranches: 1, maxUsers: 3, userQuotaPerBranch: 0 },
-    { id: "growth-m", code: "GROWTH_MONTHLY", name: "Growth (Bulanan)", billingCycle: "MONTHLY", pricingModel: "FLAT", price: 850000, maxBranches: 5, maxUsers: 15, userQuotaPerBranch: 0 },
-    { id: "growth-a", code: "GROWTH_ANNUAL", name: "Growth (Tahunan)", billingCycle: "ANNUAL", pricingModel: "FLAT", price: 8500000, maxBranches: 5, maxUsers: 15, userQuotaPerBranch: 0 },
-    { id: "pro-m", code: "PRO_MONTHLY", name: "Pro (Bulanan / Cabang)", billingCycle: "MONTHLY", pricingModel: "PER_BRANCH", price: 150000, maxBranches: 0, maxUsers: 0, userQuotaPerBranch: 3 },
-    { id: "pro-a", code: "PRO_ANNUAL", name: "Pro (Tahunan / Cabang)", billingCycle: "ANNUAL", pricingModel: "PER_BRANCH", price: 1500000, maxBranches: 0, maxUsers: 0, userQuotaPerBranch: 3 },
-    { id: "trial-3d", code: "TRIAL_3D", name: "Uji Coba Gratis (3 Hari)", billingCycle: "TRIAL", pricingModel: "FLAT", price: 0, maxBranches: 1, maxUsers: 3, userQuotaPerBranch: 0, trialDays: 3 }
-  ];
+  let publicPlans = $state<PricingPlanItem[]>([]);
+  let isLoadingPlans = $state(true);
+  let plansError = $state<string | null>(null);
 
-  let publicPlans = $state<PricingPlanItem[]>(FALLBACK_PUBLIC_PLANS);
+  const trialPlan = $derived(
+    publicPlans.find((p) => String(p.billingCycle || "").toUpperCase() === "TRIAL") || null
+  );
+  const trialDays = $derived(
+    trialPlan?.trialDays && Number(trialPlan.trialDays) > 0 ? Number(trialPlan.trialDays) : 0
+  );
+  const paidPlanNames = $derived.by(() => {
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const p of publicPlans) {
+      if (String(p.billingCycle || "").toUpperCase() === "TRIAL") continue;
+      const cleanName = String(p.name || "").replace(/\s*\([^)]*\)\s*$/, "").trim() || p.name;
+      if (cleanName && !seen.has(cleanName.toLowerCase())) {
+        seen.add(cleanName.toLowerCase());
+        names.push(cleanName);
+      }
+    }
+    return names;
+  });
+
+  async function loadPublicPlans() {
+    isLoadingPlans = true;
+    plansError = null;
+    try {
+      const res = await api.auth.getPublicPlans();
+      if (res?.success && Array.isArray(res.data)) {
+        publicPlans = res.data;
+      } else {
+        publicPlans = [];
+        plansError = res?.error || "Gagal memuat paket langganan dari database.";
+      }
+    } catch (err: any) {
+      publicPlans = [];
+      plansError = err?.message || "Tidak dapat terhubung ke server untuk memuat paket langganan.";
+    } finally {
+      isLoadingPlans = false;
+    }
+  }
 
   const initialHostCtx =
     typeof window !== "undefined" ? parseHostContext(window.location.host) : null;
@@ -101,14 +132,7 @@
   onMount(async () => {
     await evaluateRootGate();
     if (subdomainGateState === "welcome") {
-      api.auth
-        .getPublicPlans()
-        .then((res) => {
-          if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
-            publicPlans = res.data;
-          }
-        })
-        .catch(() => {});
+      await loadPublicPlans();
     }
   });
 
@@ -171,8 +195,8 @@
       desc: "Cegah kerugian obat kedaluwarsa dengan pengingat Near-ED 60 hari dan pemotongan stok FEFO otomatis."
     },
     {
-      title: "Siap Skala Multi-Cabang & Multi-Portal",
-      desc: "Isolasi hak akses per cabang di /store dengan arsitektur siap ekspansi ke /tenant dan /maintenance."
+      title: "Skala Multi-Cabang & Multi-Portal",
+      desc: "Isolasi hak akses per cabang di /store, setting dan maintenance tenant dan user di /console."
     }
   ];
 
@@ -238,7 +262,7 @@
           </h1>
 
           <p class="text-sm text-slate-600 leading-relaxed max-w-md">
-            Platform manajemen apotek terpadu menggabungkan kasir POS offline-first, kendali batch FEFO, pelayanan resep, stok opname interaktif, hingga laporan SIPNAP dalam satu ruang kerja.
+            Platform manajemen apotek terpadu menggabungkan kasir POS offline-first, kendali batch FEFO, pelayanan resep, stok opname interaktif, hingga laporan SIPNAP.
           </p>
 
           <div class="flex flex-wrap items-center gap-3 pt-1">
@@ -248,16 +272,24 @@
                 class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#0b409c] to-[#1d63d8] hover:opacity-95 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition-all"
               >
                 <Store class="w-4 h-4" />
-                <span>Masuk Ruang Kerja Store</span>
+                <span>Masuk Store</span>
                 <ArrowRight class="w-4 h-4" />
               </a>
             {:else}
               <a
-                href="/login?mode=register-tenant&plan=TRIAL_3D"
+                href={trialPlan
+                  ? `/login?mode=register-tenant&plan=${encodeURIComponent(trialPlan.code)}`
+                  : "/login?mode=register-tenant"}
                 class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#10b981] to-[#059669] hover:opacity-95 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all"
               >
                 <Zap class="w-4 h-4" />
-                <span>Coba Gratis 3 Hari</span>
+                <span>
+                  {#if trialPlan}
+                    {trialDays > 0 ? `Coba Gratis ${trialDays} Hari` : trialPlan.name}
+                  {:else}
+                    Daftar Baru
+                  {/if}
+                </span>
                 <ArrowRight class="w-4 h-4" />
               </a>
             {/if}
@@ -266,12 +298,12 @@
               href="#penawaran"
               class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold shadow-2xs transition-all"
             >
-              <span>Lihat Penawaran</span>
+              <span class="hidden md:inline">Lihat</span>Penawaran
             </a>
           </div>
 
           <p class="text-[11px] font-medium text-slate-400">
-            Mendukung Multi-Cabang &bull; Offline-First IndexedDB &bull; Audit BPOM
+            Mendukung Multi-Cabang &bull; Offline-First &bull; Audit BPOM
           </p>
         </div>
 
@@ -327,7 +359,7 @@
               <ArrowRight class="w-4 h-4" />
             </a>
             <div class="text-[11px] text-slate-400">
-              Akses RBAC terpisah per peran &amp; cabang.
+              Akses cabang &amp; peran user terpisah.
             </div>
           </div>
         </div>
@@ -424,13 +456,22 @@
             Pilih Paket Sesuai Skala Apotek Anda
           </h2>
           <p class="text-xs sm:text-sm text-slate-500 leading-relaxed">
-            Mulai dengan uji coba gratis 3 hari penuh untuk semua menu atau langsung aktifkan paket Starter, Growth, hingga Pro multi-cabang.
+            {#if trialPlan && paidPlanNames.length > 0}
+              Mulai dengan {trialDays > 0 ? `uji coba gratis ${trialDays} hari` : trialPlan.name.toLowerCase()} penuh semua menu atau langsung aktifkan paket {paidPlanNames.join(", ")}.
+            {:else if paidPlanNames.length > 0}
+              Pilih langsung paket {paidPlanNames.join(", ")} yang sesuai dengan kebutuhan operasional apotek Anda.
+            {:else}
+              Pilih paket langganan yang sesuai dengan jumlah cabang dan skala operasional apotek Anda.
+            {/if}
           </p>
         </div>
 
         <SubscriptionPricingCards
           mode="public"
           plans={publicPlans}
+          isLoading={isLoadingPlans}
+          errorMessage={plansError}
+          onRetry={loadPublicPlans}
           isAuthenticated={Boolean(authStore.user)}
         />
       </div>

@@ -20,7 +20,7 @@
   let { tenant, plans, onClose, onSuccess }: Props = $props();
 
   let name = $state("");
-  let planCode = $state("STARTER_MONTHLY");
+  let planCode = $state("");
   let subscriptionStatus = $state("ACTIVE");
   let maxBranches = $state(1);
   let maxUsers = $state(3);
@@ -35,7 +35,7 @@
   $effect(() => {
     if (tenant) {
       name = tenant.name;
-      planCode = tenant.planCode || plans[0]?.code || "STARTER_MONTHLY";
+      planCode = tenant.planCode || plans[0]?.code || "";
       subscriptionStatus = tenant.subscriptionStatus || "ACTIVE";
       maxBranches = tenant.maxBranches ?? 1;
       maxUsers = tenant.maxUsers ?? 3;

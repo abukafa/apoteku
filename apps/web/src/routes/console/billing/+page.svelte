@@ -27,9 +27,10 @@
 
     await ctrl.loadData();
 
-    if (!hasHandledInitialPlanParam && planParam && !isSuperAdmin && planParam !== "TRIAL_3D") {
+    if (!hasHandledInitialPlanParam && planParam && !isSuperAdmin) {
       hasHandledInitialPlanParam = true;
       const matchedPlan = ctrl.plans.find((p) => String(p.code || "").toUpperCase() === planParam);
+      const isTrialPlan = String(matchedPlan?.billingCycle || "").toUpperCase() === "TRIAL";
       const isAlreadyActiveSamePlan =
         ctrl.currentSub?.planId === matchedPlan?.id &&
         String(ctrl.currentSub?.status || "").toUpperCase() === "ACTIVE";
@@ -40,7 +41,7 @@
         window.history.replaceState({}, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
       }
 
-      if (matchedPlan && !isAlreadyActiveSamePlan) {
+      if (matchedPlan && !isTrialPlan && !isAlreadyActiveSamePlan) {
         await ctrl.handleUpgradePlan(matchedPlan, isSuperAdmin);
       }
     }
@@ -127,6 +128,7 @@
     <BillingOwnerPlans
       currentSub={ctrl.currentSub}
       plans={ctrl.plans}
+      isLoading={ctrl.isLoading}
       busyId={ctrl.busyId}
       highlightedPlanCode={ctrl.highlightedPlanCode}
       onUpgradePlan={(plan) => void ctrl.handleUpgradePlan(plan, isSuperAdmin)}

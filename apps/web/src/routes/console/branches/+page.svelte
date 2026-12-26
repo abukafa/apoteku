@@ -112,7 +112,7 @@
                   <span class="text-sm font-bold text-slate-900">{item.name}</span>
                   <span class="text-[11px] font-mono text-slate-500">{item.displaySubdomain}</span>
                   <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
-                    {item.planName || "Starter (Bulanan)"}
+                    {item.planName || "Belum Ada Paket"}
                   </span>
                 </div>
                 <div class="mt-1.5 flex flex-wrap items-center gap-3">

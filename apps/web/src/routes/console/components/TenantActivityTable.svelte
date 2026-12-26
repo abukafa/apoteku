@@ -68,7 +68,7 @@
       sortDirection,
       (t, key) => {
         if (key === "subdomain") return t.displaySubdomain;
-        if (key === "planName") return t.planName || "Starter (Bulanan)";
+        if (key === "planName") return t.planName || "Belum Ada Paket";
         if (key === "branchCount") return t.branchCount || 1;
         if (key === "status") return t.badge.label;
         return t.name;
@@ -174,7 +174,7 @@
           {t.displaySubdomain}
         </td>
         <td class="py-3.5 px-3 text-slate-700 whitespace-nowrap">
-          <div class="font-medium">{t.planName || "Starter (Bulanan)"}</div>
+          <div class="font-medium">{t.planName || "Belum Ada Paket"}</div>
           {#if t.effectivePricing}
             <div class="text-[10px] text-slate-500">
               {formatRupiah(t.effectivePricing.finalAmount)}

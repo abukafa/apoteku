@@ -150,7 +150,7 @@
         id="reg-fullname"
         type="text"
         bind:value={fullName}
-        placeholder="Contoh: Ahmad Abu Kafa, S.Farm"
+        placeholder="Contoh: Kafa Billahi, S.Farm"
         required
         class="w-full pl-10 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1d63d8]/20 focus:border-[#1d63d8] transition-all"
       />
@@ -167,7 +167,7 @@
         id="reg-username"
         type="text"
         bind:value={username}
-        placeholder="abukafa (huruf kecil tanpa spasi)"
+        placeholder="abukafa"
         required
         class="w-full pl-10 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1d63d8]/20 focus:border-[#1d63d8] transition-all"
       />
@@ -180,7 +180,7 @@
       </div>
     {:else}
       <p class="text-[11px] text-slate-400 mt-1">
-        Gunakan huruf kecil, angka, atau titik. Email resmi akan otomatis digenerate.
+        Huruf kecil tanpa spasi. Email resmi akan otomatis.
       </p>
     {/if}
   </div>

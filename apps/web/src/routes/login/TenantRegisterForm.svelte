@@ -11,11 +11,13 @@
     EyeOff,
     Sparkles
   } from "lucide-svelte";
-  import { buildTenantSubdomainUrl, parseHostContext, validateUsername } from "@apoteku/core";
+  import { buildTenantSubdomainUrl, formatRupiah, parseHostContext, validateUsername } from "@apoteku/core";
   import { api } from "$lib/services/api";
+  import type { PricingPlanItem } from "$lib/components/SubscriptionPricingCards.svelte";
 
   interface Props {
     rootDomain: string;
+    plans?: PricingPlanItem[];
     selectedPlanCode?: string | null;
     redirectTarget?: string;
     errorMessage?: string;
@@ -24,6 +26,7 @@
 
   let {
     rootDomain = "apoteku.id",
+    plans = [],
     selectedPlanCode = null,
     redirectTarget = "/console/billing",
     errorMessage = $bindable(""),
@@ -48,8 +51,41 @@
       .replace(/[^a-z0-9-]/g, "")
   );
   const cleanUser = $derived(ownerUsername.trim().toLowerCase().replace(/[^a-z0-9._-]/g, ""));
-  const effectivePlanCode = $derived((selectedPlanCode || "TRIAL_3D").trim().toUpperCase());
-  const isTrialStart = $derived(effectivePlanCode === "TRIAL_3D");
+  const trialPlan = $derived(
+    plans.find((p) => String(p.billingCycle || "").toUpperCase() === "TRIAL") || null
+  );
+  const trialDays = $derived(
+    trialPlan?.trialDays && Number(trialPlan.trialDays) > 0 ? Number(trialPlan.trialDays) : 0
+  );
+  const normalizedSelectedCode = $derived((selectedPlanCode || "").trim().toUpperCase());
+  const matchedSelectedPlan = $derived(
+    normalizedSelectedCode
+      ? plans.find((p) => String(p.code || "").toUpperCase() === normalizedSelectedCode) || null
+      : null
+  );
+  const effectivePlanCode = $derived(
+    normalizedSelectedCode || trialPlan?.code || plans[0]?.code || ""
+  );
+  const activePlan = $derived(matchedSelectedPlan || trialPlan || plans[0] || null);
+  const isTrialStart = $derived(
+    activePlan
+      ? String(activePlan.billingCycle || "").toUpperCase() === "TRIAL"
+      : !normalizedSelectedCode || normalizedSelectedCode.startsWith("TRIAL")
+  );
+  const activePlanQuotaSummary = $derived.by(() => {
+    if (!activePlan) return "";
+    const branchLabel =
+      Number(activePlan.maxBranches ?? 0) <= 0
+        ? "unlimited cabang"
+        : `maks. ${activePlan.maxBranches} cabang`;
+    const userLabel =
+      Number(activePlan.userQuotaPerBranch || 0) > 0
+        ? `${activePlan.userQuotaPerBranch} user/cabang`
+        : Number(activePlan.maxUsers || 0) <= 0
+          ? "unlimited user"
+          : `${activePlan.maxUsers} user`;
+    return `${branchLabel} & ${userLabel}`;
+  });
 
   function handleNameInput(val: string) {
     pharmacyName = val;
@@ -100,7 +136,7 @@
       const res = await api.auth.registerTenant({
         pharmacyName: pharmacyName.trim(),
         subdomain: cleanSub,
-        planCode: effectivePlanCode,
+        planCode: effectivePlanCode || undefined,
         ownerName: ownerName.trim(),
         ownerEmail: ownerEmail.trim().toLowerCase(),
         ownerUsername: cleanUser,
@@ -147,9 +183,15 @@
     <Sparkles class="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
     <div class="text-[11px] text-indigo-900 leading-relaxed">
       {#if isTrialStart}
-        <strong>Uji Coba Gratis 3 Hari:</strong> Semua fitur toko (POS, Stok, Resep, Laporan) aktif penuh selama 3 hari pertama (maks. 1 cabang &amp; 3 user).
+        <strong>{activePlan?.name || "Uji Coba Gratis"}:</strong> Semua fitur toko (POS, Stok, Resep, Laporan) aktif{trialDays > 0 ? ` selama ${trialDays} hari` : ""}{activePlanQuotaSummary ? ` (${activePlanQuotaSummary})` : ""}.
+      {:else if activePlan}
+        Paket pilihan: <strong>{activePlan.name}</strong>
+        {#if Number(activePlan.price || 0) > 0}
+          ({formatRupiah(Number(activePlan.price))}{String(activePlan.pricingModel || "FLAT").toUpperCase() === "PER_BRANCH" ? "/cabang" : ""}{String(activePlan.billingCycle || "").toUpperCase() === "ANNUAL" ? "/thn" : String(activePlan.billingCycle || "").toUpperCase() === "LIFETIME" ? "" : "/bln"})
+        {/if}.
+        Setelah mendaftar Anda langsung diarahkan ke pembayaran{trialDays > 0 ? ` (plus uji coba gratis ${trialDays} hari)` : ""}.
       {:else}
-        Paket pilihan: <strong class="font-mono">{effectivePlanCode}</strong>. Setelah mendaftar Anda langsung diarahkan ke pembayaran QRIS (plus uji coba gratis 3 hari).
+        Paket pilihan: <strong class="font-mono">{effectivePlanCode || "Default"}</strong>. Setelah mendaftar Anda langsung diarahkan ke halaman billing &amp; pembayaran.
       {/if}
     </div>
   </div>
@@ -290,7 +332,13 @@
       <span class="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
       <span>Menyiapkan Portal Apotek Anda...</span>
     {:else}
-      <span>{isTrialStart ? "Daftar & Mulai Uji Coba Gratis 3 Hari" : "Daftar & Lanjut ke Pembayaran QRIS"}</span>
+      <span>
+        {#if isTrialStart}
+          {trialDays > 0 ? `Daftar & Mulai Uji Coba Gratis ${trialDays} Hari` : `Daftar & Mulai ${activePlan?.name || "Uji Coba Gratis"}`}
+        {:else}
+          Daftar &amp; Lanjut ke Pembayaran
+        {/if}
+      </span>
       <ArrowRight class="w-4 h-4" />
     {/if}
   </button>

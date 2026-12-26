@@ -889,7 +889,7 @@ export const api = {
       });
     },
     async getPublicPlans() {
-      return await apiFetch<{ success: boolean; data: any[] }>("/api/auth/plans");
+      return await apiFetch<{ success: boolean; data?: any[]; error?: string }>("/api/auth/plans");
     },
     async registerTenant(payload: {
       pharmacyName: string;

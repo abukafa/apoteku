@@ -9,6 +9,7 @@
   interface Props {
     currentSub: any;
     plans: ConsolePlan[];
+    isLoading?: boolean;
     busyId: string | null;
     highlightedPlanCode?: string | null;
     onUpgradePlan: (plan: ConsolePlan) => void;
@@ -18,6 +19,7 @@
   let {
     currentSub,
     plans,
+    isLoading = false,
     busyId,
     highlightedPlanCode = null,
     onUpgradePlan,
@@ -39,7 +41,7 @@
     <div>
       <div class="text-xs font-semibold text-indigo-600 uppercase tracking-wider">Paket Anda Saat Ini</div>
       <h2 class="text-base font-bold text-slate-900 mt-0.5 flex flex-wrap items-center gap-2">
-        <span>{currentSub?.planName || "Starter (Bulanan)"}</span>
+        <span>{currentSub?.planName || (isLoading ? "Memuat paket..." : "Belum Ada Paket")}</span>
         <span
           class="px-2 py-0.5 rounded-full text-[11px] font-semibold border {subBadge.tone === 'amber'
             ? 'bg-amber-50 text-amber-700 border-amber-200'
@@ -70,8 +72,12 @@
         {#if currentSub?.userQuota}
           {currentSub.userQuota.used}/{currentSub.userQuota.isUnlimited ? "∞" : currentSub.userQuota.max} User Sub-Akun
           {currentSub.userQuota.perBranchLimit > 0 ? `(${currentSub.userQuota.perBranchLimit}/cabang)` : ""}
-        {:else}
-          Maks. 3 User
+        {:else if currentSub}
+          {(currentSub.userQuotaPerBranch || 0) > 0
+            ? `${currentSub.userQuotaPerBranch} User/Cabang`
+            : (currentSub.maxUsers || 0) <= 0
+              ? "Unlimited User"
+              : `Maks. ${currentSub.maxUsers} User`}
         {/if}
         {#if currentSub?.effectivePricing && currentSub?.status !== "TRIAL"}
           • Tagihan: <strong class="text-slate-800">{formatRupiah(currentSub.effectivePricing.finalAmount)}</strong>
@@ -88,6 +94,7 @@
     mode="console"
     {plans}
     {currentSub}
+    {isLoading}
     isAuthenticated={true}
     {busyId}
     {highlightedPlanCode}

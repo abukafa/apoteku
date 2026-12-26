@@ -22,6 +22,7 @@
   import PwaInstallPrompt from "$lib/components/ui/PwaInstallPrompt.svelte";
   import RegisterForm from "./RegisterForm.svelte";
   import TenantRegisterForm from "./TenantRegisterForm.svelte";
+  import type { PricingPlanItem } from "$lib/components/SubscriptionPricingCards.svelte";
 
   type AuthMode = "login" | "register" | "register-tenant";
   type LoginDomainInfo = ResolvedDomainInfo;
@@ -61,6 +62,16 @@
 
   let branches = $state<any[]>([]);
   let authStatus = $state<{ userCount: number; isInitialized: boolean } | null>(null);
+  let publicPlans = $state<PricingPlanItem[]>([]);
+
+  const activeTrialPlan = $derived(
+    publicPlans.find((p) => String(p.billingCycle || "").toUpperCase() === "TRIAL") || null
+  );
+  const activeTrialDays = $derived(
+    activeTrialPlan?.trialDays && Number(activeTrialPlan.trialDays) > 0
+      ? Number(activeTrialPlan.trialDays)
+      : 0
+  );
 
   // Status & Alerts
   let errorMessage = $state("");
@@ -177,6 +188,13 @@
 
       if (statusRes?.success && statusRes.data) {
         authStatus = statusRes.data;
+      }
+
+      if (outcome.status === "online" && domainInfo.isRootDomain) {
+        const plansRes = await api.auth.getPublicPlans().catch(() => null);
+        if (plansRes?.success && Array.isArray(plansRes.data)) {
+          publicPlans = plansRes.data;
+        }
       }
     } catch (e) {
       console.warn("Gagal memuat metadata autentikasi:", e);
@@ -333,9 +351,15 @@
           {#if isRegisterBlockedOnRoot}
             Akses Pendaftaran Terbatas pada Subdomain Apotek
           {:else if mode === "register-tenant"}
-            Daftarkan portal apotek baru Anda &amp; mulai uji coba gratis 3 hari
+            {#if activeTrialPlan && activeTrialDays > 0}
+              Daftarkan apotek Anda &amp; uji coba gratis {activeTrialDays} hari
+            {:else if activeTrialPlan}
+              Daftarkan apotek Anda &amp; mulai {activeTrialPlan.name}
+            {:else}
+              Daftarkan apotek Anda &amp; pilih paket langganan
+            {/if}
           {:else if mode === "register"}
-            Buat akun dengan domain @{domainInfo.domain}
+            Domain email @{domainInfo.domain}
           {:else}
             Sistem Manajemen &amp; Pelayanan Farmasi
           {/if}
@@ -402,7 +426,7 @@
     {:else if isOfflineCachedDomain}
       <div class="bg-amber-50 text-amber-800 border border-amber-200 text-[11px] p-2.5 rounded-xl flex items-center gap-2">
         <AlertCircle class="w-4 h-4 text-amber-600 shrink-0" />
-        <span class="font-bold">Mode Offline:</span> Memakai cache profil apotek untuk login lokal.
+        <span class="font-bold">Mode Offline:</span> Memakai data browser untuk login.
       </div>
     {/if}
 
@@ -447,7 +471,7 @@
           </div>
           {#if domainInfo.isRootDomain}
             <p class="text-[11px] text-slate-400 mt-1">
-              Login dari domain utama wajib menggunakan <strong>email lengkap</strong>.
+              Login wajib menggunakan <strong>email lengkap</strong>.
             </p>
           {/if}
         </div>
@@ -499,6 +523,7 @@
     {:else if mode === "register-tenant" && domainInfo.isRootDomain}
       <TenantRegisterForm
         rootDomain={domainInfo.rootDomain}
+        plans={publicPlans}
         selectedPlanCode={selectedPlanParam}
         redirectTarget={safeRedirectTarget || undefined}
         bind:errorMessage

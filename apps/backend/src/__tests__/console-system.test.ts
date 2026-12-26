@@ -120,4 +120,131 @@ describe("Console System Maintenance APIs & Strict RBAC", () => {
     expect(impRes.json.success).toBe(true);
     expect(Array.isArray(impRes.json.data)).toBe(true);
   });
+
+  it("allows SUPERADMIN to manage /settings/rbac & /settings/config, blocks self-disable, and denies OWNER", async () => {
+    const ownerRbac = await callSystemApi("/api/console/settings/rbac/users?scope=platform", OWNER_ID);
+    expect(ownerRbac.status).toBe(403);
+
+    const ownerConfig = await callSystemApi("/api/console/settings/config", OWNER_ID);
+    expect(ownerConfig.status).toBe(403);
+
+    const superRbac = await callSystemApi("/api/console/settings/rbac/users?scope=platform", SUPER_ID);
+    expect(superRbac.status).toBe(200);
+    expect(superRbac.json.success).toBe(true);
+    expect(Array.isArray(superRbac.json.data.items)).toBe(true);
+
+    // Self-deactivation must be rejected
+    const selfDisable = await app.handle(
+      new Request(`http://localhost:3001/api/console/settings/rbac/users/${SUPER_ID}`, {
+        method: "PATCH",
+        headers: {
+          "x-user-id": SUPER_ID,
+          "x-tenant-id": TENANT_ID,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({ isActive: false })
+      })
+    );
+    expect(selfDisable.status).toBe(400);
+
+    const getCfg = await callSystemApi("/api/console/settings/config", SUPER_ID);
+    expect(getCfg.status).toBe(200);
+    expect(getCfg.json.success).toBe(true);
+    expect(typeof getCfg.json.data.config.defaultTrialDays).toBe("number");
+
+    const putCfg = await app.handle(
+      new Request("http://localhost:3001/api/console/settings/config", {
+        method: "PUT",
+        headers: {
+          "x-user-id": SUPER_ID,
+          "x-tenant-id": TENANT_ID,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({
+          platformName: getCfg.json.data.config.platformName,
+          baseDomain: getCfg.json.data.config.baseDomain,
+          supportEmail: getCfg.json.data.config.supportEmail || "support@apoteku.id",
+          supportWhatsapp: getCfg.json.data.config.supportWhatsapp || "",
+          defaultTrialDays: 5,
+          allowPublicRegistration: true,
+          impersonationMaxMinutes: 60
+        })
+      })
+    );
+    expect(putCfg.status).toBe(200);
+    const putCfgJson = (await putCfg.json()) as any;
+    expect(putCfgJson.data.config.defaultTrialDays).toBe(5);
+
+    // Restore defaultTrialDays back to 3 so other tests expecting 3-day trial remain unaffected
+    await app.handle(
+      new Request("http://localhost:3001/api/console/settings/config", {
+        method: "PUT",
+        headers: {
+          "x-user-id": SUPER_ID,
+          "x-tenant-id": TENANT_ID,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({
+          platformName: getCfg.json.data.config.platformName,
+          baseDomain: getCfg.json.data.config.baseDomain,
+          supportEmail: getCfg.json.data.config.supportEmail || "support@apoteku.id",
+          supportWhatsapp: getCfg.json.data.config.supportWhatsapp || "",
+          defaultTrialDays: 3,
+          allowPublicRegistration: true,
+          impersonationMaxMinutes: 60
+        })
+      })
+    );
+  });
+
+  it("allows SUPERADMIN to read, customize, and reset RBAC matrix overrides, and blocks OWNER", async () => {
+    const ownerMatrix = await callSystemApi("/api/console/settings/rbac/matrix", OWNER_ID);
+    expect(ownerMatrix.status).toBe(403);
+
+    const getRes = await callSystemApi("/api/console/settings/rbac/matrix", SUPER_ID);
+    expect(getRes.status).toBe(200);
+    expect(getRes.json.success).toBe(true);
+    expect(Array.isArray(getRes.json.data.defaults.CASHIER)).toBe(true);
+
+    const cashierDefault = getRes.json.data.defaults.CASHIER as string[];
+    const customCashier = Array.from(new Set([...cashierDefault, "reports:sales:view"]));
+
+    const putRes = await app.handle(
+      new Request("http://localhost:3001/api/console/settings/rbac/matrix", {
+        method: "PUT",
+        headers: {
+          "x-user-id": SUPER_ID,
+          "x-tenant-id": TENANT_ID,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({
+          overrides: {
+            CASHIER: [...customCashier, "inventory:adjust", "console:platform:manage"]
+          }
+        })
+      })
+    );
+    expect(putRes.status).toBe(200);
+    const putJson = (await putRes.json()) as any;
+    expect(putJson.data.effective.CASHIER).toContain("reports:sales:view");
+    expect(putJson.data.effective.CASHIER).not.toContain("inventory:adjust");
+    expect(putJson.data.effective.CASHIER).not.toContain("console:platform:manage");
+
+    // Reset kembali ke default
+    const resetRes = await app.handle(
+      new Request("http://localhost:3001/api/console/settings/rbac/matrix/reset", {
+        method: "POST",
+        headers: {
+          "x-user-id": SUPER_ID,
+          "x-tenant-id": TENANT_ID,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({ role: "CASHIER" })
+      })
+    );
+    expect(resetRes.status).toBe(200);
+    const resetJson = (await resetRes.json()) as any;
+    expect(resetJson.data.overrides.CASHIER).toBeUndefined();
+    expect(resetJson.data.effective.CASHIER).not.toContain("reports:sales:view");
+  });
 });

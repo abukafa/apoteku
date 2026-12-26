@@ -15,7 +15,9 @@ import {
   hasPermission,
   canAccessApi,
   canAccessRoute,
-  ROLE_DEFAULT_ROUTES
+  ROLE_DEFAULT_ROUTES,
+  setRolePermissionOverrides,
+  getEffectiveRolePermissions
 } from "../index.js";
 
 describe("Console Calculations & RBAC", () => {
@@ -267,5 +269,30 @@ describe("Console Calculations & RBAC", () => {
     const expired = getTrialRemainingInfo(new Date("2026-12-21T11:00:00Z"), now);
     expect(expired.isExpired).toBe(true);
     expect(expired.remainingMs).toBe(0);
+  });
+
+  it("supports dynamic RBAC role overrides while enforcing security guardrails and reset", () => {
+    expect(hasPermission("CASHIER", "reports:sales:view")).toBe(false);
+
+    // Override CASHIER to grant reports:sales:view, while attempting forbidden grants
+    setRolePermissionOverrides({
+      SUPERADMIN: ["pos:access"], // Must be ignored (SUPERADMIN always ["*"])
+      CASHIER: [
+        "pos:access",
+        "reports:sales:view",
+        "inventory:adjust", // Explicit-grant must be stripped
+        "console:platform:manage" // Superadmin-only must be stripped
+      ]
+    });
+
+    expect(hasPermission("SUPERADMIN", "console:platform:manage")).toBe(true);
+    expect(hasPermission("CASHIER", "reports:sales:view")).toBe(true);
+    expect(hasPermission("CASHIER", "inventory:adjust")).toBe(false);
+    expect(hasPermission("CASHIER", "console:platform:manage")).toBe(false);
+    expect(getEffectiveRolePermissions("CASHIER")).toContain("reports:sales:view");
+
+    // Reset back to default
+    setRolePermissionOverrides(null);
+    expect(hasPermission("CASHIER", "reports:sales:view")).toBe(false);
   });
 });

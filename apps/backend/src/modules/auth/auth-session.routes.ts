@@ -8,10 +8,12 @@ import {
 import { db, schema } from "@apoteku/db";
 import { asc, eq, or, and, sql } from "drizzle-orm";
 import {
+  getRolePermissionOverrides,
   getTrialRemainingInfo,
   resolveEffectivePermissions,
   type UserRole
 } from "@apoteku/core";
+import { ensureRbacOverridesLoaded } from "../../middleware/rbac.guard.js";
 
 export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
   // 1. AUTH LOGIN (Username / Self-Domain Email + Password / PIN)
@@ -184,6 +186,8 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
           }
         }
 
+        await ensureRbacOverridesLoaded();
+
         return {
           success: true,
           message: `Selamat datang, ${user.fullName}`,
@@ -206,7 +210,8 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
             },
             token: `token-${user.id}-${Date.now()}`,
             redirectSubdomain,
-            handoffCode
+            handoffCode,
+            rbacOverrides: getRolePermissionOverrides()
           }
         };
       } catch (err: any) {
@@ -336,7 +341,8 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
               permissions
             },
             token: `token-${user.id}-${Date.now()}`,
-            supportMode: tokenData.supportMode ?? null
+            supportMode: tokenData.supportMode ?? null,
+            rbacOverrides: getRolePermissionOverrides()
           }
         };
       } catch (err: any) {
@@ -456,6 +462,8 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
           }
         }
 
+        await ensureRbacOverridesLoaded();
+
         return {
           success: true,
           data: {
@@ -467,7 +475,8 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
               customPermissions: customUserPerms,
               permissions
             },
-            subscription: subscriptionMeta
+            subscription: subscriptionMeta,
+            rbacOverrides: getRolePermissionOverrides()
           }
         };
       } catch (err: any) {
@@ -516,6 +525,8 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
                 .select({ totalUsers: sql<number>`count(*)::int` })
                 .from(schema.users);
 
+        await ensureRbacOverridesLoaded();
+
         return {
           success: true,
           data: {
@@ -523,7 +534,8 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
             isInitialized: totalUsers > 0,
             registrationAllowed: tenantCtx.status === "tenant_subdomain",
             isRootDomain: tenantCtx.status === "root_domain",
-            isBlocked: false
+            isBlocked: false,
+            rbacOverrides: getRolePermissionOverrides()
           }
         };
       } catch (err: any) {

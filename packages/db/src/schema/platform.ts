@@ -113,6 +113,14 @@ export const platformSettings = pgTable("platform_settings", {
   manualBankAccounts: jsonb("manual_bank_accounts").$type<
     Array<{ bankName: string; accountNumber: string; accountHolder: string; isActive?: boolean }>
   >(),
+  platformName: varchar("platform_name", { length: 120 }).default("Apoteku.id").notNull(),
+  baseDomain: varchar("base_domain", { length: 120 }).default("apoteku.id").notNull(),
+  supportEmail: varchar("support_email", { length: 160 }).default("support@apoteku.id"),
+  supportWhatsapp: varchar("support_whatsapp", { length: 30 }).default(""),
+  defaultTrialDays: integer("default_trial_days").default(3).notNull(),
+  allowPublicRegistration: boolean("allow_public_registration").default(true).notNull(),
+  impersonationMaxMinutes: integer("impersonation_max_minutes").default(60).notNull(),
+  rbacRoleOverrides: jsonb("rbac_role_overrides").$type<Record<string, string[]>>(),
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
 });

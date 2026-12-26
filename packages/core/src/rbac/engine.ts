@@ -1,8 +1,59 @@
-import type { UserRole } from "./roles.js";
-import { isExplicitGrantPermission, type PermissionKey } from "./permissions.js";
+import { isValidRole, type UserRole } from "./roles.js";
+import { isExplicitGrantPermission, PERMISSION_KEYS, type PermissionKey } from "./permissions.js";
 import { ROLE_PERMISSIONS } from "./matrix.js";
 import { ROUTE_ACCESS_RULES, ROLE_DEFAULT_ROUTES } from "./route-rules.js";
 import { API_ACCESS_RULES, PUBLIC_API_PREFIXES } from "./api-rules.js";
+
+const VALID_PERMISSION_SET = new Set<string>(PERMISSION_KEYS);
+let dynamicRoleOverrides: Partial<Record<UserRole, PermissionKey[]>> = {};
+
+/**
+ * Mengatur override matriks RBAC dinamis saat runtime (hasil sinkronisasi dari DB platform_settings).
+ * Guardrails:
+ * - SUPERADMIN selalu ["*"] dan tidak dapat di-override.
+ * - Izin Explicit-Grant (seperti inventory:adjust) tidak pernah masuk ke role default.
+ * - console:platform:manage tidak boleh diberikan ke role non-SUPERADMIN.
+ */
+export function setRolePermissionOverrides(
+  overrides?: Record<string, readonly string[] | PermissionKey[]> | null
+): void {
+  const next: Partial<Record<UserRole, PermissionKey[]>> = {};
+  if (!overrides || typeof overrides !== "object") {
+    dynamicRoleOverrides = {};
+    return;
+  }
+
+  for (const [rawRole, rawPerms] of Object.entries(overrides)) {
+    const role = rawRole.toUpperCase();
+    if (!isValidRole(role) || role === "SUPERADMIN" || !Array.isArray(rawPerms)) continue;
+
+    const cleaned: PermissionKey[] = [];
+    for (const p of rawPerms) {
+      if (typeof p !== "string") continue;
+      if (!VALID_PERMISSION_SET.has(p)) continue;
+      const perm = p as PermissionKey;
+      if (isExplicitGrantPermission(perm)) continue;
+      if (perm === "console:platform:manage") continue;
+      if (!cleaned.includes(perm)) cleaned.push(perm);
+    }
+    next[role] = cleaned;
+  }
+
+  dynamicRoleOverrides = next;
+}
+
+export function getRolePermissionOverrides(): Partial<Record<UserRole, PermissionKey[]>> {
+  const copy: Partial<Record<UserRole, PermissionKey[]>> = {};
+  for (const [role, perms] of Object.entries(dynamicRoleOverrides)) {
+    if (Array.isArray(perms)) copy[role as UserRole] = [...perms];
+  }
+  return copy;
+}
+
+export function getEffectiveRolePermissions(role: UserRole): readonly PermissionKey[] {
+  if (role === "SUPERADMIN") return ROLE_PERMISSIONS.SUPERADMIN;
+  return dynamicRoleOverrides[role] ?? ROLE_PERMISSIONS[role] ?? [];
+}
 
 export interface RouteAccessResult {
   allowed: boolean;
@@ -42,8 +93,8 @@ export function hasPermission(
     if (customPermissions.includes(permission)) return true;
   }
 
-  // Cek matrix bawaan role
-  const rolePerms = ROLE_PERMISSIONS[role];
+  // Cek matrix bawaan / override role
+  const rolePerms = getEffectiveRolePermissions(role);
   if (!rolePerms) return false;
   if (rolePerms.includes("*")) return true;
   return rolePerms.includes(permission);
@@ -73,7 +124,7 @@ export function resolveEffectivePermissions(
   if (role === "SUPERADMIN") {
     return Array.from(new Set(["*", ...explicitGranted]));
   }
-  const roleDefaultPerms = (ROLE_PERMISSIONS[role] || []) as string[];
+  const roleDefaultPerms = getEffectiveRolePermissions(role) as string[];
   if (roleDefaultPerms.includes("*") || customUserPerms.includes("*")) {
     return Array.from(new Set(["*", ...explicitGranted]));
   }

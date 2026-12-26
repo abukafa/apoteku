@@ -17,6 +17,16 @@ import {
 import { getBranchesQuotaOverview, getOnboardingOverview } from "./console-modules.service.js";
 import { updateTenantSubscriptionDiscount } from "./console-billing.service.js";
 import { consoleBillingRoutes } from "./console-billing.routes.js";
+import {
+  createPlatformSuperadmin,
+  getConsoleRbacMatrix,
+  getPlatformConfig,
+  listConsoleRbacUsers,
+  resetConsoleRbacMatrix,
+  updateConsoleRbacMatrix,
+  updateConsoleUserAccess,
+  updatePlatformConfig
+} from "./console-settings.service.js";
 
 export const consoleRoutes = new Elysia({ prefix: "/api/console" })
   .get("/overview", async ({ currentUserId, currentUserRole, tenant, set }: any) => {
@@ -307,6 +317,173 @@ export const consoleRoutes = new Elysia({ prefix: "/api/console" })
       }
     },
     { query: t.Object({ search: t.Optional(t.String()) }) }
+  )
+
+  .get(
+    "/settings/rbac/users",
+    async ({ query, set }: any) => {
+      try {
+        const data = await listConsoleRbacUsers({
+          scope: query.scope === "all" ? "all" : "platform",
+          search: query.search,
+          role: query.role,
+          tenantId: query.tenantId,
+          page: query.page ? Number(query.page) : 1,
+          limit: query.limit ? Number(query.limit) : 20
+        });
+        return { success: true, data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      query: t.Object({
+        scope: t.Optional(t.String()),
+        search: t.Optional(t.String()),
+        role: t.Optional(t.String()),
+        tenantId: t.Optional(t.String()),
+        page: t.Optional(t.String()),
+        limit: t.Optional(t.String())
+      })
+    }
+  )
+
+  .post(
+    "/settings/rbac/superadmins",
+    async ({ currentUserId, currentUserRole, tenant, body, set }: any) => {
+      try {
+        const data = await createPlatformSuperadmin(
+          toConsoleActor({ currentUserId, currentUserRole, tenant }),
+          body
+        );
+        return { success: true, data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Object({
+        fullName: t.String(),
+        email: t.String(),
+        username: t.String(),
+        password: t.String(),
+        phone: t.Optional(t.String())
+      })
+    }
+  )
+
+  .patch(
+    "/settings/rbac/users/:id",
+    async ({ currentUserId, currentUserRole, tenant, params, body, set }: any) => {
+      try {
+        const data = await updateConsoleUserAccess(
+          toConsoleActor({ currentUserId, currentUserRole, tenant }),
+          params.id,
+          body
+        );
+        return { success: true, data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Object({
+        isActive: t.Optional(t.Boolean()),
+        role: t.Optional(t.String()),
+        customPermissions: t.Optional(t.Array(t.String())),
+        resetPassword: t.Optional(t.String())
+      })
+    }
+  )
+
+  .get("/settings/rbac/matrix", async ({ set }: any) => {
+    try {
+      const data = await getConsoleRbacMatrix();
+      return { success: true, data };
+    } catch (err: any) {
+      set.status = 500;
+      return { success: false, error: err.message };
+    }
+  })
+
+  .put(
+    "/settings/rbac/matrix",
+    async ({ currentUserId, currentUserRole, tenant, body, set }: any) => {
+      try {
+        const data = await updateConsoleRbacMatrix(
+          toConsoleActor({ currentUserId, currentUserRole, tenant }),
+          body
+        );
+        return { success: true, data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Object({
+        overrides: t.Record(t.String(), t.Array(t.String()))
+      })
+    }
+  )
+
+  .post(
+    "/settings/rbac/matrix/reset",
+    async ({ currentUserId, currentUserRole, tenant, body, set }: any) => {
+      try {
+        const data = await resetConsoleRbacMatrix(
+          toConsoleActor({ currentUserId, currentUserRole, tenant }),
+          body?.role
+        );
+        return { success: true, data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Optional(t.Object({ role: t.Optional(t.String()) }))
+    }
+  )
+
+  .get("/settings/config", async ({ set }: any) => {
+    try {
+      const data = await getPlatformConfig();
+      return { success: true, data };
+    } catch (err: any) {
+      set.status = 500;
+      return { success: false, error: err.message };
+    }
+  })
+
+  .put(
+    "/settings/config",
+    async ({ currentUserId, currentUserRole, tenant, body, set }: any) => {
+      try {
+        const data = await updatePlatformConfig(
+          toConsoleActor({ currentUserId, currentUserRole, tenant }),
+          body
+        );
+        return { success: true, data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Object({
+        platformName: t.String(),
+        baseDomain: t.String(),
+        supportEmail: t.Optional(t.String()),
+        supportWhatsapp: t.Optional(t.String()),
+        defaultTrialDays: t.Number(),
+        allowPublicRegistration: t.Boolean(),
+        impersonationMaxMinutes: t.Number()
+      })
+    }
   )
 
   .use(consoleBillingRoutes);

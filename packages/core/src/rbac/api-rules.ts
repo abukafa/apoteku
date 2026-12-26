@@ -271,6 +271,7 @@ export const API_ACCESS_RULES: ApiRule[] = [
   { pathPrefix: "/branch-shifts", requiredPermission: ["pos:access", "pos:shift:open", "settings:view", "settings:tenant:edit"] as const, description: "Baca daftar jadwal shift per cabang" },
 
   // Platform Console (/console)
+  { pathPrefix: "/console/settings", requiredPermission: "console:platform:manage", description: "Pengaturan Tim, RBAC & Platform Config (Superadmin)" },
   { pathPrefix: "/console/system", requiredPermission: "console:platform:manage", description: "VPS Health, Maintenance Mode, Docker/Backup/Cache (Superadmin)" },
   { pathPrefix: "/console/tenants", method: "POST", requiredPermission: "console:platform:manage", description: "Provisioning tenant apotek baru (Superadmin)" },
   { pathPrefix: "/console/tenants", method: "PATCH", requiredPermission: "console:platform:manage", description: "Kelola paket/status/diskon tenant (Superadmin)" },

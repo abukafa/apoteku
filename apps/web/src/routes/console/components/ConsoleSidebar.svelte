@@ -49,8 +49,8 @@
   ];
 
   const settingsMenu = [
-    { id: "rbac", href: "/console", label: "Tim & RBAC", sub: "Hak Akses", icon: Users },
-    { id: "config", href: "/console", label: "Platform Config", sub: "", icon: Settings }
+    { id: "rbac", href: "/console/settings/rbac", label: "Tim & RBAC", sub: "Hak Akses", icon: Users },
+    { id: "config", href: "/console/settings/config", label: "Platform Config", sub: "Global SaaS", icon: Settings }
   ];
 
   function isActive(id: string): boolean {
@@ -63,6 +63,8 @@
     if (id === "logs") return currentPath.startsWith("/console/system/logs");
     if (id === "maintenance") return currentPath.startsWith("/console/system/maintenance");
     if (id === "impersonation") return currentPath.startsWith("/console/system/impersonation");
+    if (id === "rbac") return currentPath.startsWith("/console/settings/rbac");
+    if (id === "config") return currentPath.startsWith("/console/settings/config");
     return false;
   }
 

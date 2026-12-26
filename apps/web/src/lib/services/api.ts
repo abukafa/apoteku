@@ -1736,6 +1736,94 @@ export const api = {
         `/api/console/system/audit-logs${suffix}`
       );
     },
+    async getRbacUsers(params?: {
+      scope?: "platform" | "all";
+      search?: string;
+      role?: string;
+      tenantId?: string;
+      page?: number;
+      limit?: number;
+    }) {
+      const qs = new URLSearchParams();
+      if (params?.scope) qs.set("scope", params.scope);
+      if (params?.search) qs.set("search", params.search);
+      if (params?.role) qs.set("role", params.role);
+      if (params?.tenantId) qs.set("tenantId", params.tenantId);
+      if (params?.page) qs.set("page", String(params.page));
+      if (params?.limit) qs.set("limit", String(params.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return await apiFetch<{ success: boolean; data: any; error?: string }>(
+        `/api/console/settings/rbac/users${suffix}`
+      );
+    },
+    async createPlatformSuperadmin(payload: {
+      fullName: string;
+      email: string;
+      username: string;
+      password: string;
+      phone?: string;
+    }) {
+      return await apiFetch<{ success: boolean; data?: any; error?: string }>(
+        "/api/console/settings/rbac/superadmins",
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+    async updateRbacUserAccess(
+      userId: string,
+      payload: {
+        isActive?: boolean;
+        role?: string;
+        customPermissions?: string[];
+        resetPassword?: string;
+      }
+    ) {
+      return await apiFetch<{ success: boolean; data?: any; error?: string }>(
+        `/api/console/settings/rbac/users/${userId}`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      );
+    },
+    async getRbacMatrix() {
+      return await apiFetch<{
+        success: boolean;
+        data?: {
+          defaults: Record<string, string[]>;
+          overrides: Record<string, string[]>;
+          effective: Record<string, string[]>;
+        };
+        error?: string;
+      }>("/api/console/settings/rbac/matrix");
+    },
+    async updateRbacMatrix(overrides: Record<string, string[]>) {
+      return await apiFetch<{ success: boolean; data?: any; error?: string }>(
+        "/api/console/settings/rbac/matrix",
+        { method: "PUT", body: JSON.stringify({ overrides }) }
+      );
+    },
+    async resetRbacMatrix(role?: string) {
+      return await apiFetch<{ success: boolean; data?: any; error?: string }>(
+        "/api/console/settings/rbac/matrix/reset",
+        { method: "POST", body: JSON.stringify({ role }) }
+      );
+    },
+    async getPlatformConfig() {
+      return await apiFetch<{ success: boolean; data: any; error?: string }>(
+        "/api/console/settings/config"
+      );
+    },
+    async updatePlatformConfig(payload: {
+      platformName: string;
+      baseDomain: string;
+      supportEmail?: string;
+      supportWhatsapp?: string;
+      defaultTrialDays: number;
+      allowPublicRegistration: boolean;
+      impersonationMaxMinutes: number;
+    }) {
+      return await apiFetch<{ success: boolean; data?: any; error?: string }>(
+        "/api/console/settings/config",
+        { method: "PUT", body: JSON.stringify(payload) }
+      );
+    },
     async getOnboarding(search?: string) {
       const suffix = search ? `?search=${encodeURIComponent(search)}` : "";
       return await apiFetch<{ success: boolean; data: any; error?: string }>(

@@ -505,6 +505,32 @@ const MIGRATIONS: SchemaMigration[] = [
           ADD COLUMN IF NOT EXISTS proration_credit numeric(14, 2) NOT NULL DEFAULT 0.00;
       `);
     }
+  },
+  {
+    id: "20261225_01_platform_general_config",
+    description: "Tambah kolom konfigurasi umum platform SaaS pada tabel platform_settings",
+    up: async () => {
+      await queryClient.unsafe(`
+        ALTER TABLE platform_settings
+          ADD COLUMN IF NOT EXISTS platform_name varchar(120) NOT NULL DEFAULT 'Apoteku.id',
+          ADD COLUMN IF NOT EXISTS base_domain varchar(120) NOT NULL DEFAULT 'apoteku.id',
+          ADD COLUMN IF NOT EXISTS support_email varchar(160) DEFAULT 'support@apoteku.id',
+          ADD COLUMN IF NOT EXISTS support_whatsapp varchar(30) DEFAULT '',
+          ADD COLUMN IF NOT EXISTS default_trial_days integer NOT NULL DEFAULT 3,
+          ADD COLUMN IF NOT EXISTS allow_public_registration boolean NOT NULL DEFAULT true,
+          ADD COLUMN IF NOT EXISTS impersonation_max_minutes integer NOT NULL DEFAULT 60;
+      `);
+    }
+  },
+  {
+    id: "20261225_02_rbac_role_overrides",
+    description: "Tambah kolom rbac_role_overrides (JSONB) pada platform_settings untuk kustomisasi matriks RBAC",
+    up: async () => {
+      await queryClient.unsafe(`
+        ALTER TABLE platform_settings
+          ADD COLUMN IF NOT EXISTS rbac_role_overrides jsonb;
+      `);
+    }
   }
 ];
 

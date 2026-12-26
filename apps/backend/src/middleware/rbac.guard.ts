@@ -1,5 +1,10 @@
 import { Elysia } from "elysia";
-import { canAccessApi, isValidRole, type UserRole } from "@apoteku/core";
+import {
+  canAccessApi,
+  isValidRole,
+  setRolePermissionOverrides,
+  type UserRole
+} from "@apoteku/core";
 import { db, schema } from "@apoteku/db";
 import { eq } from "drizzle-orm";
 
@@ -14,7 +19,38 @@ interface CachedUserAuth {
 
 const userPermsCache = new Map<string, CachedUserAuth>();
 const CACHE_TTL_MS = 15000; // 15 detik
+const OVERRIDES_TTL_MS = 30000; // 30 detik
+let lastOverridesLoadedAt = 0;
+let overridesLoadPromise: Promise<void> | null = null;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function invalidateRbacOverridesCache() {
+  lastOverridesLoadedAt = 0;
+}
+
+export async function ensureRbacOverridesLoaded(force = false): Promise<void> {
+  const now = Date.now();
+  if (!force && now - lastOverridesLoadedAt < OVERRIDES_TTL_MS) return;
+  if (overridesLoadPromise) return overridesLoadPromise;
+
+  overridesLoadPromise = (async () => {
+    try {
+      const [row] = await db
+        .select({ rbacRoleOverrides: schema.platformSettings.rbacRoleOverrides })
+        .from(schema.platformSettings)
+        .where(eq(schema.platformSettings.id, "global"))
+        .limit(1);
+      setRolePermissionOverrides((row?.rbacRoleOverrides as Record<string, string[]>) || null);
+      lastOverridesLoadedAt = Date.now();
+    } catch {
+      // Abaikan jika tabel belum tersedia saat unit test tanpa DB
+    } finally {
+      overridesLoadPromise = null;
+    }
+  })();
+
+  return overridesLoadPromise;
+}
 
 export function invalidateUserPermsCache(userId?: string) {
   if (userId) {
@@ -140,6 +176,9 @@ export const rbacGuard = new Elysia({ name: "rbac-guard" })
     if (!dbLoaded && isPublic && currentUserPermissions.length > 0) {
       perms = currentUserPermissions;
     }
+
+    // Pastikan matriks RBAC override dari DB sudah dimuat sebelum evaluasi izin API
+    await ensureRbacOverridesLoaded();
 
     const access = canAccessApi(effectiveRole, pathname, method, perms);
     if (!access.allowed) {

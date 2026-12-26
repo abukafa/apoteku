@@ -21,9 +21,22 @@ import {
   resolveEffectivePermissions,
   resolveSafeBillingRedirect,
   ROLE_DEFAULT_ROUTES,
+  setRolePermissionOverrides,
   type UserRole as CoreUserRole,
   type PermissionKey
 } from "@apoteku/core";
+
+const STORAGE_KEY_RBAC_OVERRIDES = "apoteku_rbac_overrides";
+
+function syncRbacOverrides(overrides?: Record<string, string[]> | null) {
+  if (!overrides || typeof overrides !== "object") return;
+  setRolePermissionOverrides(overrides);
+  if (browser) {
+    try {
+      localStorage.setItem(STORAGE_KEY_RBAC_OVERRIDES, JSON.stringify(overrides));
+    } catch {}
+  }
+}
 
 export type UserRole = CoreUserRole | "INVENTORY_STAFF";
 
@@ -112,6 +125,13 @@ export class AuthState {
 
   constructor() {
     if (browser) {
+      try {
+        const rawRbac = localStorage.getItem(STORAGE_KEY_RBAC_OVERRIDES);
+        if (rawRbac) {
+          setRolePermissionOverrides(JSON.parse(rawRbac));
+        }
+      } catch {}
+
       try {
         const isSupportTab = Boolean(sessionStorage.getItem("apoteku_support_mode"));
         const storedUser = isSupportTab
@@ -357,6 +377,7 @@ export class AuthState {
     try {
       const res = await api.auth.me();
       if (res?.success && res.data?.user) {
+        syncRbacOverrides((res.data as any).rbacOverrides);
         const u = res.data.user;
         const customUserPerms = (u.customPermissions || []) as string[];
         const effectivePerms = u.permissions || resolveEffectivePermissions(toCoreRole(u.role), customUserPerms);
@@ -427,6 +448,7 @@ export class AuthState {
         branchId
       });
       if (res?.success && res.data?.user) {
+        syncRbacOverrides((res.data as any).rbacOverrides);
         const u = res.data.user;
         const secretPin = /^\d{4,6}$/.test(secret.trim()) ? secret.trim() : undefined;
         const activeUser = this.buildActiveUser(u, secretPin);
@@ -503,6 +525,7 @@ export class AuthState {
     try {
       const res = await api.auth.exchangeHandoff(code);
       if (res?.success && res.data?.user) {
+        syncRbacOverrides((res.data as any).rbacOverrides);
         const u = res.data.user;
         const activeUser = this.buildActiveUser(u);
         const accessToken = res.data.token || `token-${u.id}`;

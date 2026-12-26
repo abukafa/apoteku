@@ -285,6 +285,21 @@ export async function selfRegisterTenant(body: {
     throw new Error(`Email "${cleanEmail}" sudah terdaftar. Silakan masuk melalui halaman Login.`);
   }
 
+  const [platformCfg] = await db
+    .select({
+      allowPublicRegistration: schema.platformSettings.allowPublicRegistration,
+      defaultTrialDays: schema.platformSettings.defaultTrialDays
+    })
+    .from(schema.platformSettings)
+    .where(eq(schema.platformSettings.id, "global"))
+    .limit(1);
+
+  if (platformCfg && platformCfg.allowPublicRegistration === false) {
+    throw new Error("Pendaftaran apotek baru secara mandiri sedang ditutup oleh administrator.");
+  }
+
+  const configuredTrialDays = Math.max(1, Number(platformCfg?.defaultTrialDays ?? 3));
+
   const targetCode = (body.planCode || "TRIAL_3D").trim().toUpperCase();
   const [matchedPlan] = await db
     .select()
@@ -309,7 +324,7 @@ export async function selfRegisterTenant(body: {
     cost: 10
   });
 
-  // Selama Uji Coba Gratis 3 Hari (Opsi 1), akses penuh /store/* dibuka namun kuota dibatasi aman (1 cabang, 3 user) sampai paket dibayar.
+  // Selama Uji Coba Gratis (default 3 hari dari platform_settings), akses penuh /store/* dibuka namun kuota dibatasi aman (1 cabang, 3 user) sampai paket dibayar.
   const result = await insertProvisionedTenant({
     cleanSub,
     name: cleanName,
@@ -320,7 +335,7 @@ export async function selfRegisterTenant(body: {
     hashedPassword,
     plan: fallbackPlan,
     subStatus: "TRIAL",
-    trialDays: 3,
+    trialDays: configuredTrialDays,
     maxBranches: 1,
     maxUsers: 3,
     userQuotaPerBranch: 0,

@@ -30,6 +30,29 @@
 
   const isSuperAdmin = $derived(authStore.user?.role === "SUPERADMIN");
 
+  // Evaluasi ulang hak akses rute Console secara reaktif setiap kali pathname berubah (navigasi SPA)
+  $effect(() => {
+    if (!authorized) return;
+    const user = authStore.user;
+    if (!user) return;
+    const currentPath = $page.url.pathname || "/console";
+    const role = (user.role || "GUEST") as CoreUserRole;
+    const access = canAccessRoute(role, currentPath, user.customPermissions || []);
+    if (!access.allowed) {
+      accessDeniedError = {
+        status: 403,
+        code: "FORBIDDEN",
+        message: access.reason,
+        requiredPermission: access.requiredPermission,
+        redirectTo: access.redirectTo || ROLE_DEFAULT_ROUTES[role] || "/store",
+        path: currentPath,
+        userRole: role
+      };
+    } else {
+      accessDeniedError = null;
+    }
+  });
+
   function handleToggleSidebar() {
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
       isMobileSidebarOpen = !isMobileSidebarOpen;

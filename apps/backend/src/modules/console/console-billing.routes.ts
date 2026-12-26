@@ -41,8 +41,14 @@ export const consoleBillingRoutes = new Elysia()
       );
       return { success: true, message: "Pembayaran invoice berhasil diverifikasi.", data };
     } catch (err: any) {
-      set.status = 400;
-      return { success: false, error: err.message };
+      set.status = err.message === "FORBIDDEN_SUPERADMIN_ONLY" ? 403 : 400;
+      return {
+        success: false,
+        error:
+          err.message === "FORBIDDEN_SUPERADMIN_ONLY"
+            ? "Akses ditolak: hanya Superadmin yang dapat memverifikasi pembayaran tagihan."
+            : err.message
+      };
     }
   })
 

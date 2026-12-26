@@ -181,6 +181,7 @@ export async function resolveActiveManagementTenant(
 
 /**
  * Resolusi apakah pemanggil memiliki wewenang mengelola staf (Owner/Superadmin atau delegasi settings:users:manage).
+ * Selalu membaca role & customPermissions dari DB berdasarkan callerId (anti-spoofing x-user-role).
  */
 export async function resolveCallerManageUsersAccess(
   headers: Record<string, string | undefined>
@@ -190,22 +191,41 @@ export async function resolveCallerManageUsersAccess(
   isCallerOwnerOrSuper: boolean;
   callerHasManageUsers: boolean;
 }> {
-  const callerRole = (headers["x-user-role"] || "").toUpperCase();
   const callerId = (headers["x-user-id"] || "").trim();
-  const isCallerOwnerOrSuper = callerRole === "SUPERADMIN" || callerRole === "OWNER";
-
-  let callerHasManageUsers = isCallerOwnerOrSuper;
-  if (!callerHasManageUsers && callerId && UUID_REGEX.test(callerId)) {
-    const [callerUser] = await db
-      .select({ customPermissions: schema.users.customPermissions })
-      .from(schema.users)
-      .where(eq(schema.users.id, callerId))
-      .limit(1);
-    const callerPerms = Array.isArray(callerUser?.customPermissions)
-      ? (callerUser.customPermissions as string[])
-      : [];
-    callerHasManageUsers = callerPerms.includes("settings:users:manage");
+  if (!callerId || !UUID_REGEX.test(callerId)) {
+    return {
+      callerId,
+      callerRole: "GUEST",
+      isCallerOwnerOrSuper: false,
+      callerHasManageUsers: false
+    };
   }
+
+  const [callerUser] = await db
+    .select({
+      role: schema.users.role,
+      customPermissions: schema.users.customPermissions,
+      isActive: schema.users.isActive
+    })
+    .from(schema.users)
+    .where(eq(schema.users.id, callerId))
+    .limit(1);
+
+  if (!callerUser || !callerUser.isActive) {
+    return {
+      callerId,
+      callerRole: "GUEST",
+      isCallerOwnerOrSuper: false,
+      callerHasManageUsers: false
+    };
+  }
+
+  const callerRole = String(callerUser.role || "GUEST").toUpperCase();
+  const isCallerOwnerOrSuper = callerRole === "SUPERADMIN" || callerRole === "OWNER";
+  const callerPerms = Array.isArray(callerUser.customPermissions)
+    ? (callerUser.customPermissions as string[])
+    : [];
+  const callerHasManageUsers = isCallerOwnerOrSuper || callerPerms.includes("settings:users:manage");
 
   return { callerId, callerRole, isCallerOwnerOrSuper, callerHasManageUsers };
 }

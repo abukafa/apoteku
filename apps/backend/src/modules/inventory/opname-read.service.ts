@@ -9,8 +9,12 @@ export async function resolveOpnameBranchId(
   tenantId: string,
   assignedBranchId?: string | null
 ): Promise<string | undefined> {
-  if ((!branchParam || branchParam === "ALL") && !assignedBranchId) return undefined;
-  const targetParam = assignedBranchId || branchParam;
+  const lockedAssigned =
+    assignedBranchId && assignedBranchId.trim().toUpperCase() !== "ALL"
+      ? assignedBranchId.trim()
+      : undefined;
+  if ((!branchParam || branchParam === "ALL") && !lockedAssigned) return undefined;
+  const targetParam = lockedAssigned || branchParam;
   if (!targetParam || targetParam === "ALL") return undefined;
 
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetParam)) {

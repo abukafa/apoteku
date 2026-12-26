@@ -17,8 +17,7 @@ if [ "${SKIP_GIT_PULL:-0}" != "1" ]; then
   echo "=== [1/5] Pulling latest code ($BRANCH) (excluding docs/) ==="
   git sparse-checkout set --no-cone '/*' '!/docs/'
   git fetch origin "$BRANCH"
-  git checkout "$BRANCH"
-  git reset --hard "origin/$BRANCH"
+  git checkout -B "$BRANCH" "origin/$BRANCH"
   rm -rf "$APP_DIR/docs"
   chmod +x "$APP_DIR"/deploy/*.sh 2>/dev/null || true
 else

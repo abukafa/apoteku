@@ -36,7 +36,7 @@ export const branchesRoutes = new Elysia({ name: "branches-routes" })
   // 5. GET ALL BRANCHES (BESERTA LOKASI INVENTORI PER CABANG)
   .get(
     "/branches",
-    async ({ headers, query, set }) => {
+    async ({ headers, query, tenant, set }: any) => {
       try {
         const queryHost = typeof query?.host === "string" ? query.host : undefined;
         const tenantCtx = await resolveRequestTenantContext(
@@ -54,9 +54,21 @@ export const branchesRoutes = new Elysia({ name: "branches-routes" })
         }
 
         const headerTenantId = headers["x-tenant-id"];
+        const isSuperAdmin = Boolean(tenant?.isSuperAdmin);
         const filterTenantId =
+          tenant?.tenantId ||
           tenantCtx.tenant?.id ||
-          (headerTenantId && /^[0-9a-fA-F-]{36}$/.test(headerTenantId) ? headerTenantId : null);
+          (isSuperAdmin && headerTenantId && /^[0-9a-fA-F-]{36}$/.test(headerTenantId)
+            ? headerTenantId
+            : null);
+
+        // Anti cross-tenant leak: jika tidak ada tenant teridentifikasi dan bukan SUPERADMIN, jangan dump semua tenant
+        if (!filterTenantId && !isSuperAdmin) {
+          return {
+            success: true,
+            data: []
+          };
+        }
 
         const [branchList, locationList, branchShiftList] = await Promise.all([
           filterTenantId

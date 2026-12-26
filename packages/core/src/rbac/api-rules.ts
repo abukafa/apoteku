@@ -40,6 +40,9 @@ export const API_ACCESS_RULES: ApiRule[] = [
   { pathPrefix: "/pos/transactions", method: "POST", requiredPermission: "pos:checkout", description: "Submit transaksi penjualan" },
   { pathPrefix: "/pos/qris", requiredPermission: ["pos:access", "pos:checkout"] as const, description: "Generate dan cek status QRIS dinamis transaksi kasir" },
   { pathPrefix: "/pos/payments", requiredPermission: ["pos:access", "pos:checkout"] as const, description: "Generate dan cek status pembayaran digital multi-channel POS (QRIS/E-Wallet/VA)" },
+  { pathPrefix: "/pos/shifts/open", method: "POST", requiredPermission: "pos:shift:open", description: "Buka shift kasir POS" },
+  { pathPrefix: "/pos/shifts", method: "POST", requiredPermission: ["pos:shift:close", "finance:cashflow:manage"] as const, description: "Tutup shift kasir POS" },
+  { pathPrefix: "/pos/shifts", requiredPermission: ["pos:access", "pos:shift:open", "pos:shift:close", "sales:read"] as const, description: "Status shift aktif kasir POS" },
   { pathPrefix: "/shifts/open", method: "POST", requiredPermission: "pos:shift:open", description: "Buka shift kasir" },
   { pathPrefix: "/shifts/close", method: "POST", requiredPermission: ["pos:shift:close", "finance:cashflow:manage"] as const, description: "Tutup shift kasir" },
   { pathPrefix: "/shifts/reconcile", requiredPermission: ["pos:shift:close", "finance:read", "finance:cashflow:manage"] as const, description: "Rekonsiliasi shift kasir" },
@@ -248,7 +251,29 @@ export const API_ACCESS_RULES: ApiRule[] = [
     description: "Akses laporan analitik"
   },
 
-  // Notifikasi
+  // Notifikasi & Dashboard / Master Operasional POS
+  {
+    pathPrefix: "/dashboard",
+    requiredPermission: ["dashboard:view", "pos:access", "sales:read", "inventory:read", "finance:read", "reports:view", "settings:view"] as const,
+    description: "Ringkasan KPI & notifikasi dashboard utama"
+  },
+  {
+    pathPrefix: "/stats",
+    requiredPermission: ["dashboard:view", "reports:view", "sales:read", "inventory:read", "finance:read"] as const,
+    description: "Statistik ringkas operasional"
+  },
+  { pathPrefix: "/services", method: "POST", requiredPermission: "settings:tenant:edit", description: "Tambah tarif biaya jasa apotek/klinis" },
+  { pathPrefix: "/services", method: "PUT", requiredPermission: "settings:tenant:edit", description: "Edit tarif biaya jasa apotek/klinis" },
+  { pathPrefix: "/services", method: "DELETE", requiredPermission: "settings:tenant:edit", description: "Hapus tarif biaya jasa apotek/klinis" },
+  { pathPrefix: "/services", requiredPermission: ["pos:access", "pos:checkout", "settings:view", "settings:tenant:edit", "dashboard:view"] as const, description: "Daftar tarif biaya jasa apotek/klinis" },
+  { pathPrefix: "/couriers", method: "POST", requiredPermission: "settings:tenant:edit", description: "Tambah master kurir pengiriman" },
+  { pathPrefix: "/couriers", method: "PUT", requiredPermission: "settings:tenant:edit", description: "Edit master kurir pengiriman" },
+  { pathPrefix: "/couriers", method: "DELETE", requiredPermission: "settings:tenant:edit", description: "Hapus master kurir pengiriman" },
+  { pathPrefix: "/couriers", requiredPermission: ["pos:access", "pos:checkout", "settings:view", "settings:tenant:edit", "dashboard:view"] as const, description: "Daftar master kurir pengiriman" },
+  { pathPrefix: "/bundles", method: "POST", requiredPermission: ["inventory:opname", "inventory:adjust", "settings:tenant:edit"] as const, description: "Tambah paket bundle produk" },
+  { pathPrefix: "/bundles", method: "PUT", requiredPermission: ["inventory:opname", "inventory:adjust", "settings:tenant:edit"] as const, description: "Edit paket bundle produk" },
+  { pathPrefix: "/bundles", method: "DELETE", requiredPermission: ["inventory:opname", "inventory:adjust", "settings:tenant:edit"] as const, description: "Hapus paket bundle produk" },
+  { pathPrefix: "/bundles", requiredPermission: ["pos:access", "pos:checkout", "inventory:read", "inventory:opname", "inventory:adjust"] as const, description: "Daftar paket bundle produk" },
   {
     pathPrefix: "/notifications",
     requiredPermission: ["dashboard:view", "pos:access", "sales:read", "inventory:read", "finance:read", "settings:view"] as const,
@@ -299,5 +324,6 @@ export const PUBLIC_API_PREFIXES = [
   "/auth",
   "/media/stream",
   "/uploads",
-  "/console/billing/webhook"
+  "/console/billing/webhook",
+  "/internal"
 ];

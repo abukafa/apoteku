@@ -61,13 +61,24 @@
   async function initQr() {
     isGeneratingQr = true;
     try {
-      let baseUrl = (import.meta.env.PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
+      let baseUrl = "";
       let detectedPrimaryIp = "";
+
+      const currentHost = window.location.hostname;
+      const isLocalLoopback =
+        currentHost === "localhost" || currentHost === "127.0.0.1" || currentHost === "::1";
+
+      // Di domain publik / subdomain tenant (mis. hafidzfarma.apoteku.id), selalu gunakan origin subdomain aktif
+      if (!isLocalLoopback) {
+        baseUrl = window.location.origin.replace(/\/+$/, "");
+      } else {
+        baseUrl = (import.meta.env.PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
+      }
 
       try {
         const netRes = await api.inventory.getQuickCountNetworkInfo();
         if (netRes?.success && netRes.data) {
-          if (!baseUrl && netRes.data.configuredUrl) {
+          if (isLocalLoopback && !baseUrl && netRes.data.configuredUrl) {
             baseUrl = netRes.data.configuredUrl.trim().replace(/\/+$/, "");
           }
           if (Array.isArray(netRes.data.interfaces)) {
@@ -84,11 +95,11 @@
         qrTargetUrl = `${baseUrl}${buildOpnamePath()}`;
       } else {
         isEnvConfigured = false;
-        let host = window.location.hostname;
+        let host = currentHost;
         const port = window.location.port ? `:${window.location.port}` : "";
         const protocol = window.location.protocol;
 
-        if ((host === "localhost" || host === "127.0.0.1") && detectedPrimaryIp) {
+        if (isLocalLoopback && detectedPrimaryIp) {
           host = detectedPrimaryIp;
         }
         qrTargetUrl = `${protocol}//${host}${port}${buildOpnamePath()}`;

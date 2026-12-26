@@ -3,6 +3,7 @@
   import { page } from "$app/stores";
   import { afterNavigate } from "$app/navigation";
   import "../app.css";
+  import { authStore } from "$lib/stores/authStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import { systemErrorStore } from "$lib/stores/systemErrorStore.svelte";
   import { pwaInstallStore } from "$lib/stores/pwaInstallStore.svelte";
@@ -21,7 +22,10 @@
   });
 
   onMount(() => {
-    tenantStore.fetchTenant();
+    // Hanya muat profil tenant saat sudah login agar halaman publik /login tidak terkena 401/503 Maintenance overlay
+    if (authStore.user) {
+      tenantStore.fetchTenant();
+    }
     pwaInstallStore.init();
   });
 </script>

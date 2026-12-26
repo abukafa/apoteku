@@ -337,6 +337,10 @@ const MIGRATIONS: SchemaMigration[] = [
       "Add global unique lower(email) on users, per-tenant unique return numbers, and tenant query performance indexes",
     up: async () => {
       await queryClient.unsafe(`
+        UPDATE users
+        SET email = NULL
+        WHERE email IS NOT NULL AND btrim(email) = '';
+
         CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_lower
           ON users (lower(email))
           WHERE email IS NOT NULL;
@@ -410,13 +414,21 @@ const MIGRATIONS: SchemaMigration[] = [
           trial_days = EXCLUDED.trial_days,
           is_active = true;
 
-        -- Migrasikan langganan tenant lama ke 3 tier baru agar tetap valid & kuota sinkron
+        -- Migrasikan langganan tenant lama ke 3 tier baru sambil mempertahankan kapasitas aktual cabang & user aktif
         UPDATE tenant_subscriptions ts
         SET
           plan_id = target_sp.id,
-          max_branches = target_sp.max_branches,
-          max_users = target_sp.max_users,
-          user_quota_per_branch = target_sp.user_quota_per_branch,
+          max_branches = GREATEST(
+            ts.max_branches,
+            target_sp.max_branches,
+            COALESCE((SELECT count(*)::int FROM branches b WHERE b.tenant_id = ts.tenant_id), 1)
+          ),
+          max_users = GREATEST(
+            ts.max_users,
+            target_sp.max_users,
+            COALESCE((SELECT count(*)::int FROM users u WHERE u.tenant_id = ts.tenant_id AND u.is_active = true), 3)
+          ),
+          user_quota_per_branch = GREATEST(ts.user_quota_per_branch, target_sp.user_quota_per_branch),
           updated_at = now()
         FROM subscription_plans old_sp
         JOIN subscription_plans target_sp ON target_sp.code = CASE old_sp.code

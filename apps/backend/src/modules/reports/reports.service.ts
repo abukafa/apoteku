@@ -74,7 +74,11 @@ export async function getSalesShiftsReport(params: {
   period?: string;
 }) {
   const tenantId = requireTenantId(params.tenantId, "laporan rekapitulasi shift");
-  const branchId = params.assignedBranchId || params.branchId;
+  const lockedAssigned =
+    params.assignedBranchId && params.assignedBranchId.trim().toUpperCase() !== "ALL"
+      ? params.assignedBranchId.trim()
+      : null;
+  const branchId = lockedAssigned || params.branchId;
 
   const conditions = [eq(schema.salesTransactions.tenantId, tenantId)];
   if (branchId && branchId !== "ALL") {
@@ -172,7 +176,11 @@ export async function getSipnapReport(params: {
   const tenantId = requireTenantId(params.tenantId, "laporan SIPNAP");
   const categoryFilter = (params.category || "ALL").toUpperCase();
   const period = params.period || new Date().toISOString().slice(0, 7);
-  const rawBranch = params.assignedBranchId || params.branchId;
+  const lockedAssigned =
+    params.assignedBranchId && params.assignedBranchId.trim().toUpperCase() !== "ALL"
+      ? params.assignedBranchId.trim()
+      : null;
+  const rawBranch = lockedAssigned || params.branchId;
   const branchFilter = rawBranch && rawBranch !== "ALL" ? rawBranch : null;
   if (branchFilter) {
     await assertBranchBelongsToTenant(db, branchFilter, tenantId);
@@ -327,7 +335,11 @@ export async function getParetoReport(params: {
   period?: string;
 }) {
   const tenantId = requireTenantId(params.tenantId, "laporan pareto");
-  const branchId = params.assignedBranchId || params.branchId;
+  const lockedAssigned =
+    params.assignedBranchId && params.assignedBranchId.trim().toUpperCase() !== "ALL"
+      ? params.assignedBranchId.trim()
+      : null;
+  const branchId = lockedAssigned || params.branchId;
   const isAllBranch = !branchId || branchId === "ALL";
   if (!isAllBranch) {
     await assertBranchBelongsToTenant(db, branchId, tenantId);

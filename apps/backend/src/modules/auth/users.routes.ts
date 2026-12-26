@@ -124,6 +124,17 @@ export const usersRoutes = new Elysia({ name: "users-routes" })
     "/users",
     async ({ body, headers, set }) => {
       try {
+        const { isCallerOwnerOrSuper, callerHasManageUsers } =
+          await resolveCallerManageUsersAccess(headers as Record<string, string | undefined>);
+
+        if (!callerHasManageUsers) {
+          set.status = 403;
+          return {
+            success: false,
+            error: "Akses ditolak: Anda tidak memiliki wewenang menambah akun staf (settings:users:manage)."
+          };
+        }
+
         const resolved = await resolveActiveManagementTenant(
           headers as Record<string, string | undefined>
         );
@@ -139,11 +150,22 @@ export const usersRoutes = new Elysia({ name: "users-routes" })
         }
 
         const normalizedRole = String(body.role || "").trim().toUpperCase();
+        if (!isValidRole(normalizedRole)) {
+          set.status = 400;
+          return { success: false, error: `Peran pengguna tidak valid: ${body.role}` };
+        }
         if (normalizedRole === "SUPERADMIN") {
           set.status = 403;
           return {
             success: false,
             error: "Akun SUPERADMIN hanya dapat dikelola melalui Platform Console domain utama."
+          };
+        }
+        if (!isCallerOwnerOrSuper && normalizedRole === "OWNER") {
+          set.status = 403;
+          return {
+            success: false,
+            error: "Akses ditolak: Hanya Owner atau Super Admin yang dapat membuat akun dengan peran Owner."
           };
         }
 
@@ -196,7 +218,7 @@ export const usersRoutes = new Elysia({ name: "users-routes" })
             fullName: body.fullName.trim(),
             email: staffEmail,
             phone: body.phone,
-            role: body.role,
+            role: normalizedRole,
             pin: body.pin || "123456",
             passwordHash,
             avatarUrl: body.avatarUrl,

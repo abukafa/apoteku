@@ -1,6 +1,5 @@
 import { db, schema } from "@apoteku/db";
 import { and, count, desc, eq, sql } from "drizzle-orm";
-import { resolveRequestTenantContext } from "../auth/tenant-host.js";
 import { requireTenantId } from "../auth/tenant-scope.js";
 import { createErpRouter } from "./erp-context.js";
 
@@ -278,55 +277,6 @@ export const erpDashboardRoutes = createErpRouter()
     } catch (err: any) {
       console.error("[ERP] /dashboard error:", err);
       return { success: false, error: err.message };
-    }
-  })
-
-  // 1B. LIST CABANG APOTEK
-  .get("/branches", async ({ headers, query, set }) => {
-    try {
-      const queryHost = typeof query?.host === "string" ? query.host : undefined;
-      const tenantCtx = await resolveRequestTenantContext(headers as Record<string, string | undefined>, queryHost);
-
-      if (tenantCtx.status === "blocked_unknown_subdomain") {
-        set.status = 403;
-        return { success: false, error: `Subdomain "${tenantCtx.subdomain}" tidak terdaftar`, data: [] };
-      }
-
-      const headerTenantId = headers["x-tenant-id"];
-      const filterTenantId =
-        tenantCtx.tenant?.id ||
-        (headerTenantId && /^[0-9a-fA-F-]{36}$/.test(headerTenantId) ? headerTenantId : null);
-
-      const branches = filterTenantId
-        ? await db.select().from(schema.branches).where(eq(schema.branches.tenantId, filterTenantId)).orderBy(schema.branches.name)
-        : await db.select().from(schema.branches).orderBy(schema.branches.name);
-
-      return {
-        success: true,
-        data: branches.map((b) => {
-          const pharmacists = Array.isArray(b.pharmacistName) ? b.pharmacistName.filter(Boolean) : [];
-          const sipas = Array.isArray(b.sipaNumber) ? b.sipaNumber.filter(Boolean) : [];
-          return {
-            id: b.id,
-            code: b.code,
-            name: b.name,
-            address: b.address || "",
-            phone: b.phone || "",
-            pharmacistName: pharmacists,
-            sipaNumber: sipas,
-            sipaExpiry: b.sipaExpiry || "",
-            siaNumber: b.siaNumber || "",
-            sia: b.siaNumber || "",
-            sipa: sipas[0] || "",
-            nib: b.nib || "",
-            npwp: b.npwp || "",
-            signatureUrl: b.signatureUrl || "",
-            stampUrl: b.stampUrl || ""
-          };
-        })
-      };
-    } catch (err: any) {
-      return { success: false, error: err.message, data: [] };
     }
   })
 

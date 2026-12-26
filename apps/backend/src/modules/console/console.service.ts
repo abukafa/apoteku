@@ -150,6 +150,9 @@ export async function activatePaidBillingInvoice(
 }
 
 export async function verifyBillingInvoice(actor: ConsoleActor, invoiceId: string) {
+  if (!isSuperAdmin(actor)) {
+    throw new Error("FORBIDDEN_SUPERADMIN_ONLY");
+  }
   return activatePaidBillingInvoice(invoiceId, {
     verifiedBy: actor.userId || null,
     actorRole: actor.role,

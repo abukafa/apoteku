@@ -31,7 +31,14 @@ services:
       TZ: Asia/Jakarta
       DATABASE_URL: postgres://${POSTGRES_USER:-apoteku}:${POSTGRES_PASSWORD:-apoteku_secret}@postgres:5432/${POSTGRES_DB:-apoteku}
       UPLOADS_DIR: /app/uploads
-      APP_URL: ${APP_URL:-http://139.190.110.21}
+      APP_URL: ${APP_URL:-https://apoteku.id}
+      PUBLIC_ROOT_DOMAIN: ${PUBLIC_ROOT_DOMAIN:-apoteku.id}
+      ALLOWED_TLS_BASE_DOMAINS: ${ALLOWED_TLS_BASE_DOMAINS:-apoteku.id}
+      EXTRA_ALLOWED_TLS_HOSTS: ${EXTRA_ALLOWED_TLS_HOSTS:-}
+      MIDTRANS_SERVER_KEY: ${MIDTRANS_SERVER_KEY:-}
+      MIDTRANS_CLIENT_KEY: ${MIDTRANS_CLIENT_KEY:-}
+      MIDTRANS_IS_PRODUCTION: ${MIDTRANS_IS_PRODUCTION:-false}
+      MIDTRANS_BASE_URL: ${MIDTRANS_BASE_URL:-}
     volumes:
       - ./uploads:/app/uploads
     healthcheck:
@@ -58,8 +65,9 @@ services:
       PROTOCOL_HEADER: x-forwarded-proto
       HOST_HEADER: x-forwarded-host
       PUBLIC_API_URL: ""
-      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://139.190.110.21}
-      APP_URL: ${APP_URL:-http://139.190.110.21}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://apoteku.id}
+      APP_URL: ${APP_URL:-https://apoteku.id}
+      PUBLIC_ROOT_DOMAIN: ${PUBLIC_ROOT_DOMAIN:-apoteku.id}
 
   caddy:
     image: caddy:2-alpine
@@ -73,7 +81,7 @@ services:
       - "443:443"
       - "443:443/udp"
     environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      SITE_ADDRESS: ${SITE_ADDRESS:-apoteku.id}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

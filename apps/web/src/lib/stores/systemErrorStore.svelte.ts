@@ -74,8 +74,8 @@ class SystemErrorStore {
     const zone = detectErrorZone(pathname);
     const { role, isSuperAdmin } = readCurrentUserMeta();
 
-    // Superadmin dan seluruh rute /console tetap diizinkan agar admin bisa mematikan Maintenance Mode
-    if (isSuperAdmin || zone === "console") {
+    // Superadmin, rute /console, dan halaman /login tetap diizinkan agar admin dapat masuk & mematikan Maintenance Mode
+    if (isSuperAdmin || zone === "console" || pathname === "/login" || pathname.startsWith("/login/")) {
       return;
     }
 

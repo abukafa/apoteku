@@ -1,6 +1,7 @@
 import { Elysia } from "elysia";
 import { db, schema } from "@apoteku/db";
 import { eq } from "drizzle-orm";
+import { isUuidString } from "@apoteku/core";
 
 export interface MaintenanceState {
   maintenanceMode: boolean;
@@ -65,7 +66,7 @@ export const maintenanceGuard = new Elysia({ name: "maintenance-guard" }).onBefo
     const pathname = url.pathname;
     const normPath = pathname.startsWith("/api") ? pathname.slice(4) || "/" : pathname;
 
-    // Selalu izinkan health check, auth, swagger, dan seluruh rute /console
+    // Selalu izinkan health check, auth, swagger, aset media, dan seluruh rute /console
     if (
       normPath === "/health" ||
       normPath.startsWith("/health/") ||
@@ -74,14 +75,24 @@ export const maintenanceGuard = new Elysia({ name: "maintenance-guard" }).onBefo
       normPath === "/console" ||
       normPath.startsWith("/console/") ||
       normPath.startsWith("/swagger") ||
+      normPath.startsWith("/uploads") ||
+      normPath.startsWith("/media/stream") ||
       normPath.startsWith("/internal/")
     ) {
       return;
     }
 
-    const role = String(headers["x-user-role"] || "").toUpperCase();
-    if (role === "SUPERADMIN") {
-      return;
+    // Verifikasi SUPERADMIN langsung ke DB (bukan header x-user-role yang bisa di-spoof)
+    const rawUserId = String(headers["x-user-id"] || "").trim();
+    if (isUuidString(rawUserId)) {
+      const [dbUser] = await db
+        .select({ role: schema.users.role, isActive: schema.users.isActive })
+        .from(schema.users)
+        .where(eq(schema.users.id, rawUserId))
+        .limit(1);
+      if (dbUser?.isActive && String(dbUser.role || "").toUpperCase() === "SUPERADMIN") {
+        return;
+      }
     }
 
     const state = await getMaintenanceState();

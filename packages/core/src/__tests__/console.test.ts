@@ -79,6 +79,13 @@ describe("Console Calculations & RBAC", () => {
     expect(canAccessApi("OWNER", "/console/billing/invoices", "POST").allowed).toBe(false);
     expect(canAccessApi("SUPERADMIN", "/console/billing/invoices", "POST").allowed).toBe(true);
     expect(canAccessApi("OWNER", "/console/billing/invoices/inv-1/submit-payment", "POST").allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/pos/shifts/open", "POST").allowed).toBe(true);
+    expect(canAccessApi("GUEST", "/pos/shifts/open", "POST").allowed).toBe(false);
+    expect(canAccessApi("OWNER", "/services", "POST").allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/services", "POST").allowed).toBe(false);
+    expect(canAccessApi("CASHIER", "/bundles", "GET").allowed).toBe(true);
+    expect(canAccessApi("CASHIER", "/bundles", "POST").allowed).toBe(false);
+    expect(canAccessApi("GUEST", "/internal/caddy-allow", "GET").allowed).toBe(true);
     expect(ROLE_DEFAULT_ROUTES.SUPERADMIN).toBe("/console");
   });
 

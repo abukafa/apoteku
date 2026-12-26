@@ -29,6 +29,7 @@ async function callApi(
     method?: string;
     host?: string;
     userId?: string;
+    userRole?: string;
     tenantId?: string;
     branchId?: string;
     body?: unknown;
@@ -39,6 +40,7 @@ async function callApi(
     "x-tenant-host": options.host || `${SUBDOMAIN_A}.localhost:5173`
   };
   if (options.userId) headers["x-user-id"] = options.userId;
+  if (options.userRole) headers["x-user-role"] = options.userRole;
   if (options.tenantId) headers["x-tenant-id"] = options.tenantId;
   if (options.branchId) headers["x-branch-id"] = options.branchId;
 
@@ -528,6 +530,29 @@ describe("Multi-Tenant Isolation & Security E2E", () => {
       });
       expect(submitPay.status).toBe(200);
       expect(submitPay.json?.data?.status).toBe("PENDING_VERIFICATION");
+
+      // 3b. OWNER mencoba self-verify invoice meskipun memalsukan header x-user-role: SUPERADMIN -> WAJIB 403
+      const spoofVerify = await callApi(`/api/console/billing/invoices/${upg1.json.data.invoice.id}/verify`, {
+        method: "POST",
+        host: `${regSubdomain}.localhost:5173`,
+        userId: regOwnerId,
+        userRole: "SUPERADMIN",
+        tenantId: regTenantId
+      });
+      expect(spoofVerify.status).toBe(403);
+      expect(spoofVerify.json?.success).toBe(false);
+
+      // 3c. GET /api/branches mengembalikan locations & shifts (bukan shadowed) serta hanya cabang tenant sendiri
+      const branchesRes = await callApi("/api/branches", {
+        host: `${regSubdomain}.localhost:5173`,
+        userId: regOwnerId,
+        tenantId: regTenantId
+      });
+      expect(branchesRes.status).toBe(200);
+      expect(Array.isArray(branchesRes.json?.data)).toBe(true);
+      expect(branchesRes.json.data.length).toBe(1);
+      expect(Array.isArray(branchesRes.json.data[0].locations)).toBe(true);
+      expect(Array.isArray(branchesRes.json.data[0].shifts)).toBe(true);
 
       // 4. Simulasi lewat 3 hari (currentPeriodEnd mundur ke masa lalu) -> langsung blokir 403 TENANT_TRIAL_EXPIRED
       await db

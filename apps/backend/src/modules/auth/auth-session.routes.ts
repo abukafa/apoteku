@@ -138,7 +138,7 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
               : (user.branchName || "Apotek Hafidz Farma");
         let activeBranchCode = isAllAssigned ? "ALL" : (user.branchCode || "PUSAT");
 
-        if (body.branchId && body.branchId !== "1" && body.branchId !== "ALL" && user.tenantId) {
+        if (isAllAssigned && body.branchId && body.branchId !== "1" && body.branchId !== "ALL" && user.tenantId) {
           const [selectedBranch] = await db
             .select({
               id: schema.branches.id,
@@ -159,6 +159,8 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
             activeBranchCode = selectedBranch.code;
           }
         }
+
+        await ensureRbacOverridesLoaded();
 
         // Determine permissions based on role matrix + custom user permissions
         const customUserPerms = (user.customPermissions as string[]) || [];
@@ -185,8 +187,6 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
             });
           }
         }
-
-        await ensureRbacOverridesLoaded();
 
         return {
           success: true,
@@ -317,6 +317,8 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
           }
         }
 
+        await ensureRbacOverridesLoaded();
+
         const customUserPerms = (user.customPermissions as string[]) || [];
         const permissions = resolveEffectivePermissions(user.role as UserRole, customUserPerms);
 
@@ -420,6 +422,8 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
           return { success: false, error: "Akses ditolak: akun tidak sesuai dengan subdomain apotek ini." };
         }
 
+        await ensureRbacOverridesLoaded();
+
         const role = user.role as UserRole;
         const customUserPerms = (user.customPermissions as string[]) || [];
         const permissions = resolveEffectivePermissions(role, customUserPerms);
@@ -461,8 +465,6 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
             };
           }
         }
-
-        await ensureRbacOverridesLoaded();
 
         return {
           success: true,

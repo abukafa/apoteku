@@ -7,8 +7,9 @@ import { resolveRequestTenantContext } from "../modules/auth/tenant-host.js";
 export interface TenantContext {
   tenantId: string;
   branchId: string;
-  assignedBranchId: string;
+  assignedBranchId: string | null;
   userId: string;
+  role: string;
   isSuperAdmin: boolean;
 }
 
@@ -113,8 +114,9 @@ export const tenantMiddleware = new Elysia({ name: "tenant-context" })
       tenant: {
         tenantId: isUuidString(headerTenantId) ? headerTenantId.trim() : "",
         branchId: rawBranchId && rawBranchId !== "ALL" ? rawBranchId.trim() : "",
-        assignedBranchId: "ALL",
+        assignedBranchId: null,
         userId: userId.trim(),
+        role: "",
         isSuperAdmin: false
       } as TenantContext
     };
@@ -184,9 +186,14 @@ export const tenantMiddleware = new Elysia({ name: "tenant-context" })
 
     const dbRole = String(dbUser.role || "GUEST").toUpperCase();
     const isPlatformSuperAdmin = dbRole === "SUPERADMIN";
+    const normalizedAssignedBranch =
+      dbUser.branchId && dbUser.branchId.trim().toUpperCase() !== "ALL"
+        ? dbUser.branchId.trim()
+        : null;
     tenant.userId = dbUser.id;
+    tenant.role = dbRole;
     tenant.isSuperAdmin = isPlatformSuperAdmin;
-    tenant.assignedBranchId = dbUser.branchId || "ALL";
+    tenant.assignedBranchId = normalizedAssignedBranch;
 
     if (isPlatformSuperAdmin) {
       const targetTenant =

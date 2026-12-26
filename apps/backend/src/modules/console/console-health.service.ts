@@ -35,11 +35,17 @@ export interface ConsoleActor {
 export function toConsoleActor(ctx: {
   currentUserId?: string;
   currentUserRole?: string;
-  tenant?: { tenantId?: string };
+  tenant?: { tenantId?: string; userId?: string; role?: string; isSuperAdmin?: boolean };
 }): ConsoleActor {
+  // Selalu prioritaskan identitas & role terverifikasi DB dari tenantMiddleware (anti-spoofing x-user-role)
+  const verifiedRole = ctx.tenant?.isSuperAdmin
+    ? "SUPERADMIN"
+    : ctx.tenant?.role
+      ? String(ctx.tenant.role).toUpperCase()
+      : "GUEST";
   return {
-    userId: ctx.currentUserId,
-    role: String(ctx.currentUserRole || "GUEST").toUpperCase(),
+    userId: ctx.tenant?.userId || ctx.currentUserId,
+    role: verifiedRole,
     tenantId: ctx.tenant?.tenantId || ""
   };
 }

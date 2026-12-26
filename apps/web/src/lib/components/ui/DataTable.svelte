@@ -96,7 +96,7 @@
 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden flex flex-col">
   <!-- TOP TOOLBAR -->
   {#if title || titleContent || showSearch || filters || actions || bulkActions}
-    <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col gap-3.5">
+    <div class="p-3.5 sm:p-5 border-b border-slate-100 flex flex-col gap-3">
       <!-- Row 1: Title & Actions/Filters Flex Container -->
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 flex-wrap">
         <!-- Title area (Flexible) -->
@@ -118,7 +118,7 @@
                 {/if}
               </div>
               {#if subtitle}
-                <p class="text-[11px] text-slate-500 mt-0.5 font-medium">{subtitle}</p>
+                <p class="text-[11px] text-slate-500 mt-0.5 font-medium line-clamp-1 sm:line-clamp-none">{subtitle}</p>
               {/if}
             </div>
           {/if}
@@ -128,7 +128,7 @@
         <div class="flex items-center gap-2.5 flex-1 max-w-full md:max-w-2xl md:ml-auto justify-end flex-wrap">
           <!-- Search Input -->
           {#if showSearch}
-            <div class="relative flex-1 min-w-[200px] max-w-sm">
+            <div class="relative w-full sm:flex-1 sm:min-w-[200px] sm:max-w-sm">
               <Search class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"

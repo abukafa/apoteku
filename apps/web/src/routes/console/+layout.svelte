@@ -114,7 +114,7 @@
 
     <div class="flex-1 flex flex-col min-w-0 transition-all duration-200 {isDesktopSidebarOpen ? 'lg:pl-[260px]' : 'lg:pl-0'}">
       <ConsoleTopBar onToggleSidebar={handleToggleSidebar} />
-      <main class="flex-1 min-w-0 p-4 sm:p-6 lg:p-7">
+      <main class="flex-1 min-w-0 p-3 sm:p-6 lg:p-7">
         {#if systemErrorStore.activeError}
           <DynamicErrorView
             zone="console"

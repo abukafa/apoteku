@@ -36,11 +36,11 @@
   }
 </script>
 
-<div class="bg-white rounded-xl border border-slate-200/90 p-5 shadow-sm space-y-5">
-  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-    <div>
-      <div class="text-xs font-semibold text-indigo-600 uppercase tracking-wider">Paket Anda Saat Ini</div>
-      <h2 class="text-base font-bold text-slate-900 mt-0.5 flex flex-wrap items-center gap-2">
+<div class="bg-white rounded-xl border border-slate-200/90 p-3.5 sm:p-5 shadow-sm space-y-4 sm:space-y-5">
+  <div class="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-b border-slate-100 pb-3.5 sm:pb-4">
+    <div class="min-w-0">
+      <div class="text-[11px] sm:text-xs font-semibold text-indigo-600 uppercase tracking-wider">Paket Aktif</div>
+      <h2 class="text-sm sm:text-base font-bold text-slate-900 mt-0.5 flex flex-wrap items-center gap-1.5 sm:gap-2">
         <span>{currentSub?.planName || (isLoading ? "Memuat paket..." : "Belum Ada Paket")}</span>
         <span
           class="px-2 py-0.5 rounded-full text-[11px] font-semibold border {subBadge.tone === 'amber'
@@ -112,9 +112,10 @@
         <button
           type="button"
           onclick={onCancelScheduledDowngrade}
-          class="px-3 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-bold text-[11px]"
+          class="px-3 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-bold text-[11px] shrink-0"
         >
-          Batalkan Jadwal
+          <span class="sm:hidden">Batalkan</span>
+          <span class="hidden sm:inline">Batalkan Jadwal</span>
         </button>
       {/if}
     </div>

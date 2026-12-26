@@ -172,33 +172,33 @@
 
 <div class="space-y-4">
   <!-- Action & Info Bar -->
-  <div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-    <div class="text-xs text-slate-600 space-y-0.5">
-      <div class="font-bold text-slate-900 flex items-center gap-2">
-        <span>Standar Matriks RBAC Core</span>
+  <div class="bg-white rounded-xl border border-slate-200/90 p-3.5 sm:p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+    <div class="text-xs text-slate-600 space-y-0.5 min-w-0">
+      <div class="font-bold text-slate-900 flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <span>Matriks RBAC Core</span>
         {#if customizedRolesCount > 0}
           <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
-            {customizedRolesCount} Role Dikustom
+            {customizedRolesCount} Kustom
           </span>
         {:else}
           <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-            Standar Default
+            Default
           </span>
         {/if}
       </div>
-      <p class="text-[11px] text-slate-500">
+      <p class="text-[11px] text-slate-500 line-clamp-2 sm:line-clamp-none">
         Perubahan disimpan sebagai override aktif di RBAC Engine (berlaku untuk seluruh tenant).
         Izin <code>inventory:adjust</code> &amp; <code>SUPERADMIN</code> tetap terkunci demi keamanan.
       </p>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
       {#if isEditing}
         <button
           type="button"
           onclick={cancelEdit}
           disabled={isSaving}
-          class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600"
+          class="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600"
         >
           <X class="w-3.5 h-3.5" />
           <span>Batal</span>
@@ -207,10 +207,15 @@
           type="button"
           onclick={handleSave}
           disabled={isSaving}
-          class="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50"
+          class="inline-flex items-center gap-1.5 h-8 px-3 sm:px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50"
         >
           <Save class="w-3.5 h-3.5" />
-          <span>{isSaving ? "Menyimpan..." : "Simpan Matriks RBAC"}</span>
+          {#if isSaving}
+            <span>Simpan...</span>
+          {:else}
+            <span class="sm:hidden">Simpan</span>
+            <span class="hidden sm:inline">Simpan Matriks RBAC</span>
+          {/if}
         </button>
       {:else}
         {#if customizedRolesCount > 0}
@@ -218,43 +223,45 @@
             type="button"
             onclick={() => handleReset()}
             disabled={isSaving}
-            class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold"
+            class="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold"
           >
             <RotateCcw class="w-3.5 h-3.5" />
-            <span>Reset Semua ke Default</span>
+            <span class="sm:hidden">Reset</span>
+            <span class="hidden sm:inline">Reset Semua ke Default</span>
           </button>
         {/if}
         <button
           type="button"
           onclick={() => (isEditing = true)}
-          class="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm"
+          class="inline-flex items-center gap-1.5 h-8 px-3 sm:px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm"
         >
           <Pencil class="w-3.5 h-3.5" />
-          <span>Mode Edit Matriks</span>
+          <span class="sm:hidden">Edit</span>
+          <span class="hidden sm:inline">Mode Edit Matriks</span>
         </button>
       {/if}
     </div>
   </div>
 
   <!-- Filter Bar -->
-  <div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm flex flex-wrap items-center gap-3">
-    <div class="relative flex-1 min-w-[220px]">
+  <div class="bg-white rounded-xl border border-slate-200/90 p-3 sm:p-4 shadow-sm flex flex-wrap items-center gap-2.5 sm:gap-3">
+    <div class="relative w-full sm:flex-1 sm:min-w-[220px]">
       <Search class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
       <input
         type="text"
         bind:value={search}
-        placeholder="Cari kunci izin (mis. inventory:adjust, console:...)..."
+        placeholder="Cari kunci izin..."
         class="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
       />
     </div>
-    <div class="w-56">
+    <div class="w-full sm:w-56">
       <Select bind:value={categoryFilter} options={categoryOptions} size="sm" variant="white" />
     </div>
-    <div class="w-60">
+    <div class="w-full sm:w-60">
       <Select bind:value={riskFilter} options={riskOptions} size="sm" variant="white" />
     </div>
     <div class="text-xs text-slate-500 font-medium ml-auto">
-      Menampilkan <span class="font-bold text-slate-900">{filteredPermissions.length}</span> dari {PERMISSION_DEFINITIONS.length} izin
+      <span class="font-bold text-slate-900">{filteredPermissions.length}</span>/{PERMISSION_DEFINITIONS.length} izin
     </div>
   </div>
 
@@ -264,9 +271,9 @@
       <table class="w-full text-xs text-left">
         <thead class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase">
           <tr>
-            <th class="px-4 py-3 min-w-[260px]">Permission Key &amp; Deskripsi</th>
+            <th class="sticky left-0 z-10 bg-slate-50 px-3 sm:px-4 py-3 min-w-[165px] sm:min-w-[260px] shadow-[1px_0_0_#e2e8f0]">Permission</th>
             {#each ALL_ROLES as r (r)}
-              <th class="px-2.5 py-3 text-center whitespace-nowrap" title={ROLE_LABELS[r]}>
+              <th class="px-2 sm:px-2.5 py-3 text-center whitespace-nowrap text-[10px] sm:text-[11px]" title={ROLE_LABELS[r]}>
                 <div class="flex flex-col items-center gap-0.5">
                   <span>{r}</span>
                   {#if savedOverrides[r]}
@@ -276,7 +283,7 @@
                       title="Klik untuk reset role ini ke default"
                       class="px-1.5 py-0.2 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[9px] font-bold normal-case"
                     >
-                      Dikustom ↺
+                      Kustom ↺
                     </button>
                   {/if}
                 </div>
@@ -295,29 +302,29 @@
             {#each filteredPermissions as def (def.key)}
               {@const isExplicit = EXPLICIT_GRANT_PERMISSIONS.includes(def.key)}
               <tr class="hover:bg-slate-50/70">
-                <td class="px-4 py-2.5 align-top">
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-[11px] font-semibold">
+                <td class="sticky left-0 z-10 bg-white px-3 sm:px-4 py-2.5 align-top shadow-[1px_0_0_#f1f5f9]">
+                  <div class="flex flex-wrap items-center gap-1">
+                    <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-[10px] sm:text-[11px] font-semibold break-all">
                       {def.key}
                     </code>
                     {#if def.isHighRisk}
-                      <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-bold">
-                        <ShieldAlert class="w-2.5 h-2.5" /> HIGH RISK
+                      <span class="inline-flex items-center gap-0.5 px-1 sm:px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-bold">
+                        <ShieldAlert class="w-2.5 h-2.5" /> <span class="sm:hidden">RISK</span><span class="hidden sm:inline">HIGH RISK</span>
                       </span>
                     {/if}
                     {#if isExplicit}
-                      <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-bold">
-                        <Lock class="w-2.5 h-2.5" /> EXPLICIT GRANT
+                      <span class="inline-flex items-center gap-0.5 px-1 sm:px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-bold">
+                        <Lock class="w-2.5 h-2.5" /> <span class="sm:hidden">EXPLICIT</span><span class="hidden sm:inline">EXPLICIT GRANT</span>
                       </span>
                     {/if}
                     {#if def.nonDelegable}
-                      <span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-bold">
+                      <span class="hidden sm:inline-block px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-bold">
                         NON-DELEGABLE
                       </span>
                     {/if}
                   </div>
-                  <div class="font-semibold text-slate-800 mt-1">{def.label}</div>
-                  <div class="text-[11px] text-slate-500">{def.description}</div>
+                  <div class="font-semibold text-slate-800 mt-1 text-[11px] sm:text-xs line-clamp-1 sm:line-clamp-none">{def.label}</div>
+                  <div class="hidden sm:block text-[11px] text-slate-500">{def.description}</div>
                 </td>
                 {#each ALL_ROLES as r (r)}
                   {@const allowed = roleHasPerm(r, def.key)}

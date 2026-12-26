@@ -104,22 +104,22 @@
 </script>
 
 {#if tenant}
-  <div class="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+  <div class="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-2.5 sm:p-4">
     <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden max-h-[90vh] overflow-y-auto">
-      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-        <div>
-          <h3 class="text-sm font-bold text-slate-900">Kelola Tenant & Diskon Langganan</h3>
-          <p class="text-[11px] text-slate-500 font-mono">{tenant.displaySubdomain}</p>
+      <div class="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-sm font-bold text-slate-900 truncate">Kelola Tenant &amp; Diskon</h3>
+          <p class="text-[11px] text-slate-500 font-mono truncate">{tenant.displaySubdomain}</p>
         </div>
-        <button type="button" onclick={onClose} class="text-slate-400 hover:text-slate-600 text-sm">✕</button>
+        <button type="button" onclick={onClose} class="text-slate-400 hover:text-slate-600 text-sm shrink-0">✕</button>
       </div>
-      <form onsubmit={handleSave} class="p-5 space-y-3 text-xs">
+      <form onsubmit={handleSave} class="p-4 sm:p-5 space-y-3 text-xs">
         <div>
           <label class="block font-semibold text-slate-700 mb-1" for="m-name">Nama Apotek</label>
           <input id="m-name" required bind:value={name} class="w-full px-3 py-2 rounded-lg border border-slate-200" />
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block font-semibold text-slate-700 mb-1" for="m-plan">Paket</label>
             <Select
@@ -141,7 +141,7 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-3 gap-2.5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <div>
             <label class="block font-semibold text-slate-700 mb-1" for="m-branch">Maks. Cabang (0 = ∞)</label>
             <input id="m-branch" type="number" min="0" max="500" bind:value={maxBranches} class="w-full px-3 py-2 rounded-lg border border-slate-200" />
@@ -158,11 +158,11 @@
 
         <!-- Diskon Manual Superadmin / Voucher -->
         <div class="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3 space-y-2.5">
-          <div class="flex items-center justify-between">
-            <span class="font-bold text-indigo-900">Diskon Langganan / Voucher (Manual Superadmin)</span>
-            <span class="text-[10px] text-indigo-600 font-medium">Diterapkan ke tagihan upgrade & auto-renewal</span>
+          <div class="flex flex-wrap items-center justify-between gap-1">
+            <span class="font-bold text-indigo-900">Diskon / Voucher</span>
+            <span class="hidden sm:inline text-[10px] text-indigo-600 font-medium">Diterapkan ke tagihan upgrade &amp; auto-renewal</span>
           </div>
-          <div class="grid grid-cols-3 gap-2">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
               <label class="block text-[11px] font-semibold text-slate-600 mb-1" for="m-dtype">Tipe Diskon</label>
               <Select
@@ -206,46 +206,51 @@
               class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
             />
           </div>
-          <div class="rounded-lg bg-white border border-indigo-100 px-3 py-2 flex items-center justify-between text-[11px]">
+          <div class="rounded-lg bg-white border border-indigo-100 px-3 py-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
             <div>
-              <span class="text-slate-500">Dasar ({previewPricing.billableBranches} cabang):</span>
+              <span class="text-slate-500">Dasar ({previewPricing.billableBranches} cbg):</span>
               <strong class="text-slate-800 ml-1">{formatRupiah(previewPricing.baseAmount)}</strong>
               {#if previewPricing.discountAmount > 0}
-                <span class="text-rose-600 ml-2">- {formatRupiah(previewPricing.discountAmount)}</span>
+                <span class="text-rose-600 ml-1.5">- {formatRupiah(previewPricing.discountAmount)}</span>
               {/if}
             </div>
             <div>
-              <span class="text-slate-500">Net Tagihan:</span>
+              <span class="text-slate-500">Net:</span>
               <strong class="text-indigo-700 ml-1">{formatRupiah(previewPricing.finalAmount)}</strong>
             </div>
           </div>
         </div>
 
-        <div class="flex items-center justify-between pt-1">
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
           <label class="inline-flex items-center gap-2 cursor-pointer">
             <input type="checkbox" bind:checked={isActive} class="rounded border-slate-300 text-indigo-600" />
             <span class="font-semibold text-slate-700">Tenant Aktif</span>
           </label>
           <span class="text-[11px] text-slate-500">
-            Masa aktif:
+            Aktif s/d:
             <strong class="text-slate-800">
               {#if tenant.billingCycle === "LIFETIME"}
                 Seumur Hidup
               {:else if tenant.currentPeriodEnd}
                 {new Date(tenant.currentPeriodEnd).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })}
               {:else}
-                Belum dijadwalkan
+                -
               {/if}
             </strong>
           </span>
         </div>
 
         <div class="pt-3 flex justify-end gap-2">
-          <button type="button" onclick={onClose} class="px-4 py-2 rounded-lg border border-slate-200 text-slate-600">
+          <button type="button" onclick={onClose} class="px-3.5 sm:px-4 py-2 rounded-lg border border-slate-200 text-slate-600">
             Batal
           </button>
-          <button type="submit" disabled={isSaving} class="px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white font-semibold disabled:opacity-60">
-            {isSaving ? "Menyimpan..." : "Simpan Perubahan"}
+          <button type="submit" disabled={isSaving} class="px-3.5 sm:px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white font-semibold disabled:opacity-60">
+            {#if isSaving}
+              Menyimpan...
+            {:else}
+              <span class="sm:hidden">Simpan</span>
+              <span class="hidden sm:inline">Simpan Perubahan</span>
+            {/if}
           </button>
         </div>
       </form>

@@ -63,24 +63,27 @@
   }
 </script>
 
-<form onsubmit={onSubmit} class="bg-white rounded-xl border border-slate-200/90 p-5 shadow-sm space-y-5 text-xs">
+<form onsubmit={onSubmit} class="bg-white rounded-xl border border-slate-200/90 p-3.5 sm:p-5 shadow-sm space-y-4 sm:space-y-5 text-xs">
   <div>
-    <h2 class="text-sm font-bold text-slate-900">Konfigurasi Pembayaran Multi-Channel, QRIS &amp; Auto-Billing</h2>
-    <p class="text-[11px] text-slate-500 mt-0.5">
+    <h2 class="text-sm font-bold text-slate-900">
+      <span class="sm:hidden">Pengaturan Pembayaran</span>
+      <span class="hidden sm:inline">Konfigurasi Pembayaran Multi-Channel, QRIS &amp; Auto-Billing</span>
+    </h2>
+    <p class="text-[11px] text-slate-500 mt-0.5 line-clamp-2 sm:line-clamp-none">
       Atur metode pembayaran langsung (QRIS, Virtual Account, E-Wallet) yang tampil ke apotek serta rekening transfer manual cadangan.
     </p>
   </div>
 
   <!-- Channel Pembayaran Aktif -->
   <div class="space-y-2">
-    <div class="font-semibold text-slate-800">Channel Pembayaran Aktif (Midtrans Direct &amp; Manual)</div>
-    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+    <div class="font-semibold text-slate-800">Channel Pembayaran Aktif</div>
+    <div class="grid grid-cols-2 md:grid-cols-3 gap-2">
       {#each PAYMENT_CHANNEL_CATALOG as ch (ch.code)}
         {@const checked = enabledSet.has(ch.code)}
         <button
           type="button"
           onclick={() => toggleChannel(ch.code)}
-          class="text-left px-3 py-2 rounded-lg border transition-colors flex items-start justify-between gap-2 {checked
+          class="text-left px-2.5 sm:px-3 py-2 rounded-lg border transition-colors flex items-start justify-between gap-1.5 sm:gap-2 {checked
             ? 'bg-indigo-50/70 border-indigo-300 text-indigo-950'
             : 'bg-slate-50 border-slate-200 text-slate-500'}"
         >
@@ -88,7 +91,7 @@
             <div class="font-bold text-[11px] truncate">{ch.shortLabel}</div>
             <div class="text-[10px] opacity-80 truncate">{ch.category.replace("_", " ")}</div>
             {#if ch.productionNote}
-              <div class="text-[9px] text-amber-700 mt-0.5 leading-tight">{ch.productionNote}</div>
+              <div class="hidden sm:block text-[9px] text-amber-700 mt-0.5 leading-tight">{ch.productionNote}</div>
             {/if}
           </div>
           <span
@@ -116,15 +119,15 @@
       <div class="space-y-1.5">
         {#each qrisConfig.manualBankAccounts as acc, idx}
           <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200">
-            <div>
+            <div class="min-w-0 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
               <span class="font-bold text-slate-900">{acc.bankName}</span>
-              <span class="mx-1.5 font-mono font-semibold text-indigo-700">{acc.accountNumber}</span>
-              <span class="text-slate-600">a.n. {acc.accountHolder}</span>
+              <span class="font-mono font-semibold text-indigo-700">{acc.accountNumber}</span>
+              <span class="text-slate-600 truncate">a.n. {acc.accountHolder}</span>
             </div>
             <button
               type="button"
               onclick={() => removeManualAccount(idx)}
-              class="p-1 rounded text-rose-500 hover:bg-rose-50"
+              class="p-1 rounded text-rose-500 hover:bg-rose-50 shrink-0"
               aria-label="Hapus rekening"
             >
               <Trash2 class="w-3.5 h-3.5" />
@@ -156,7 +159,8 @@
         class="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold"
       >
         <Plus class="w-3.5 h-3.5" />
-        <span>Tambah Rekening</span>
+        <span class="sm:hidden">Tambah</span>
+        <span class="hidden sm:inline">Tambah Rekening</span>
       </button>
     </div>
   </div>
@@ -184,12 +188,17 @@
     ></textarea>
   </div>
 
-  <div class="flex items-center justify-between pt-2">
+  <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
     <span class="text-[11px] {qrisConfig.qrisConfigured ? 'text-emerald-600 font-semibold' : 'text-amber-600'}">
-      Status Gateway: {qrisConfig.qrisConfigured ? "Aktif" : "Belum dikonfigurasi"}
+      Gateway: {qrisConfig.qrisConfigured ? "Aktif" : "Belum Aktif"}
     </span>
-    <button type="submit" disabled={isSaving} class="px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white font-semibold disabled:opacity-60">
-      {isSaving ? "Menyimpan..." : "Simpan Konfigurasi"}
+    <button type="submit" disabled={isSaving} class="px-3.5 sm:px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white font-semibold disabled:opacity-60">
+      {#if isSaving}
+        Menyimpan...
+      {:else}
+        <span class="sm:hidden">Simpan</span>
+        <span class="hidden sm:inline">Simpan Konfigurasi</span>
+      {/if}
     </button>
   </div>
 </form>

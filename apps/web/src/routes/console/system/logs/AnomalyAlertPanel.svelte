@@ -40,11 +40,12 @@
 <div class="space-y-4">
   <!-- Panel Alert Aktivitas Anomali -->
   {#if anomalies.length > 0}
-    <div class="rounded-xl border border-rose-200 bg-rose-50/50 p-4 space-y-2.5">
+    <div class="rounded-xl border border-rose-200 bg-rose-50/50 p-3 sm:p-4 space-y-2.5">
       <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 text-xs font-bold text-rose-900">
-          <ShieldAlert class="w-4 h-4 text-rose-600" />
-          <span>Terdeteksi {anomalies.length} Aktivitas Anomali (Jendela 5 Menit Terakhir)</span>
+        <div class="flex items-center gap-2 text-xs font-bold text-rose-900 min-w-0">
+          <ShieldAlert class="w-4 h-4 text-rose-600 shrink-0" />
+          <span class="sm:hidden truncate">{anomalies.length} Anomali Terdeteksi</span>
+          <span class="hidden sm:inline">Terdeteksi {anomalies.length} Aktivitas Anomali (Jendela 5 Menit Terakhir)</span>
         </div>
       </div>
 
@@ -52,23 +53,23 @@
         {#each anomalies as anomaly (anomaly.id)}
           {@const filterTarget = anomaly.ipAddress || anomaly.deviceId || ""}
           <div class="rounded-lg border p-3 text-xs flex flex-col justify-between gap-2 {alertBoxClass(anomaly.severity)}">
-            <div class="space-y-1">
+            <div class="space-y-1 min-w-0">
               <div class="flex items-center justify-between gap-2">
-                <span class="font-bold flex items-center gap-1.5">
+                <span class="font-bold flex items-center gap-1.5 min-w-0">
                   <AlertTriangle class="w-3.5 h-3.5 shrink-0" />
-                  <span>{anomaly.title}</span>
+                  <span class="truncate">{anomaly.title}</span>
                 </span>
-                <span class="px-1.5 py-0.5 rounded text-[9px] font-black uppercase {badgeClass(anomaly.severity)}">
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-black uppercase shrink-0 {badgeClass(anomaly.severity)}">
                   {anomaly.severity}
                 </span>
               </div>
-              <p class="text-[11px] opacity-90">{anomaly.description}</p>
+              <p class="text-[11px] opacity-90 line-clamp-2 sm:line-clamp-none">{anomaly.description}</p>
               <div class="flex flex-wrap gap-2 text-[10px] font-mono opacity-80 pt-0.5">
                 {#if anomaly.ipAddress}
                   <span>IP: {anomaly.ipAddress}</span>
                 {/if}
                 {#if anomaly.deviceId}
-                  <span>Device: {anomaly.deviceId}</span>
+                  <span class="hidden sm:inline">Device: {anomaly.deviceId}</span>
                 {/if}
                 <span>• {new Date(anomaly.lastSeenAt).toLocaleTimeString("id-ID")}</span>
               </div>
@@ -82,7 +83,8 @@
                   class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/90 hover:bg-white border border-current/20 text-[10px] font-bold"
                 >
                   <Filter class="w-3 h-3" />
-                  <span>Filter Log Pemicu</span>
+                  <span class="sm:hidden">Filter</span>
+                  <span class="hidden sm:inline">Filter Log Pemicu</span>
                 </button>
               </div>
             {/if}

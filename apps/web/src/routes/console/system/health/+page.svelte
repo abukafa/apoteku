@@ -80,37 +80,40 @@
 
 <div class="space-y-5">
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-    <div>
-      <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-        <Activity class="w-5 h-5 text-indigo-600" />
-        <span>Server Health &amp; VPS Status</span>
+    <div class="min-w-0">
+      <h1 class="text-lg sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+        <Activity class="w-5 h-5 text-indigo-600 shrink-0" />
+        <span class="sm:hidden">Server Health</span>
+        <span class="hidden sm:inline">Server Health &amp; VPS Status</span>
       </h1>
-      <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
-        Pemantauan real-time CPU, RAM, Traffic API, dan konektivitas database (Update terakhir: {lastUpdated})
+      <p class="text-[11px] sm:text-sm text-slate-500 mt-0.5 line-clamp-1 sm:line-clamp-none">
+        Real-time CPU, RAM, Traffic API &amp; DB ({lastUpdated})
       </p>
     </div>
 
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2 shrink-0">
       <button
         type="button"
         onclick={toggleLive}
-        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border shadow-xs {livePolling
+        class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold border shadow-xs {livePolling
           ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
           : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}"
       >
         {#if livePolling}
           <Pause class="w-3.5 h-3.5" />
-          <span>Live (3 dtk)</span>
+          <span class="sm:hidden">Live</span>
+          <span class="hidden sm:inline">Live (3 dtk)</span>
         {:else}
           <Play class="w-3.5 h-3.5" />
-          <span>Jeda (Resume)</span>
+          <span class="sm:hidden">Jeda</span>
+          <span class="hidden sm:inline">Jeda (Resume)</span>
         {/if}
       </button>
       <button
         type="button"
         disabled={isLoading}
         onclick={() => void fetchHealth(false)}
-        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] shadow-xs disabled:opacity-60"
+        class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] shadow-xs disabled:opacity-60"
       >
         <RefreshCw class="w-3.5 h-3.5 {isLoading ? 'animate-spin' : ''}" />
         <span>Refresh</span>
@@ -162,13 +165,13 @@
     <!-- VPS Specs + Database & Services Grid -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <!-- VPS Specs -->
-      <div class="bg-white rounded-xl border border-slate-200/90 p-5 shadow-sm space-y-4">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <Server class="w-4 h-4 text-indigo-600" />
-            <span>Spesifikasi VPS &amp; Runtime</span>
+      <div class="bg-white rounded-xl border border-slate-200/90 p-3.5 sm:p-5 shadow-sm space-y-3.5 sm:space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2 min-w-0">
+            <Server class="w-4 h-4 text-indigo-600 shrink-0" />
+            <span class="truncate">Spesifikasi VPS</span>
           </h2>
-          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span class="px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 max-w-[120px] sm:max-w-none truncate shrink-0">
             {health.status}
           </span>
         </div>
@@ -207,39 +210,39 @@
       </div>
 
       <!-- Database & Services -->
-      <div class="bg-white rounded-xl border border-slate-200/90 p-5 shadow-sm space-y-4">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <Database class="w-4 h-4 text-indigo-600" />
-            <span>Database &amp; Layanan Terhubung</span>
+      <div class="bg-white rounded-xl border border-slate-200/90 p-3.5 sm:p-5 shadow-sm space-y-3.5 sm:space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2 min-w-0">
+            <Database class="w-4 h-4 text-indigo-600 shrink-0" />
+            <span class="truncate">Database &amp; Layanan</span>
           </h2>
-          <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+          <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 shrink-0">
             <HardDrive class="w-3.5 h-3.5" />
             Disk {health.diskPercent}%
           </span>
         </div>
 
-        <div class="grid grid-cols-3 gap-2.5 text-xs">
-          <div class="p-2.5 rounded-lg bg-indigo-50/60 border border-indigo-100">
+        <div class="grid grid-cols-3 gap-2 sm:gap-2.5 text-xs">
+          <div class="p-2 sm:p-2.5 rounded-lg bg-indigo-50/60 border border-indigo-100 min-w-0">
             <div class="text-[10px] text-indigo-600 font-semibold">Engine</div>
             <div class="font-bold text-slate-900 mt-0.5 truncate">{health.database?.version || "-"}</div>
           </div>
-          <div class="p-2.5 rounded-lg bg-indigo-50/60 border border-indigo-100">
-            <div class="text-[10px] text-indigo-600 font-semibold">Ukuran DB</div>
-            <div class="font-bold font-mono text-slate-900 mt-0.5">{health.database?.sizePretty || "-"}</div>
+          <div class="p-2 sm:p-2.5 rounded-lg bg-indigo-50/60 border border-indigo-100 min-w-0">
+            <div class="text-[10px] text-indigo-600 font-semibold truncate">Ukuran DB</div>
+            <div class="font-bold font-mono text-slate-900 mt-0.5 truncate">{health.database?.sizePretty || "-"}</div>
           </div>
-          <div class="p-2.5 rounded-lg bg-indigo-50/60 border border-indigo-100">
-            <div class="text-[10px] text-indigo-600 font-semibold">Koneksi Aktif</div>
+          <div class="p-2 sm:p-2.5 rounded-lg bg-indigo-50/60 border border-indigo-100 min-w-0">
+            <div class="text-[10px] text-indigo-600 font-semibold truncate">Koneksi</div>
             <div class="font-bold font-mono text-slate-900 mt-0.5">{health.database?.activeConnections ?? 0}</div>
           </div>
         </div>
 
         <div class="space-y-2 pt-1">
           {#each health.services || [] as svc (svc.key)}
-            <div class="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 border border-slate-100 text-xs">
-              <span class="font-semibold text-slate-700">{svc.label}</span>
+            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-100 text-xs">
+              <span class="font-semibold text-slate-700 truncate">{svc.label}</span>
               <span
-                class="px-2 py-0.5 rounded-md text-[11px] font-bold border {svc.tone === 'emerald'
+                class="px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-bold border shrink-0 {svc.tone === 'emerald'
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   : svc.tone === 'rose'
                     ? 'bg-rose-50 text-rose-700 border-rose-200'

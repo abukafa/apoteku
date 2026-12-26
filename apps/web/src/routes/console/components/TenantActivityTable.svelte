@@ -101,10 +101,11 @@
     <button
       type="button"
       onclick={onAddTenant}
-      class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] shadow-sm transition-colors"
+      class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] shadow-sm transition-colors"
     >
       <Plus class="w-3.5 h-3.5" />
-      <span>Tambah Tenant Baru</span>
+      <span class="sm:hidden">Tambah</span>
+      <span class="hidden sm:inline">Tambah Tenant Baru</span>
     </button>
     <button
       type="button"
@@ -156,24 +157,26 @@
 >
 
   {#snippet header()}
-    <SortableTh key="name" label="Tenant (Apotek)" {sortKey} {sortDirection} onsort={handleSort} />
-    <SortableTh key="subdomain" label="Subdomain" {sortKey} {sortDirection} onsort={handleSort} />
-    <SortableTh key="planName" label="Paket" {sortKey} {sortDirection} onsort={handleSort} />
-    <SortableTh key="branchCount" label="Cabang" {sortKey} {sortDirection} onsort={handleSort} />
+    <SortableTh key="name" label="Tenant" {sortKey} {sortDirection} onsort={handleSort} />
+    <SortableTh key="subdomain" label="Subdomain" class="hidden md:table-cell" {sortKey} {sortDirection} onsort={handleSort} />
+    <SortableTh key="planName" label="Paket" class="hidden sm:table-cell" {sortKey} {sortDirection} onsort={handleSort} />
+    <SortableTh key="branchCount" label="Cabang" class="hidden lg:table-cell" {sortKey} {sortDirection} onsort={handleSort} />
     <SortableTh key="status" label="Status" {sortKey} {sortDirection} onsort={handleSort} />
-    <th class="py-3 px-4 text-right text-[11px] font-bold uppercase tracking-wider text-slate-500">Actions</th>
+    <th class="py-3 px-3 sm:px-4 text-right text-[11px] font-bold uppercase tracking-wider text-slate-500">Aksi</th>
   {/snippet}
 
   {#snippet rows()}
     {#each sortedTenants as t (t.id)}
       <tr class="hover:bg-slate-50/70 transition-colors text-xs">
-        <td class="py-3.5 px-4 font-semibold text-slate-900 whitespace-nowrap">
-          {t.name}
+        <td class="py-3 px-3 sm:px-4 max-w-[150px] sm:max-w-none">
+          <div class="font-semibold text-slate-900 truncate">{t.name}</div>
+          <div class="md:hidden text-[10px] text-slate-500 font-mono truncate">{t.displaySubdomain}</div>
+          <div class="sm:hidden text-[10px] text-slate-500 truncate">{t.planName || "Belum Ada Paket"}</div>
         </td>
-        <td class="py-3.5 px-3 text-slate-600 font-mono text-[11px] whitespace-nowrap">
+        <td class="hidden md:table-cell py-3.5 px-3 text-slate-600 font-mono text-[11px] whitespace-nowrap">
           {t.displaySubdomain}
         </td>
-        <td class="py-3.5 px-3 text-slate-700 whitespace-nowrap">
+        <td class="hidden sm:table-cell py-3.5 px-3 text-slate-700 whitespace-nowrap">
           <div class="font-medium">{t.planName || "Belum Ada Paket"}</div>
           {#if t.effectivePricing}
             <div class="text-[10px] text-slate-500">
@@ -187,7 +190,7 @@
             </div>
           {/if}
         </td>
-        <td class="py-3.5 px-3 text-slate-700 whitespace-nowrap">
+        <td class="hidden lg:table-cell py-3.5 px-3 text-slate-700 whitespace-nowrap">
           <div>{t.branchCount || 1} / {(t.maxBranches ?? 1) <= 0 ? "∞" : t.maxBranches} Cabang</div>
           {#if t.userQuota}
             <div class="text-[10px] text-slate-500">
@@ -195,20 +198,23 @@
             </div>
           {/if}
         </td>
-        <td class="py-3.5 px-3 whitespace-nowrap">
-          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border {badgeClasses(t.badge.tone)}">
+        <td class="py-3 px-2 sm:px-3 whitespace-nowrap">
+          <span class="inline-flex items-center px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold border {badgeClasses(t.badge.tone)}">
             {t.badge.label}
           </span>
         </td>
-        <td class="py-3.5 px-4 whitespace-nowrap">
-          <div class="flex items-center justify-end gap-1.5">
+        <td class="py-3 px-3 sm:px-4 whitespace-nowrap">
+          <div class="flex items-center justify-end gap-1 sm:gap-1.5">
             <button
               type="button"
               disabled={impersonatingTenantId === t.id}
               onclick={() => onEnterStore(t)}
-              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-white bg-gradient-to-r from-[#312E81] to-[#4F46E5] hover:from-[#3730A3] hover:to-[#6366F1] border border-amber-400/50 shadow-sm transition-all disabled:opacity-60"
+              class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-[10px] sm:text-[11px] font-semibold text-white bg-gradient-to-r from-[#312E81] to-[#4F46E5] hover:from-[#3730A3] hover:to-[#6366F1] border border-amber-400/50 shadow-sm transition-all disabled:opacity-60"
             >
-              <span>
+              <span class="sm:hidden">
+                {impersonatingTenantId === t.id ? "..." : "Store"}
+              </span>
+              <span class="hidden sm:inline">
                 {impersonatingTenantId === t.id
                   ? "Membuka..."
                   : isSuperAdmin
@@ -221,7 +227,7 @@
               <button
                 type="button"
                 onclick={() => onManageTenant(t)}
-                class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 transition-colors"
+                class="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-[10px] sm:text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 transition-colors"
               >
                 Kelola
               </button>
@@ -230,7 +236,7 @@
             <button
               type="button"
               onclick={() => onOpenBilling(t)}
-              class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 transition-colors"
+              class="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-[10px] sm:text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 transition-colors"
             >
               Billing
             </button>

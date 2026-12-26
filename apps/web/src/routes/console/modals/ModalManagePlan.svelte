@@ -107,16 +107,16 @@
 </script>
 
 {#if open}
-  <div class="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
-      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-        <h3 class="text-sm font-bold text-slate-900">
-          {editPlan ? `Edit Paket: ${editPlan.name}` : "Tambah Paket Subscription Baru"}
+  <div class="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-2.5 sm:p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden max-h-[90vh] overflow-y-auto">
+      <div class="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-100 flex items-center justify-between gap-2">
+        <h3 class="text-sm font-bold text-slate-900 truncate">
+          {editPlan ? `Edit Paket: ${editPlan.name}` : "Tambah Paket Baru"}
         </h3>
-        <button type="button" onclick={onClose} class="text-slate-400 hover:text-slate-600 text-sm">✕</button>
+        <button type="button" onclick={onClose} class="text-slate-400 hover:text-slate-600 text-sm shrink-0">✕</button>
       </div>
 
-      <form onsubmit={handleSubmit} class="p-5 space-y-3 text-xs">
+      <form onsubmit={handleSubmit} class="p-4 sm:p-5 space-y-3 text-xs">
         {#if !editPlan}
           <div>
             <label class="block font-semibold text-slate-700 mb-1" for="p-code">Kode Paket</label>
@@ -129,7 +129,7 @@
           <input id="p-name" required bind:value={name} placeholder="Pro (Bulanan / Cabang)" class="w-full px-3 py-2 rounded-lg border border-slate-200" />
         </div>
 
-        <div class="grid grid-cols-3 gap-2.5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <div>
             <label class="block font-semibold text-slate-700 mb-1" for="p-cycle">Siklus</label>
             <Select
@@ -157,7 +157,7 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-3 gap-2.5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <div>
             <label class="block font-semibold text-slate-700 mb-1" for="p-branch">Maks. Cabang (0=∞)</label>
             <input id="p-branch" type="number" min="0" max="500" required bind:value={maxBranches} class="w-full px-2.5 py-2 rounded-lg border border-slate-200" />
@@ -178,9 +178,14 @@
         </div>
 
         <div class="pt-3 flex justify-end gap-2">
-          <button type="button" onclick={onClose} class="px-4 py-2 rounded-lg border border-slate-200 text-slate-600">Batal</button>
-          <button type="submit" disabled={isSaving} class="px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white font-semibold disabled:opacity-60">
-            {isSaving ? "Menyimpan..." : "Simpan Paket"}
+          <button type="button" onclick={onClose} class="px-3.5 sm:px-4 py-2 rounded-lg border border-slate-200 text-slate-600">Batal</button>
+          <button type="submit" disabled={isSaving} class="px-3.5 sm:px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white font-semibold disabled:opacity-60">
+            {#if isSaving}
+              Menyimpan...
+            {:else}
+              <span class="sm:hidden">Simpan</span>
+              <span class="hidden sm:inline">Simpan Paket</span>
+            {/if}
           </button>
         </div>
       </form>

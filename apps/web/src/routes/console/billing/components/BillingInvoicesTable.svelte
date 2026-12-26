@@ -91,7 +91,7 @@
   emptyText="Belum ada invoice tagihan."
 >
   {#snippet filters()}
-    <div class="w-44">
+    <div class="w-full sm:w-44">
       <Select
         variant="white"
         bind:value={statusFilter}
@@ -106,36 +106,41 @@
   {/snippet}
 
   {#snippet header()}
-    <SortableTh key="invoiceNo" label="No. Invoice" {sortKey} sortDirection={sortDir} onsort={handleSort} />
-    <SortableTh key="createdAt" label="Tgl Terbit" {sortKey} sortDirection={sortDir} onsort={handleSort} />
-    <SortableTh key="tenantName" label="Tenant" {sortKey} sortDirection={sortDir} onsort={handleSort} />
-    <th class="py-3 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-500">Keterangan</th>
+    <SortableTh key="invoiceNo" label="Invoice" {sortKey} sortDirection={sortDir} onsort={handleSort} />
+    <SortableTh key="createdAt" label="Tgl Terbit" class="hidden md:table-cell" {sortKey} sortDirection={sortDir} onsort={handleSort} />
+    <SortableTh key="tenantName" label="Tenant" class="hidden sm:table-cell" {sortKey} sortDirection={sortDir} onsort={handleSort} />
+    <th class="hidden lg:table-cell py-3 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-500">Keterangan</th>
     <SortableTh key="amount" label="Nominal" align="right" {sortKey} sortDirection={sortDir} onsort={handleSort} />
     <SortableTh key="status" label="Status" {sortKey} sortDirection={sortDir} onsort={handleSort} />
-    <th class="py-3 px-4 text-right text-[11px] font-bold uppercase tracking-wider text-slate-500">Aksi</th>
+    <th class="py-3 px-3 sm:px-4 text-right text-[11px] font-bold uppercase tracking-wider text-slate-500">Aksi</th>
   {/snippet}
 
   {#snippet rows()}
     {#each pagedInvoices.paged as inv (inv.id)}
       {@const aging = getInvoiceAgingBadgeMeta(inv.status, inv.createdAt)}
       <tr class="hover:bg-slate-50/70 text-xs">
-        <td class="py-3 px-4 font-mono font-semibold text-slate-900">{inv.invoiceNo}</td>
-        <td class="py-3 px-3 text-slate-600 whitespace-nowrap">
+        <td class="py-3 px-3 sm:px-4 max-w-[140px] sm:max-w-none">
+          <div class="font-mono font-semibold text-slate-900 truncate">{inv.invoiceNo}</div>
+          <div class="sm:hidden text-[10px] text-slate-500 truncate">
+            {inv.tenantName} • {new Date(inv.createdAt).toLocaleDateString("id-ID", { day: "2-digit", month: "short" })}
+          </div>
+        </td>
+        <td class="hidden md:table-cell py-3 px-3 text-slate-600 whitespace-nowrap">
           {new Date(inv.createdAt).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })}
         </td>
-        <td class="py-3 px-3 font-medium text-slate-800">{inv.tenantName}</td>
-        <td class="py-3 px-3 text-slate-600">{inv.notes || inv.paymentMethod}</td>
-        <td class="py-3 px-3 text-right font-semibold text-slate-900">
+        <td class="hidden sm:table-cell py-3 px-3 font-medium text-slate-800">{inv.tenantName}</td>
+        <td class="hidden lg:table-cell py-3 px-3 text-slate-600 max-w-[220px] truncate">{inv.notes || inv.paymentMethod}</td>
+        <td class="py-3 px-2 sm:px-3 text-right font-semibold text-slate-900 whitespace-nowrap">
           <div>{formatRupiah(Number(inv.amount || 0))}</div>
           {#if Number(inv.discountAmount || 0) > 0}
-            <div class="text-[10px] text-emerald-600 font-normal">
+            <div class="hidden sm:block text-[10px] text-emerald-600 font-normal">
               Hemat {formatRupiah(Number(inv.discountAmount))}{inv.voucherCode ? ` (${inv.voucherCode})` : ""}
             </div>
           {/if}
         </td>
-        <td class="py-3 px-3 whitespace-nowrap">
+        <td class="py-3 px-2 sm:px-3 whitespace-nowrap">
           <span
-            class="px-2 py-0.5 rounded-full text-[10px] font-bold border {aging.tone === 'emerald'
+            class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border max-w-[100px] sm:max-w-none truncate {aging.tone === 'emerald'
               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
               : aging.tone === 'rose'
                 ? 'bg-rose-50 text-rose-700 border-rose-200'
@@ -146,12 +151,13 @@
             {aging.label}
           </span>
         </td>
-        <td class="py-3 px-4 text-right">
-          <div class="flex items-center justify-end gap-1.5">
+        <td class="py-3 px-3 sm:px-4 text-right whitespace-nowrap">
+          <div class="flex items-center justify-end gap-1 sm:gap-1.5">
             <button
               type="button"
               onclick={() => printSaasInvoice(inv)}
               title="Cetak Invoice (Kop Apoteku.id - Semangkamedia)"
+              aria-label="Cetak Invoice"
               class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 hover:text-slate-900"
             >
               <Printer class="w-3.5 h-3.5" />
@@ -161,10 +167,11 @@
                 type="button"
                 disabled={busyId === inv.id}
                 onclick={() => onOpenQris(inv)}
-                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-[11px]"
+                class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-[10px] sm:text-[11px]"
               >
                 <QrCode class="w-3.5 h-3.5" />
-                <span>{isSuperAdmin ? "Instruksi" : "Bayar"}</span>
+                <span class="sm:hidden">Bayar</span>
+                <span class="hidden sm:inline">{isSuperAdmin ? "Instruksi" : "Bayar"}</span>
               </button>
             {/if}
             {#if isSuperAdmin && inv.status !== "PAID"}
@@ -172,9 +179,10 @@
                 type="button"
                 disabled={busyId === inv.id}
                 onclick={() => onVerify(inv.id)}
-                class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] disabled:opacity-50"
+                class="px-2 sm:px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[10px] sm:text-[11px] disabled:opacity-50"
               >
-                Verifikasi Lunas
+                <span class="sm:hidden">Lunas</span>
+                <span class="hidden sm:inline">Verifikasi Lunas</span>
               </button>
             {/if}
           </div>

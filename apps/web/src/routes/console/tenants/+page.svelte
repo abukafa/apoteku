@@ -19,10 +19,10 @@
 
 <div class="space-y-5">
   <div>
-    <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+    <h1 class="text-lg sm:text-2xl font-bold text-slate-900 tracking-tight">
       Management Tenant
     </h1>
-    <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+    <p class="text-[11px] sm:text-sm text-slate-500 mt-0.5 line-clamp-1 sm:line-clamp-none">
       {ctrl.isSuperAdmin
         ? "Status seluruh apotek terdaftar, paket langganan, verifikasi pembayaran, dan Support Mode."
         : "Status langganan, tagihan, dan akses store apotek Anda."}

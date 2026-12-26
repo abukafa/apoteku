@@ -100,33 +100,34 @@
 </script>
 
 <div class="space-y-5">
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <div>
-      <h1 class="text-xl font-bold text-slate-900 tracking-tight">Platform Config</h1>
-      <p class="text-xs text-slate-500 mt-0.5">
+  <div class="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+    <div class="min-w-0 flex-1">
+      <h1 class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">Platform Config</h1>
+      <p class="text-[11px] sm:text-xs text-slate-500 mt-0.5 line-clamp-2 sm:line-clamp-none">
         Pengaturan global SaaS Apoteku, kebijakan uji coba gratis, keamanan impersonation, dan status integrasi environment.
       </p>
     </div>
     <button
       type="button"
       onclick={loadConfig}
-      class="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+      class="inline-flex items-center gap-1.5 h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shrink-0"
     >
       <RefreshCw class="w-3.5 h-3.5 {isLoading ? 'animate-spin' : ''}" />
-      <span>Muat Ulang</span>
+      <span class="sm:hidden">Refresh</span>
+      <span class="hidden sm:inline">Muat Ulang</span>
     </button>
   </div>
 
-  <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
     <!-- Form Utama -->
-    <form onsubmit={handleSave} class="lg:col-span-2 bg-white rounded-xl border border-slate-200/90 p-5 shadow-sm space-y-5 text-xs">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <div class="flex items-center gap-2">
-          <Globe class="w-4 h-4 text-indigo-600" />
-          <h2 class="text-sm font-bold text-slate-900">Identitas &amp; Kebijakan SaaS</h2>
+    <form onsubmit={handleSave} class="lg:col-span-2 bg-white rounded-xl border border-slate-200/90 p-3.5 sm:p-5 shadow-sm space-y-4 sm:space-y-5 text-xs">
+      <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div class="flex items-center gap-2 min-w-0">
+          <Globe class="w-4 h-4 text-indigo-600 shrink-0" />
+          <h2 class="text-sm font-bold text-slate-900 truncate">Identitas &amp; Kebijakan SaaS</h2>
         </div>
         {#if updatedAt}
-          <span class="text-[11px] text-slate-400">
+          <span class="hidden sm:inline text-[11px] text-slate-400 shrink-0">
             Terakhir diperbarui: {new Date(updatedAt).toLocaleString("id-ID")}
           </span>
         {/if}
@@ -185,10 +186,15 @@
         <button
           type="submit"
           disabled={isSaving || isLoading}
-          class="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-sm disabled:opacity-50"
+          class="inline-flex items-center gap-1.5 h-9 px-3.5 sm:px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-sm disabled:opacity-50"
         >
           <Save class="w-3.5 h-3.5" />
-          <span>{isSaving ? "Menyimpan..." : "Simpan Konfigurasi"}</span>
+          {#if isSaving}
+            <span>Menyimpan...</span>
+          {:else}
+            <span class="sm:hidden">Simpan</span>
+            <span class="hidden sm:inline">Simpan Konfigurasi</span>
+          {/if}
         </button>
       </div>
     </form>

@@ -96,34 +96,37 @@
 
 <div class="space-y-5">
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-    <div>
-      <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-        <Wrench class="w-5 h-5 text-indigo-600" />
-        <span>Maintenance Mode, Backup &amp; Cache</span>
+    <div class="min-w-0">
+      <h1 class="text-lg sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+        <Wrench class="w-5 h-5 text-indigo-600 shrink-0" />
+        <span class="sm:hidden">Maintenance</span>
+        <span class="hidden sm:inline">Maintenance Mode, Backup &amp; Cache</span>
       </h1>
-      <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+      <p class="text-[11px] sm:text-sm text-slate-500 mt-0.5 line-clamp-1 sm:line-clamp-none">
         Kontrol pemeliharaan sistem terpusat, flush cache runtime, serta cek container &amp; snapshot database
       </p>
     </div>
 
     <span
-      class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border self-start {maintenanceMode
+      class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-bold border self-start shrink-0 {maintenanceMode
         ? 'bg-amber-50 text-amber-800 border-amber-200'
         : 'bg-emerald-50 text-emerald-700 border-emerald-200'}"
     >
       {#if maintenanceMode}
         <AlertTriangle class="w-3.5 h-3.5" />
-        <span>MAINTENANCE ON</span>
+        <span class="sm:hidden">MAINT ON</span>
+        <span class="hidden sm:inline">MAINTENANCE ON</span>
       {:else}
         <CheckCircle2 class="w-3.5 h-3.5" />
-        <span>SISTEM NORMAL</span>
+        <span class="sm:hidden">NORMAL</span>
+        <span class="hidden sm:inline">SISTEM NORMAL</span>
       {/if}
     </span>
   </div>
 
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
     <!-- Form Maintenance Mode -->
-    <form onsubmit={handleSaveMaintenance} class="bg-white rounded-xl border border-slate-200/90 p-5 shadow-sm space-y-4 text-xs">
+    <form onsubmit={handleSaveMaintenance} class="bg-white rounded-xl border border-slate-200/90 p-3.5 sm:p-5 shadow-sm space-y-4 text-xs">
       <h2 class="text-sm font-bold text-slate-900">Kontrol Maintenance Mode</h2>
 
       <div class="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
@@ -176,54 +179,59 @@
         <button
           type="submit"
           disabled={isSaving || isLoading}
-          class="px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white font-semibold disabled:opacity-60"
+          class="px-3.5 sm:px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white font-semibold disabled:opacity-60"
         >
-          {isSaving ? "Menyimpan..." : "Simpan Status Maintenance"}
+          {#if isSaving}
+            Menyimpan...
+          {:else}
+            <span class="sm:hidden">Simpan</span>
+            <span class="hidden sm:inline">Simpan Status Maintenance</span>
+          {/if}
         </button>
       </div>
     </form>
 
     <!-- System Tools & Output -->
-    <div class="bg-white rounded-xl border border-slate-200/90 p-5 shadow-sm space-y-4 text-xs">
+    <div class="bg-white rounded-xl border border-slate-200/90 p-3.5 sm:p-5 shadow-sm space-y-4 text-xs">
       <div>
-        <h2 class="text-sm font-bold text-slate-900">Utilitas Runtime, Cache &amp; Backup</h2>
-        <p class="text-[11px] text-slate-500 mt-0.5">
+        <h2 class="text-sm font-bold text-slate-900">Utilitas Runtime &amp; Backup</h2>
+        <p class="text-[11px] text-slate-500 mt-0.5 line-clamp-2 sm:line-clamp-none">
           Eksekusi cepat aksi pemeliharaan backend dan lihat hasil diagnostiknya secara langsung.
         </p>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+      <div class="grid grid-cols-3 gap-2 sm:gap-2.5">
         <button
           type="button"
           disabled={actionBusy !== null}
           onclick={() => void runAction("clear-cache")}
-          class="flex flex-col items-start gap-1.5 p-3 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 text-left disabled:opacity-50"
+          class="flex flex-col items-start gap-1 sm:gap-1.5 p-2.5 sm:p-3 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 text-left disabled:opacity-50"
         >
           <Trash2 class="w-4 h-4 text-indigo-600" />
-          <span class="font-bold text-slate-900">{actionBusy === "clear-cache" ? "Membersihkan..." : "Clear Cache"}</span>
-          <span class="text-[10px] text-slate-500">Flush cache runtime</span>
+          <span class="font-bold text-slate-900 text-[11px] sm:text-xs">{actionBusy === "clear-cache" ? "Proses..." : "Clear Cache"}</span>
+          <span class="hidden sm:block text-[10px] text-slate-500">Flush cache runtime</span>
         </button>
 
         <button
           type="button"
           disabled={actionBusy !== null}
           onclick={() => void runAction("docker-check")}
-          class="flex flex-col items-start gap-1.5 p-3 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 text-left disabled:opacity-50"
+          class="flex flex-col items-start gap-1 sm:gap-1.5 p-2.5 sm:p-3 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 text-left disabled:opacity-50"
         >
           <Terminal class="w-4 h-4 text-emerald-600" />
-          <span class="font-bold text-slate-900">{actionBusy === "docker-check" ? "Memeriksa..." : "Docker Check"}</span>
-          <span class="text-[10px] text-slate-500">Cek status container VPS</span>
+          <span class="font-bold text-slate-900 text-[11px] sm:text-xs">{actionBusy === "docker-check" ? "Proses..." : "Docker"}</span>
+          <span class="hidden sm:block text-[10px] text-slate-500">Cek status container VPS</span>
         </button>
 
         <button
           type="button"
           disabled={actionBusy !== null}
           onclick={() => void runAction("backup-db")}
-          class="flex flex-col items-start gap-1.5 p-3 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 text-left disabled:opacity-50"
+          class="flex flex-col items-start gap-1 sm:gap-1.5 p-2.5 sm:p-3 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 text-left disabled:opacity-50"
         >
           <Database class="w-4 h-4 text-amber-600" />
-          <span class="font-bold text-slate-900">{actionBusy === "backup-db" ? "Mencatat..." : "Backup DB"}</span>
-          <span class="text-[10px] text-slate-500">Catat snapshot audit DB</span>
+          <span class="font-bold text-slate-900 text-[11px] sm:text-xs">{actionBusy === "backup-db" ? "Proses..." : "Backup DB"}</span>
+          <span class="hidden sm:block text-[10px] text-slate-500">Catat snapshot audit DB</span>
         </button>
       </div>
 
@@ -255,17 +263,20 @@
       <table class="w-full text-left border-collapse text-xs">
         <thead class="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
           <tr>
-            <th class="py-2.5 px-4 font-bold">Waktu</th>
+            <th class="py-2.5 px-3 sm:px-4 font-bold">Waktu</th>
             <th class="py-2.5 px-3 font-bold">Aksi</th>
-            <th class="py-2.5 px-4 font-bold">Detail</th>
+            <th class="hidden sm:table-cell py-2.5 px-4 font-bold">Detail</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100">
           {#each maintenanceLogs as log (log.id)}
             <tr class="hover:bg-slate-50/70">
-              <td class="py-2.5 px-4 text-slate-500 whitespace-nowrap">{new Date(log.createdAt).toLocaleString("id-ID")}</td>
+              <td class="py-2.5 px-3 sm:px-4 text-slate-500 whitespace-nowrap text-[11px] sm:text-xs">
+                <span class="sm:hidden">{new Date(log.createdAt).toLocaleDateString("id-ID", { day: "2-digit", month: "short" })} {new Date(log.createdAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</span>
+                <span class="hidden sm:inline">{new Date(log.createdAt).toLocaleString("id-ID")}</span>
+              </td>
               <td class="py-2.5 px-3 font-mono font-bold text-indigo-700">{log.action}</td>
-              <td class="py-2.5 px-4 font-mono text-[11px] text-slate-600 break-all">{JSON.stringify(log.metadata || {})}</td>
+              <td class="hidden sm:table-cell py-2.5 px-4 font-mono text-[11px] text-slate-600 break-all">{JSON.stringify(log.metadata || {})}</td>
             </tr>
           {:else}
             <tr>

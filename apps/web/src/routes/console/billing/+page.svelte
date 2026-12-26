@@ -50,66 +50,83 @@
 
 <div class="space-y-5">
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-    <div>
-      <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+    <div class="min-w-0">
+      <h1 class="text-lg sm:text-2xl font-bold text-slate-900 tracking-tight">
         Billing &amp; Subscriptions
       </h1>
-      <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+      <p class="text-[11px] sm:text-sm text-slate-500 mt-0.5 line-clamp-1 sm:line-clamp-none">
         Paket langganan, auto-invoice, dan pembayaran multi-channel
       </p>
     </div>
 
     {#if isSuperAdmin}
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
         <button
           type="button"
           disabled={ctrl.isAutoGenerating}
           onclick={() => void ctrl.handleAutoGenerate()}
-          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 shadow-sm disabled:opacity-50"
+          class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 shadow-sm disabled:opacity-50"
         >
           <RefreshCw class="w-3.5 h-3.5" />
-          <span>{ctrl.isAutoGenerating ? "Memproses..." : "Generate Tagihan Jatuh Tempo"}</span>
+          {#if ctrl.isAutoGenerating}
+            <span>Proses...</span>
+          {:else}
+            <span class="sm:hidden">Auto-Tagih</span>
+            <span class="hidden sm:inline">Generate Tagihan Jatuh Tempo</span>
+          {/if}
         </button>
         <button
           type="button"
           onclick={() => (ctrl.showCreateModal = true)}
-          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] shadow-sm"
+          class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] shadow-sm"
         >
           <Plus class="w-4 h-4" />
-          <span>Buat Invoice Manual</span>
+          <span class="sm:hidden">Buat Invoice</span>
+          <span class="hidden sm:inline">Buat Invoice Manual</span>
         </button>
       </div>
     {/if}
   </div>
 
   {#if isSuperAdmin}
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      <div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm">
-        <div class="text-xs font-semibold text-slate-500">Monthly Recurring Revenue</div>
-        <div class="text-2xl font-bold text-slate-900 mt-1">{formatRupiah(ctrl.summary.mrr)}</div>
-        <div class="text-[11px] text-emerald-600 mt-0.5">Rasio lunas: {ctrl.summary.paidRatioPercent}%</div>
+    <div class="grid grid-cols-3 gap-2 sm:gap-4">
+      <div class="bg-white rounded-xl border border-slate-200/90 p-2.5 sm:p-4 shadow-sm min-w-0">
+        <div class="text-[10px] sm:text-xs font-semibold text-slate-500 truncate">
+          <span class="sm:hidden">MRR</span>
+          <span class="hidden sm:inline">Monthly Recurring Revenue</span>
+        </div>
+        <div class="text-sm sm:text-2xl font-bold text-slate-900 mt-0.5 sm:mt-1 truncate">{formatRupiah(ctrl.summary.mrr)}</div>
+        <div class="text-[10px] sm:text-[11px] text-emerald-600 mt-0.5 truncate">Lunas: {ctrl.summary.paidRatioPercent}%</div>
       </div>
-      <div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm">
-        <div class="text-xs font-semibold text-slate-500">Menunggu Verifikasi Pembayaran</div>
-        <div class="text-2xl font-bold text-amber-600 mt-1">{ctrl.summary.pendingVerificationCount} Invoice</div>
+      <div class="bg-white rounded-xl border border-slate-200/90 p-2.5 sm:p-4 shadow-sm min-w-0">
+        <div class="text-[10px] sm:text-xs font-semibold text-slate-500 truncate">
+          <span class="sm:hidden">Verifikasi</span>
+          <span class="hidden sm:inline">Menunggu Verifikasi Pembayaran</span>
+        </div>
+        <div class="text-sm sm:text-2xl font-bold text-amber-600 mt-0.5 sm:mt-1 truncate">
+          {ctrl.summary.pendingVerificationCount} <span class="hidden sm:inline">Invoice</span>
+        </div>
       </div>
-      <div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm">
-        <div class="text-xs font-semibold text-slate-500">Total Pembayaran Lunas</div>
-        <div class="text-2xl font-bold text-emerald-600 mt-1">{formatRupiah(ctrl.summary.paidTotal)}</div>
+      <div class="bg-white rounded-xl border border-slate-200/90 p-2.5 sm:p-4 shadow-sm min-w-0">
+        <div class="text-[10px] sm:text-xs font-semibold text-slate-500 truncate">
+          <span class="sm:hidden">Lunas</span>
+          <span class="hidden sm:inline">Total Pembayaran Lunas</span>
+        </div>
+        <div class="text-sm sm:text-2xl font-bold text-emerald-600 mt-0.5 sm:mt-1 truncate">{formatRupiah(ctrl.summary.paidTotal)}</div>
       </div>
     </div>
   {/if}
 
   {#if !isSuperAdmin}
     {#if unpaidInvoices.length > 0}
-      <div class="rounded-xl bg-amber-50 border border-amber-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="flex items-start gap-2.5 text-xs">
+      <div class="rounded-xl bg-amber-50 border border-amber-200 p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+        <div class="flex items-start gap-2.5 text-xs min-w-0">
           <AlertCircle class="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-          <div>
+          <div class="min-w-0">
             <div class="font-bold text-amber-900">Ada {unpaidInvoices.length} Tagihan Pending</div>
-            <p class="text-[11px] text-amber-800 mt-0.5">
+            <p class="text-[11px] text-amber-800 mt-0.5 line-clamp-2 sm:line-clamp-none">
               Invoice <span class="font-mono font-bold">{unpaidInvoices[0].invoiceNo}</span> sebesar
-              <strong>{formatRupiah(Number(unpaidInvoices[0].amount || 0))}</strong> siap dilanjutkan kapan saja.
+              <strong>{formatRupiah(Number(unpaidInvoices[0].amount || 0))}</strong> siap dilanjutkan.
             </p>
           </div>
         </div>
@@ -117,10 +134,11 @@
           type="button"
           disabled={ctrl.busyId === unpaidInvoices[0].id}
           onclick={() => void ctrl.handleOpenQris(unpaidInvoices[0], isSuperAdmin)}
-          class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0 shadow-xs"
+          class="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0 shadow-xs"
         >
           <QrCode class="w-3.5 h-3.5" />
-          <span>Lanjutkan Pembayaran</span>
+          <span class="sm:hidden">Bayar</span>
+          <span class="hidden sm:inline">Lanjutkan Pembayaran</span>
         </button>
       </div>
     {/if}
@@ -137,29 +155,32 @@
   {/if}
 
   {#if isSuperAdmin}
-    <div class="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
+    <div class="flex flex-wrap gap-1.5 sm:gap-2 border-b border-slate-200 pb-2">
       <button
         type="button"
         onclick={() => (ctrl.activeTab = "invoices")}
-        class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors {ctrl.activeTab === 'invoices' ? 'bg-[#4F46E5] text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}"
+        class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors {ctrl.activeTab === 'invoices' ? 'bg-[#4F46E5] text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}"
       >
-        Daftar Tagihan &amp; Invoice
+        <span class="sm:hidden">Invoice</span>
+        <span class="hidden sm:inline">Daftar Tagihan &amp; Invoice</span>
       </button>
       <button
         type="button"
         onclick={() => (ctrl.activeTab = "plans")}
-        class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors {ctrl.activeTab === 'plans' ? 'bg-[#4F46E5] text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}"
+        class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors {ctrl.activeTab === 'plans' ? 'bg-[#4F46E5] text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}"
       >
         <Sparkles class="w-3.5 h-3.5" />
-        <span>Kelola Paket Subscription</span>
+        <span class="sm:hidden">Paket</span>
+        <span class="hidden sm:inline">Kelola Paket Subscription</span>
       </button>
       <button
         type="button"
         onclick={() => (ctrl.activeTab = "qris")}
-        class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors {ctrl.activeTab === 'qris' ? 'bg-[#4F46E5] text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}"
+        class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors {ctrl.activeTab === 'qris' ? 'bg-[#4F46E5] text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}"
       >
         <Settings2 class="w-3.5 h-3.5" />
-        <span>Pengaturan Pembayaran &amp; Auto-Billing</span>
+        <span class="sm:hidden">Pembayaran</span>
+        <span class="hidden sm:inline">Pengaturan Pembayaran &amp; Auto-Billing</span>
       </button>
     </div>
   {/if}

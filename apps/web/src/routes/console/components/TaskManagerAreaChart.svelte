@@ -77,15 +77,15 @@
   );
 </script>
 
-<div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm flex flex-col gap-3">
+<div class="bg-white rounded-xl border border-slate-200/90 p-3 sm:p-4 shadow-sm flex flex-col gap-2.5 sm:gap-3">
   <div class="flex items-start justify-between gap-2">
-    <div>
-      <h3 class="text-xs sm:text-sm font-bold text-slate-900">{title}</h3>
+    <div class="min-w-0">
+      <h3 class="text-xs sm:text-sm font-bold text-slate-900 truncate">{title}</h3>
       {#if subtitle}
-        <p class="text-[11px] text-slate-500 mt-0.5">{subtitle}</p>
+        <p class="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 line-clamp-1">{subtitle}</p>
       {/if}
     </div>
-    <span class="px-2.5 py-0.5 rounded-lg text-xs font-black font-mono border {theme.badge}">
+    <span class="px-2 sm:px-2.5 py-0.5 rounded-lg text-[11px] sm:text-xs font-black font-mono border shrink-0 {theme.badge}">
       {currentValue}{unit}
     </span>
   </div>
@@ -97,7 +97,7 @@
     role="img"
     aria-label={title}
   >
-    <svg viewBox="0 0 {W} {H}" class="w-full h-32 overflow-visible select-none">
+    <svg viewBox="0 0 {W} {H}" class="w-full h-24 sm:h-32 overflow-visible select-none">
       <defs>
         <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color={theme.fill} stop-opacity="0.34" />

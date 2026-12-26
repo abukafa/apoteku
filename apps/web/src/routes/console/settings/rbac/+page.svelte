@@ -183,10 +183,13 @@
 
 <div class="space-y-5">
   <!-- Header -->
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <div>
-      <h1 class="text-xl font-bold text-slate-900 tracking-tight">Tim Platform &amp; Matriks RBAC</h1>
-      <p class="text-xs text-slate-500 mt-0.5">
+  <div class="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+    <div class="min-w-0 flex-1">
+      <h1 class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+        <span class="sm:hidden">Tim &amp; RBAC</span>
+        <span class="hidden sm:inline">Tim Platform &amp; Matriks RBAC</span>
+      </h1>
+      <p class="text-[11px] sm:text-xs text-slate-500 mt-0.5 line-clamp-1 sm:line-clamp-none">
         Kelola operator Superadmin, audit direktori akun lintas tenant, dan tinjau matriks izin terpusat.
       </p>
     </div>
@@ -194,48 +197,52 @@
       <button
         type="button"
         onclick={() => (showAddModal = true)}
-        class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm"
+        class="inline-flex items-center gap-1.5 h-8 sm:h-9 px-3 sm:px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm shrink-0"
       >
         <UserPlus class="w-3.5 h-3.5" />
-        <span>Tambah Superadmin</span>
+        <span class="sm:hidden">Tambah</span>
+        <span class="hidden sm:inline">Tambah Superadmin</span>
       </button>
     {/if}
   </div>
 
   <!-- Tabs -->
-  <div class="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+  <div class="flex flex-wrap gap-1.5 sm:gap-2 border-b border-slate-200 pb-3">
     <button
       type="button"
       onclick={() => switchTab("platform")}
-      class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors {activeTab ===
+      class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-colors {activeTab ===
       'platform'
         ? 'bg-indigo-600 text-white shadow-sm'
         : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}"
     >
       <ShieldCheck class="w-3.5 h-3.5" />
-      <span>Tim Platform (Superadmin)</span>
+      <span class="sm:hidden">Platform</span>
+      <span class="hidden sm:inline">Tim Platform (Superadmin)</span>
     </button>
     <button
       type="button"
       onclick={() => switchTab("directory")}
-      class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors {activeTab ===
+      class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-colors {activeTab ===
       'directory'
         ? 'bg-indigo-600 text-white shadow-sm'
         : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}"
     >
       <Users class="w-3.5 h-3.5" />
-      <span>Direktori User Lintas Tenant</span>
+      <span class="sm:hidden">Direktori</span>
+      <span class="hidden sm:inline">Direktori User Lintas Tenant</span>
     </button>
     <button
       type="button"
       onclick={() => switchTab("matrix")}
-      class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors {activeTab ===
+      class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-colors {activeTab ===
       'matrix'
         ? 'bg-indigo-600 text-white shadow-sm'
         : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}"
     >
       <KeyRound class="w-3.5 h-3.5" />
-      <span>Matriks Hak Akses (RBAC)</span>
+      <span class="sm:hidden">Matriks</span>
+      <span class="hidden sm:inline">Matriks Hak Akses (RBAC)</span>
     </button>
   </div>
 
@@ -243,8 +250,8 @@
     <RbacMatrixViewer />
   {:else}
     <!-- Filter Bar -->
-    <div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm flex flex-wrap items-center gap-3">
-      <div class="relative flex-1 min-w-[220px]">
+    <div class="bg-white rounded-xl border border-slate-200/90 p-3 sm:p-4 shadow-sm flex flex-wrap items-center gap-2.5 sm:gap-3">
+      <div class="relative w-full sm:flex-1 sm:min-w-[220px]">
         <Search class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
         <input
           type="text"
@@ -255,7 +262,7 @@
         />
       </div>
       {#if activeTab === "directory"}
-        <div class="w-60">
+        <div class="w-full sm:w-60">
           <Select
             bind:value={roleFilter}
             options={roleFilterOptions}
@@ -271,10 +278,11 @@
         class="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700"
       >
         <RefreshCw class="w-3.5 h-3.5 {isLoading ? 'animate-spin' : ''}" />
-        <span>Muat Ulang</span>
+        <span class="sm:hidden">Refresh</span>
+        <span class="hidden sm:inline">Muat Ulang</span>
       </button>
       <div class="text-xs text-slate-500 ml-auto">
-        Total: <span class="font-bold text-slate-900">{total}</span> akun
+        Total: <span class="font-bold text-slate-900">{total}</span>
       </div>
     </div>
 
@@ -284,13 +292,13 @@
         <table class="w-full text-xs text-left">
           <thead class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase">
             <tr>
-              <th class="px-4 py-3">Pengguna</th>
-              <th class="px-4 py-3">Role &amp; Custom Izin</th>
+              <th class="px-3 sm:px-4 py-3">Pengguna</th>
+              <th class="px-2 sm:px-4 py-3">Role</th>
               {#if activeTab === "directory"}
-                <th class="px-4 py-3">Tenant Apotek</th>
+                <th class="hidden md:table-cell px-4 py-3">Tenant Apotek</th>
               {/if}
-              <th class="px-4 py-3">Status</th>
-              <th class="px-4 py-3 text-right">Aksi</th>
+              <th class="hidden sm:table-cell px-4 py-3">Status</th>
+              <th class="px-3 sm:px-4 py-3 text-right">Aksi</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
@@ -310,27 +318,34 @@
               {#each users as u (u.id)}
                 {@const isSelf = authStore.user?.id === u.id}
                 <tr class="hover:bg-slate-50/70">
-                  <td class="px-4 py-3">
-                    <div class="font-bold text-slate-900">
-                      {u.fullName}
+                  <td class="px-3 sm:px-4 py-3 max-w-[160px] sm:max-w-none">
+                    <div class="font-bold text-slate-900 flex items-center gap-1 min-w-0">
+                      <span class="sm:hidden w-2 h-2 rounded-full shrink-0 {u.isActive ? 'bg-emerald-500' : 'bg-rose-500'}"></span>
+                      <span class="truncate">{u.fullName}</span>
                       {#if isSelf}
-                        <span class="ml-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px]">Anda</span>
+                        <span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[9px] sm:text-[10px] shrink-0">Anda</span>
                       {/if}
                     </div>
-                    <div class="text-[11px] text-slate-500 font-mono">@{u.username} • {u.email || "-"}</div>
+                    <div class="text-[10px] sm:text-[11px] text-slate-500 font-mono truncate">@{u.username}<span class="hidden sm:inline"> • {u.email || "-"}</span></div>
+                    {#if activeTab === "directory" && u.tenantName}
+                      <div class="md:hidden text-[10px] text-slate-500 truncate">{u.tenantName}</div>
+                    {/if}
                   </td>
-                  <td class="px-4 py-3">
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-800 border border-slate-200">
+                  <td class="px-2 sm:px-4 py-3 whitespace-nowrap">
+                    <span class="px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-800 border border-slate-200">
                       {u.role}
                     </span>
                     {#if u.customPermissions.length > 0}
-                      <div class="text-[10px] text-amber-700 mt-1 font-medium">
+                      <div class="hidden sm:block text-[10px] text-amber-700 mt-1 font-medium">
                         +{u.customPermissions.length} custom izin ({u.customPermissions.slice(0, 2).join(", ")}{u.customPermissions.length > 2 ? "..." : ""})
+                      </div>
+                      <div class="sm:hidden text-[9px] text-amber-700 mt-0.5 font-medium">
+                        +{u.customPermissions.length} izin
                       </div>
                     {/if}
                   </td>
                   {#if activeTab === "directory"}
-                    <td class="px-4 py-3">
+                    <td class="hidden md:table-cell px-4 py-3">
                       {#if u.tenantName}
                         <div class="font-semibold text-slate-800">{u.tenantName}</div>
                         <div class="text-[10px] text-slate-500 font-mono">{u.subdomain}.apoteku.id</div>
@@ -339,7 +354,7 @@
                       {/if}
                     </td>
                   {/if}
-                  <td class="px-4 py-3">
+                  <td class="hidden sm:table-cell px-4 py-3">
                     {#if u.isActive}
                       <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <CheckCircle2 class="w-3 h-3" /> Aktif
@@ -350,24 +365,26 @@
                       </span>
                     {/if}
                   </td>
-                  <td class="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                  <td class="px-3 sm:px-4 py-3 text-right whitespace-nowrap space-x-1 sm:space-x-1.5">
                     <button
                       type="button"
                       onclick={() => openEditModal(u)}
-                      class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700"
+                      class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[10px] sm:text-[11px] font-semibold text-slate-700"
                     >
                       <SlidersHorizontal class="w-3 h-3" />
-                      <span>Akses &amp; Sandi</span>
+                      <span class="sm:hidden">Akses</span>
+                      <span class="hidden sm:inline">Akses &amp; Sandi</span>
                     </button>
                     {#if !isSelf}
                       <button
                         type="button"
                         onclick={() => toggleUserActive(u)}
-                        class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold {u.isActive
+                        class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border text-[10px] sm:text-[11px] font-semibold {u.isActive
                           ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
                           : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}"
                       >
-                        {u.isActive ? "Nonaktifkan" : "Aktifkan"}
+                        <span class="sm:hidden">{u.isActive ? "Off" : "On"}</span>
+                        <span class="hidden sm:inline">{u.isActive ? "Nonaktifkan" : "Aktifkan"}</span>
                       </button>
                     {/if}
                   </td>

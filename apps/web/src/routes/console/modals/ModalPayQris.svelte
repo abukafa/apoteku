@@ -165,12 +165,12 @@
 </script>
 
 {#if open}
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4 overflow-y-auto">
+  <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-2.5 sm:p-4 overflow-y-auto">
     <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden my-auto">
       <!-- Header -->
-      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-        <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center">
+      <div class="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/70">
+        <div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
             {#if selectedCategory === "VIRTUAL_ACCOUNT"}
               <Landmark class="w-4 h-4" />
             {:else if selectedCategory === "EWALLET"}
@@ -181,23 +181,27 @@
               <QrCode class="w-4 h-4" />
             {/if}
           </div>
-          <div>
-            <h3 class="text-sm font-bold text-slate-900">Checkout Pembayaran Langganan</h3>
-            <p class="text-[11px] text-slate-500 font-mono">{invoiceNo}</p>
+          <div class="min-w-0">
+            <h3 class="text-sm font-bold text-slate-900 truncate">
+              <span class="sm:hidden">Pembayaran</span>
+              <span class="hidden sm:inline">Checkout Pembayaran Langganan</span>
+            </h3>
+            <p class="text-[10px] sm:text-[11px] text-slate-500 font-mono truncate">{invoiceNo}</p>
           </div>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {#if isMidtrans}
             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {gatewayMode === 'SANDBOX' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}">
-              Midtrans {gatewayMode === "SANDBOX" ? "Sandbox" : "Live"}
+              <span class="sm:hidden">{gatewayMode === "SANDBOX" ? "Sandbox" : "Live"}</span>
+              <span class="hidden sm:inline">Midtrans {gatewayMode === "SANDBOX" ? "Sandbox" : "Live"}</span>
             </span>
           {:else if gatewayProvider === "EMVCO"}
             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">
-              QRIS EMVCo
+              QRIS
             </span>
           {:else if gatewayProvider === "MANUAL"}
             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">
-              Transfer Manual
+              Manual
             </span>
           {/if}
           <button
@@ -211,15 +215,15 @@
         </div>
       </div>
 
-      <div class="p-5 space-y-4">
+      <div class="p-4 sm:p-5 space-y-3.5 sm:space-y-4">
         <!-- Nominal Banner -->
-        <div class="bg-indigo-50/70 border border-indigo-100 rounded-xl p-3 flex items-center justify-between gap-3">
-          <div>
-            <div class="text-[11px] text-indigo-600 font-semibold uppercase tracking-wide">{merchantName}</div>
-            <div class="text-2xl font-black text-slate-900 mt-0.5">{formatRupiah(amount)}</div>
+        <div class="bg-indigo-50/70 border border-indigo-100 rounded-xl p-3 flex items-center justify-between gap-2.5">
+          <div class="min-w-0">
+            <div class="text-[10px] sm:text-[11px] text-indigo-600 font-semibold uppercase tracking-wide truncate">{merchantName}</div>
+            <div class="text-xl sm:text-2xl font-black text-slate-900 mt-0.5 truncate">{formatRupiah(amount)}</div>
           </div>
           {#if remainingSeconds > 0}
-            <div class="text-right">
+            <div class="text-right shrink-0">
               <div class="text-[10px] text-slate-500">Batas Waktu</div>
               <div class="px-2 py-0.5 rounded bg-white border border-indigo-200 font-mono font-bold text-xs text-indigo-700 mt-0.5">
                 {formatCountdown(remainingSeconds)}
@@ -237,11 +241,12 @@
                   type="button"
                   disabled={isSwitchingChannel}
                   onclick={() => selectCategory("QRIS")}
-                  class="px-2.5 py-2 rounded-lg text-xs font-bold border transition-colors {selectedCategory === 'QRIS'
+                  class="px-2 sm:px-2.5 py-2 rounded-lg text-xs font-bold border transition-colors {selectedCategory === 'QRIS'
                     ? 'bg-indigo-600 text-white border-indigo-600'
                     : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}"
                 >
-                  QRIS Instan
+                  <span class="sm:hidden">QRIS</span>
+                  <span class="hidden sm:inline">QRIS Instan</span>
                 </button>
               {/if}
               {#if vaChannels.length > 0}
@@ -249,11 +254,12 @@
                   type="button"
                   disabled={isSwitchingChannel}
                   onclick={() => selectCategory("VIRTUAL_ACCOUNT")}
-                  class="px-2.5 py-2 rounded-lg text-xs font-bold border transition-colors {selectedCategory === 'VIRTUAL_ACCOUNT'
+                  class="px-2 sm:px-2.5 py-2 rounded-lg text-xs font-bold border transition-colors {selectedCategory === 'VIRTUAL_ACCOUNT'
                     ? 'bg-indigo-600 text-white border-indigo-600'
                     : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}"
                 >
-                  Virtual Account
+                  <span class="sm:hidden">VA Bank</span>
+                  <span class="hidden sm:inline">Virtual Account</span>
                 </button>
               {/if}
               {#if ewalletChannels.length > 0}
@@ -261,7 +267,7 @@
                   type="button"
                   disabled={isSwitchingChannel}
                   onclick={() => selectCategory("EWALLET")}
-                  class="px-2.5 py-2 rounded-lg text-xs font-bold border transition-colors {selectedCategory === 'EWALLET'
+                  class="px-2 sm:px-2.5 py-2 rounded-lg text-xs font-bold border transition-colors {selectedCategory === 'EWALLET'
                     ? 'bg-indigo-600 text-white border-indigo-600'
                     : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}"
                 >
@@ -273,11 +279,12 @@
                   type="button"
                   disabled={isSwitchingChannel}
                   onclick={() => selectCategory("MANUAL_BANK")}
-                  class="px-2.5 py-2 rounded-lg text-xs font-bold border transition-colors {selectedCategory === 'MANUAL_BANK'
+                  class="px-2 sm:px-2.5 py-2 rounded-lg text-xs font-bold border transition-colors {selectedCategory === 'MANUAL_BANK'
                     ? 'bg-indigo-600 text-white border-indigo-600'
                     : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}"
                 >
-                  Transfer Manual
+                  <span class="sm:hidden">Manual</span>
+                  <span class="hidden sm:inline">Transfer Manual</span>
                 </button>
               {/if}
             </div>
@@ -344,13 +351,14 @@
 
         {#if isMidtrans && !isSwitchingChannel}
           <div class="rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-2 text-[11px] text-emerald-800 flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 min-w-0">
               {#if isCheckingStatus}
                 <Loader2 class="w-3.5 h-3.5 animate-spin text-emerald-600 shrink-0" />
               {:else}
                 <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
               {/if}
-              <span>Mengecek status pembayaran otomatis tiap 4 detik...</span>
+              <span class="sm:hidden truncate">Cek otomatis tiap 4 dtk...</span>
+              <span class="hidden sm:inline">Mengecek status pembayaran otomatis tiap 4 detik...</span>
             </div>
             <button
               type="button"
@@ -359,20 +367,22 @@
               class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-800 font-semibold text-[11px] shrink-0 disabled:opacity-50"
             >
               <RefreshCw class="w-3 h-3 {isCheckingStatus ? 'animate-spin' : ''}" />
-              <span>Cek Status</span>
+              <span class="sm:hidden">Cek</span>
+              <span class="hidden sm:inline">Cek Status</span>
             </button>
           </div>
         {/if}
       </div>
 
       <!-- Footer -->
-      <div class="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex flex-wrap justify-end gap-2">
+      <div class="px-4 sm:px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex flex-wrap justify-end gap-2">
         <button
           type="button"
           onclick={onClose}
-          class="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100"
+          class="px-3.5 sm:px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100"
         >
-          Tutup (Lanjut Nanti)
+          <span class="sm:hidden">Tutup</span>
+          <span class="hidden sm:inline">Tutup (Lanjut Nanti)</span>
         </button>
 
         {#if canConfirmPayment && !isMidtrans}
@@ -380,10 +390,15 @@
             type="button"
             disabled={isConfirming}
             onclick={onConfirmPayment}
-            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
+            class="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
           >
             <CheckCircle2 class="w-4 h-4" />
-            <span>{isConfirming ? "Mengirim..." : "Saya Sudah Transfer (Konfirmasi)"}</span>
+            {#if isConfirming}
+              <span>Mengirim...</span>
+            {:else}
+              <span class="sm:hidden">Konfirmasi</span>
+              <span class="hidden sm:inline">Saya Sudah Transfer (Konfirmasi)</span>
+            {/if}
           </button>
         {/if}
       </div>

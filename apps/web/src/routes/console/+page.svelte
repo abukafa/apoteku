@@ -23,36 +23,37 @@
 
 <div class="space-y-5">
   <!-- MINI STATUS CARD -->
-  <div class="bg-white rounded-xl border border-slate-200/90 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
-    <div class="flex flex-wrap items-center gap-3">
+  <div class="bg-white rounded-xl border border-slate-200/90 px-3 sm:px-4 py-2 sm:py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-[11px] sm:text-xs text-slate-600">
+    <div class="flex flex-wrap items-center gap-2 sm:gap-3">
       <span class="inline-flex items-center gap-1.5">
         <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-        API: <strong class="text-emerald-600 font-semibold">{ctrl.systemHealth.traffic.uptimePercent}% OK</strong>
+        API: <strong class="text-emerald-600 font-semibold">{ctrl.systemHealth.traffic.uptimePercent}%</strong>
       </span>
       <span class="text-slate-300">•</span>
       <span class="inline-flex items-center gap-1.5">
         <span class="w-2 h-2 rounded-full {ctrl.systemHealth.dbConnected ? 'bg-emerald-500' : 'bg-rose-500'}"></span>
         DB: <strong class={ctrl.systemHealth.dbConnected ? "text-cyan-600 font-semibold" : "text-rose-600 font-semibold"}>
-          {ctrl.systemHealth.dbConnected ? "Connected" : "Offline"}
+          {ctrl.systemHealth.dbConnected ? "OK" : "Off"}
         </strong>
       </span>
-      <span class="text-slate-300">•</span>
-      <span>CPU: <strong class="text-slate-900 font-semibold">{ctrl.systemHealth.cpuPercent}%</strong></span>
-      <span class="text-slate-300">•</span>
-      <span>Disk: <strong class="text-slate-900 font-semibold">{ctrl.systemHealth.diskPercent}%</strong></span>
+      <span class="hidden sm:inline text-slate-300">•</span>
+      <span class="hidden sm:inline">CPU: <strong class="text-slate-900 font-semibold">{ctrl.systemHealth.cpuPercent}%</strong></span>
+      <span class="hidden sm:inline text-slate-300">•</span>
+      <span class="hidden sm:inline">Disk: <strong class="text-slate-900 font-semibold">{ctrl.systemHealth.diskPercent}%</strong></span>
     </div>
-    <span class="text-[11px] text-slate-400">
+    <span class="text-[10px] sm:text-[11px] text-slate-400 truncate max-w-[140px] sm:max-w-none">
       {ctrl.systemHealth.status}
     </span>
   </div>
 
   <!-- HEADER -->
-  <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-    <div>
-      <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-        Console Platform Apoteku.id
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
+    <div class="min-w-0">
+      <h1 class="text-lg sm:text-2xl font-bold text-slate-900 tracking-tight truncate">
+        <span class="sm:hidden">Console Apoteku</span>
+        <span class="hidden sm:inline">Console Platform Apoteku.id</span>
       </h1>
-      <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+      <p class="text-[11px] sm:text-sm text-slate-500 mt-0.5 line-clamp-1 sm:line-clamp-none">
         {ctrl.isSuperAdmin
           ? "Kendali Multi-Tenant, Billing & Server Maintenance"
           : "Ringkasan Tenant, Cabang & Langganan Apotek Anda"}
@@ -60,13 +61,13 @@
     </div>
 
     {#if ctrl.isSuperAdmin}
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
         <button
           type="button"
           onclick={() => (ctrl.showMaintenanceModal = true)}
-          class="px-3.5 py-2 rounded-lg text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 shadow-sm transition-colors"
+          class="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 shadow-sm transition-colors"
         >
-          🔧 Atur Maintenance
+          🔧 <span class="sm:hidden">Maintenance</span><span class="hidden sm:inline">Atur Maintenance</span>
         </button>
       </div>
     {/if}

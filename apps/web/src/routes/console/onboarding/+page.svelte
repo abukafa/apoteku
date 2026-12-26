@@ -95,11 +95,11 @@
 
 <div class="space-y-5">
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-    <div>
-      <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+    <div class="min-w-0">
+      <h1 class="text-lg sm:text-2xl font-bold text-slate-900 tracking-tight">
         Tenant Onboarding
       </h1>
-      <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+      <p class="text-[11px] sm:text-sm text-slate-500 mt-0.5 line-clamp-1 sm:line-clamp-none">
         Kesiapan Apotek dan sub-akun pengguna aktif
       </p>
     </div>
@@ -108,36 +108,53 @@
       <button
         type="button"
         onclick={() => (showAddTenant = true)}
-        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] shadow-sm"
+        class="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] shadow-sm self-start sm:self-auto"
       >
         <UserPlus class="w-4 h-4" />
-        <span>Provisioning Tenant Baru</span>
+        <span class="sm:hidden">Tambah Tenant</span>
+        <span class="hidden sm:inline">Provisioning Tenant Baru</span>
       </button>
     {:else}
       <a
         href="/store/pengaturan?tab=pengguna"
-        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] shadow-sm"
+        class="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] shadow-sm self-start sm:self-auto"
       >
         <Users class="w-4 h-4" />
-        <span>Kelola Staf di Store</span>
+        <span class="sm:hidden">Kelola Staf</span>
+        <span class="hidden sm:inline">Kelola Staf di Store</span>
       </a>
     {/if}
   </div>
 
   <!-- KPI SUMMARY -->
   {#if isSuperAdmin}
-  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-    <div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm">
-      <div class="text-xs font-semibold text-slate-500">Siap Operasional (100%)</div>
-      <div class="text-2xl font-bold text-emerald-600 mt-1">{summary.readyCount} Tenant</div>
+  <div class="grid grid-cols-3 gap-2 sm:gap-4">
+    <div class="bg-white rounded-xl border border-slate-200/90 p-2.5 sm:p-4 shadow-sm min-w-0">
+      <div class="text-[10px] sm:text-xs font-semibold text-slate-500 truncate">
+        <span class="sm:hidden">Siap</span>
+        <span class="hidden sm:inline">Siap Operasional (100%)</span>
+      </div>
+      <div class="text-base sm:text-2xl font-bold text-emerald-600 mt-0.5 sm:mt-1 truncate">
+        {summary.readyCount} <span class="text-[11px] sm:text-xl font-bold hidden sm:inline">Tenant</span>
+      </div>
     </div>
-    <div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm">
-      <div class="text-xs font-semibold text-slate-500">Dalam Proses Onboarding</div>
-      <div class="text-2xl font-bold text-amber-600 mt-1">{summary.inProgressCount} Tenant</div>
+    <div class="bg-white rounded-xl border border-slate-200/90 p-2.5 sm:p-4 shadow-sm min-w-0">
+      <div class="text-[10px] sm:text-xs font-semibold text-slate-500 truncate">
+        <span class="sm:hidden">Proses</span>
+        <span class="hidden sm:inline">Dalam Proses Onboarding</span>
+      </div>
+      <div class="text-base sm:text-2xl font-bold text-amber-600 mt-0.5 sm:mt-1 truncate">
+        {summary.inProgressCount} <span class="text-[11px] sm:text-xl font-bold hidden sm:inline">Tenant</span>
+      </div>
     </div>
-    <div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm">
-      <div class="text-xs font-semibold text-slate-500">Total Sub-Akun Pengguna</div>
-      <div class="text-2xl font-bold text-slate-900 mt-1">{summary.totalSubAccounts} User</div>
+    <div class="bg-white rounded-xl border border-slate-200/90 p-2.5 sm:p-4 shadow-sm min-w-0">
+      <div class="text-[10px] sm:text-xs font-semibold text-slate-500 truncate">
+        <span class="sm:hidden">Sub-Akun</span>
+        <span class="hidden sm:inline">Total Sub-Akun Pengguna</span>
+      </div>
+      <div class="text-base sm:text-2xl font-bold text-slate-900 mt-0.5 sm:mt-1 truncate">
+        {summary.totalSubAccounts} <span class="text-[11px] sm:text-xl font-bold hidden sm:inline">User</span>
+      </div>
     </div>
   </div>
   {/if}
@@ -177,11 +194,11 @@
           tPage = 1;
         }}
       />
-      <th class="py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">Subdomain</th>
-      <th class="py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">Owner</th>
-      <th class="py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">Cabang</th>
-      <th class="py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">Katalog</th>
-      <th class="py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">POS</th>
+      <th class="hidden md:table-cell py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">Subdomain</th>
+      <th class="hidden md:table-cell py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">Owner</th>
+      <th class="hidden md:table-cell py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">Cabang</th>
+      <th class="hidden md:table-cell py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">Katalog</th>
+      <th class="hidden md:table-cell py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">POS</th>
       <SortableTh
         key="progress"
         label="Progres"
@@ -198,12 +215,12 @@
     {#snippet rows()}
       {#each pagedTenants.paged as t (t.id)}
         <tr class="hover:bg-slate-50/70 text-xs">
-          <td class="py-3 px-4">
-            <div class="font-semibold text-slate-900">{t.name}</div>
-            <div class="text-[11px] text-slate-500 font-mono">{t.displaySubdomain}</div>
+          <td class="py-3 px-3 sm:px-4 max-w-[180px] sm:max-w-none">
+            <div class="font-semibold text-slate-900 truncate">{t.name}</div>
+            <div class="text-[10px] sm:text-[11px] text-slate-500 font-mono truncate">{t.displaySubdomain}</div>
           </td>
           {#each [t.steps.hasSubdomain, t.steps.hasOwner, t.steps.hasBranch, t.steps.hasProducts, t.steps.hasSales] as done}
-            <td class="py-3 px-3 text-center">
+            <td class="hidden md:table-cell py-3 px-3 text-center">
               {#if done}
                 <CheckCircle2 class="w-4 h-4 text-emerald-500 inline-block" />
               {:else}
@@ -211,12 +228,12 @@
               {/if}
             </td>
           {/each}
-          <td class="py-3 px-4 min-w-[140px]">
+          <td class="py-3 px-3 sm:px-4 min-w-[110px] sm:min-w-[140px]">
             <div class="flex items-center gap-2">
               <div class="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
                 <div class="h-full bg-indigo-600 rounded-full" style="width: {t.progress.percent}%"></div>
               </div>
-              <span class="text-[11px] font-semibold text-slate-700">{t.progress.percent}%</span>
+              <span class="text-[11px] font-semibold text-slate-700 shrink-0">{t.progress.percent}%</span>
             </div>
           </td>
         </tr>
@@ -244,7 +261,7 @@
     {#snippet header()}
       <SortableTh
         key="fullName"
-        label="Nama Lengkap"
+        label="Nama"
         sortKey={uSortKey}
         sortDirection={uSortDir}
         onsort={(s: SortState) => {
@@ -253,10 +270,11 @@
           uPage = 1;
         }}
       />
-      <th class="py-3 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-500">Username / Email</th>
+      <th class="hidden md:table-cell py-3 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-500">Username / Email</th>
       <SortableTh
         key="tenantName"
         label="Tenant"
+        class="hidden sm:table-cell"
         sortKey={uSortKey}
         sortDirection={uSortDir}
         onsort={(s: SortState) => {
@@ -268,6 +286,7 @@
       <SortableTh
         key="branchName"
         label="Cabang"
+        class="hidden lg:table-cell"
         sortKey={uSortKey}
         sortDirection={uSortDir}
         onsort={(s: SortState) => {
@@ -304,18 +323,21 @@
     {#snippet rows()}
       {#each pagedUsers.paged as u (u.id)}
         <tr class="hover:bg-slate-50/70 text-xs">
-          <td class="py-3 px-4 font-semibold text-slate-900">{u.fullName}</td>
-          <td class="py-3 px-3 text-slate-600">{u.username} • {u.email || "-"}</td>
-          <td class="py-3 px-3 text-slate-700">{u.tenantName}</td>
-          <td class="py-3 px-3 text-slate-600">{u.branchName || "Semua Cabang"}</td>
-          <td class="py-3 px-3">
-            <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold text-[10px] border border-indigo-200">
+          <td class="py-3 px-3 sm:px-4 max-w-[160px] sm:max-w-none">
+            <div class="font-semibold text-slate-900 truncate">{u.fullName}</div>
+            <div class="sm:hidden text-[10px] text-slate-500 truncate">{u.username} • {u.tenantName}</div>
+          </td>
+          <td class="hidden md:table-cell py-3 px-3 text-slate-600">{u.username} • {u.email || "-"}</td>
+          <td class="hidden sm:table-cell py-3 px-3 text-slate-700">{u.tenantName}</td>
+          <td class="hidden lg:table-cell py-3 px-3 text-slate-600">{u.branchName || "Semua Cabang"}</td>
+          <td class="py-3 px-2 sm:px-3 whitespace-nowrap">
+            <span class="px-1.5 sm:px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold text-[10px] border border-indigo-200">
               {u.role}
             </span>
           </td>
-          <td class="py-3 px-4 text-right">
+          <td class="py-3 px-3 sm:px-4 text-right whitespace-nowrap">
             <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold {u.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">
-              {u.isActive ? "Aktif" : "Nonaktif"}
+              {u.isActive ? "Aktif" : "Off"}
             </span>
           </td>
         </tr>

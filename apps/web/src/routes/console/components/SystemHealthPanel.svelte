@@ -40,15 +40,16 @@
   }
 </script>
 
-<div class="bg-white rounded-xl border border-slate-200/90 shadow-sm p-4 sm:p-5 flex flex-col gap-4">
+<div class="bg-white rounded-xl border border-slate-200/90 shadow-sm p-3.5 sm:p-5 flex flex-col gap-3.5 sm:gap-4">
   <div>
     <h2 class="text-sm sm:text-base font-bold text-slate-900">
-      System Health & Maintenance Panel
+      <span class="sm:hidden">System Health</span>
+      <span class="hidden sm:inline">System Health & Maintenance Panel</span>
     </h2>
-    <div class="mt-2 flex items-baseline justify-between">
-      <span class="text-xs font-semibold text-slate-700">Server Traffic (Live)</span>
-      <span class="text-[11px] text-slate-500">
-        {systemHealth.traffic.reqPerSec} req/sec, avg response {systemHealth.traffic.avgResponseMs}ms
+    <div class="mt-2 flex flex-wrap items-baseline justify-between gap-1">
+      <span class="text-xs font-semibold text-slate-700">Traffic Live</span>
+      <span class="text-[10px] sm:text-[11px] text-slate-500">
+        {systemHealth.traffic.reqPerSec} req/s • {systemHealth.traffic.avgResponseMs}ms
       </span>
     </div>
 
@@ -68,11 +69,11 @@
   </div>
 
   <!-- SERVICE STATUS LIST -->
-  <div class="space-y-2.5">
+  <div class="space-y-2">
     {#each systemHealth.services as svc (svc.key)}
-      <div class="flex items-center justify-between text-xs">
-        <span class="text-slate-700 font-medium">{svc.label}</span>
-        <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold border {serviceBadgeClass(svc.tone)}">
+      <div class="flex items-center justify-between gap-2 text-xs">
+        <span class="text-slate-700 font-medium truncate">{svc.label}</span>
+        <span class="px-1.5 sm:px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold border shrink-0 {serviceBadgeClass(svc.tone)}">
           {svc.statusText}
         </span>
       </div>
@@ -116,14 +117,19 @@
   <!-- QUICK ACTIONS FOOTER -->
   <div>
     <p class="text-xs font-bold text-slate-800 mb-2">Quick Actions</p>
-    <div class="flex flex-wrap gap-2">
+    <div class="flex flex-wrap gap-1.5 sm:gap-2">
       <button
         type="button"
         disabled={quickActionBusy !== null}
         onclick={() => onQuickAction("docker-check")}
         class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 disabled:opacity-50"
       >
-        {quickActionBusy === "docker-check" ? "Memeriksa..." : "Cek Docker Containers"}
+        {#if quickActionBusy === "docker-check"}
+          Memeriksa...
+        {:else}
+          <span class="sm:hidden">Docker</span>
+          <span class="hidden sm:inline">Cek Docker Containers</span>
+        {/if}
       </button>
       <button
         type="button"
@@ -131,7 +137,12 @@
         onclick={() => onQuickAction("backup-db")}
         class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 disabled:opacity-50"
       >
-        {quickActionBusy === "backup-db" ? "Memproses..." : "Backup DB Sekarang"}
+        {#if quickActionBusy === "backup-db"}
+          Memproses...
+        {:else}
+          <span class="sm:hidden">Backup DB</span>
+          <span class="hidden sm:inline">Backup DB Sekarang</span>
+        {/if}
       </button>
       <button
         type="button"

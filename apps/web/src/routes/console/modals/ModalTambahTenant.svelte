@@ -78,13 +78,13 @@
 </script>
 
 {#if open}
-  <div class="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+  <div class="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-2.5 sm:p-4">
     <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden max-h-[90vh] overflow-y-auto">
-      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-        <h3 class="text-sm font-bold text-slate-900">Tambah Tenant Apotek Baru</h3>
+      <div class="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900">Tambah Tenant Baru</h3>
         <button type="button" onclick={onClose} class="text-slate-400 hover:text-slate-600 text-sm">✕</button>
       </div>
-      <form onsubmit={handleSubmit} class="p-5 space-y-3 text-xs">
+      <form onsubmit={handleSubmit} class="p-4 sm:p-5 space-y-3 text-xs">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block font-semibold text-slate-700 mb-1" for="t-name">Nama Apotek</label>
@@ -117,7 +117,7 @@
 
         <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
           <div class="font-bold text-slate-700">Diskon / Voucher Awal (Opsional)</div>
-          <div class="grid grid-cols-3 gap-2">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <Select
               size="sm"
               variant="white"

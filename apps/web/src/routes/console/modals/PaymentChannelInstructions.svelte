@@ -122,18 +122,18 @@
         </div>
       </div>
     {:else if paymentInstructions?.vaNumber}
-      <div class="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-2">
+      <div class="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 sm:p-4 space-y-2">
         <div class="text-xs font-semibold text-slate-600">
-          Nomor Virtual Account <strong class="text-slate-900">{paymentInstructions.bankName || activeChannelMeta.shortLabel}</strong>
+          Virtual Account <strong class="text-slate-900">{paymentInstructions.bankName || activeChannelMeta.shortLabel}</strong>
         </div>
-        <div class="flex items-center justify-center gap-2">
-          <span class="text-xl sm:text-2xl font-mono font-black tracking-wider text-indigo-700 select-all">
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <span class="text-lg sm:text-2xl font-mono font-black tracking-wider text-indigo-700 select-all break-all">
             {paymentInstructions.vaNumber}
           </span>
           <button
             type="button"
             onclick={() => copyText(paymentInstructions?.vaNumber, "Nomor VA Disalin", `Salin ke m-Banking atau Simulator ${activeChannelMeta.shortLabel}.`)}
-            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700"
+            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 shrink-0"
           >
             <Copy class="w-3.5 h-3.5" />
             <span>Salin</span>
@@ -155,13 +155,16 @@
           src={displayQrSrc}
           alt="QR Code Pembayaran"
           onerror={onQrImageError}
-          class="w-52 h-52 object-contain"
+          class="w-44 h-44 sm:w-52 sm:h-52 object-contain"
         />
         <span class="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
-          <ShieldCheck class="w-3.5 h-3.5" />
-          {selectedCategory === "EWALLET"
-            ? `Scan dengan aplikasi ${activeChannelMeta.shortLabel}`
-            : "Scan dengan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking"}
+          <ShieldCheck class="w-3.5 h-3.5 shrink-0" />
+          <span class="sm:hidden">Scan via E-Wallet / m-Banking</span>
+          <span class="hidden sm:inline">
+            {selectedCategory === "EWALLET"
+              ? `Scan dengan aplikasi ${activeChannelMeta.shortLabel}`
+              : "Scan dengan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking"}
+          </span>
         </span>
       </div>
     {/if}
@@ -175,7 +178,8 @@
           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700"
         >
           <ExternalLink class="w-3.5 h-3.5" />
-          <span>Buka Aplikasi {activeChannelMeta.shortLabel}</span>
+          <span class="sm:hidden">Buka {activeChannelMeta.shortLabel}</span>
+          <span class="hidden sm:inline">Buka Aplikasi {activeChannelMeta.shortLabel}</span>
         </a>
       {/if}
 
@@ -186,7 +190,8 @@
           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200"
         >
           <Copy class="w-3.5 h-3.5" />
-          <span>Salin URL QR (Simulator)</span>
+          <span class="sm:hidden">Salin URL</span>
+          <span class="hidden sm:inline">Salin URL QR (Simulator)</span>
         </button>
       {/if}
 
@@ -197,7 +202,8 @@
           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200"
         >
           <Copy class="w-3.5 h-3.5" />
-          <span>Salin String QRIS</span>
+          <span class="sm:hidden">Salin QRIS</span>
+          <span class="hidden sm:inline">Salin String QRIS</span>
         </button>
       {/if}
     </div>

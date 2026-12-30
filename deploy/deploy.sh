@@ -2,7 +2,7 @@
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/apoteku}"
-BRANCH="${DEPLOY_BRANCH:-develop}"
+BRANCH="${DEPLOY_BRANCH:-main}"
 
 # Serialize concurrent deploys (e.g. rapid git pushes or manual + CI runs)
 if command -v flock >/dev/null 2>&1; then

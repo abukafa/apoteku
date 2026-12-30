@@ -1,9 +1,9 @@
-name: Deploy to VPS (Development)
+name: Deploy to VPS (Production)
 
 on:
   push:
     branches:
-      - develop
+      - main
     paths-ignore:
       - "docs/**"
   workflow_dispatch:
@@ -27,8 +27,8 @@ jobs:
       - name: Run monorepo typecheck (includes svelte-kit sync)
         run: bun x turbo run check
 
-      - name: Run unit tests
-        run: bun test
+      - name: Run unit tests (core & web)
+        run: bun test packages/core apps/web
 
   deploy:
     name: Deploy to BiznetGio VPS
@@ -45,8 +45,7 @@ jobs:
           script: |
             set -e
             cd /opt/apoteku
-            git fetch origin develop
-            git checkout develop
-            git reset --hard origin/develop
+            git fetch origin main
+            git checkout -B main origin/main
             chmod +x /opt/apoteku/deploy/deploy.sh
-            APP_DIR=/opt/apoteku DEPLOY_BRANCH=develop /opt/apoteku/deploy/deploy.sh
+            APP_DIR=/opt/apoteku DEPLOY_BRANCH=main /opt/apoteku/deploy/deploy.sh

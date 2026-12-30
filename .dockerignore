@@ -10,7 +10,7 @@ node_modules
 apps/web/.svelte-kit
 apps/web/.vercel
 apps/web/build
-docs/legacy_database
+docs
 uploads
 scratch
 *.dump

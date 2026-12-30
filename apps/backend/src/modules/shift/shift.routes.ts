@@ -1,31 +1,36 @@
 import { Elysia, t } from "elysia";
 import { shiftService } from "./shift.service.js";
+import { requireTenantId } from "../auth/tenant-scope.js";
 
 export const shiftRoutes = new Elysia({ prefix: "/api/shifts" })
-  .derive(({ headers }) => {
-    const tenantId = (headers["x-tenant-id"] as string) || undefined;
-    const branchId = (headers["x-branch-id"] as string) || undefined;
-    const userId = (headers["x-user-id"] as string) || undefined;
-    const userRole = (headers["x-user-role"] as string) || undefined;
-    return { tenantId, branchId, userId, userRole };
+  .derive((ctx: any) => {
+    const tenantId = ctx.tenant?.tenantId || (ctx.headers?.["x-tenant-id"] as string) || undefined;
+    const assignedBranchId = ctx.tenant?.assignedBranchId || null;
+    const branchId = assignedBranchId || (ctx.headers?.["x-branch-id"] as string) || undefined;
+    const userId = ctx.tenant?.userId || (ctx.headers?.["x-user-id"] as string) || undefined;
+    const userRole = ctx.tenant?.role || (ctx.headers?.["x-user-role"] as string) || undefined;
+    return { tenantId, assignedBranchId, branchId, userId, userRole };
   })
   // 1. GET ALL SHIFTS WITH FILTERS
   .get(
     "",
-    async ({ query, branchId, userRole }) => {
+    async ({ query, tenantId, assignedBranchId, branchId, userRole }) => {
       try {
+        const resolvedTenantId = requireTenantId(tenantId, "riwayat shift");
         const isMultiBranchUser =
-          userRole === "OWNER" ||
-          userRole === "SUPERADMIN" ||
-          userRole === "PHARMACIST" ||
-          userRole === "FINANCE" ||
-          !branchId ||
-          branchId === "ALL";
+          !assignedBranchId &&
+          (userRole === "OWNER" ||
+            userRole === "SUPERADMIN" ||
+            userRole === "PHARMACIST" ||
+            userRole === "FINANCE" ||
+            !branchId ||
+            branchId === "ALL");
         const rawBranch = query.branch_id || (query as any).branchId;
-        const targetBranch = isMultiBranchUser ? (rawBranch || "ALL") : (rawBranch || branchId);
+        const targetBranch = isMultiBranchUser ? (rawBranch || "ALL") : (assignedBranchId || rawBranch || branchId);
         const status = query.status as "ALL" | "OPEN" | "CLOSED" | undefined;
         const limit = query.limit ? Number(query.limit) : 50;
         const data = await shiftService.getShifts({
+          tenantId: resolvedTenantId,
           branchId: targetBranch,
           status,
           limit
@@ -91,6 +96,8 @@ export const shiftRoutes = new Elysia({ prefix: "/api/shifts" })
           userId: body.userId || userId,
           initialCash: Number(body.initialCash || 0),
           shiftNumber: body.shiftNumber,
+          branchShiftId: body.branchShiftId,
+          shiftName: body.shiftName,
           notes: body.notes
         });
         return res;
@@ -104,6 +111,8 @@ export const shiftRoutes = new Elysia({ prefix: "/api/shifts" })
         userId: t.Optional(t.String()),
         initialCash: t.Number({ minimum: 0 }),
         shiftNumber: t.Optional(t.Number()),
+        branchShiftId: t.Optional(t.String()),
+        shiftName: t.Optional(t.String()),
         notes: t.Optional(t.String())
       }),
       detail: {
@@ -116,9 +125,10 @@ export const shiftRoutes = new Elysia({ prefix: "/api/shifts" })
   // 4. CLOSE SHIFT (RECONCILIATION)
   .post(
     "/close",
-    async ({ body }) => {
+    async ({ body, tenantId }) => {
       try {
         const res = await shiftService.closeShift({
+          tenantId,
           shiftId: body.shiftId,
           actualCash: Number(body.actualCash || 0),
           notes: body.notes

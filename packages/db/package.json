@@ -17,6 +17,7 @@
     "db:generate": "bun --env-file=../../.env x drizzle-kit generate",
     "db:push": "bun --env-file=../../.env x drizzle-kit push",
     "db:migrate": "bun --env-file=../../.env x drizzle-kit migrate",
+    "db:migrate:all": "bun --env-file=../../.env src/scripts/run-migrations.ts",
     "db:studio": "bun --env-file=../../.env x drizzle-kit studio",
     "migrate:master": "bun --env-file=../../.env src/scripts/migrate-master-data.ts",
     "migrate:purchases": "bun --env-file=../../.env src/scripts/migrate-purchases.ts",

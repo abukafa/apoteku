@@ -1,4 +1,6 @@
 import { api } from "$lib/services/api";
+import { networkStore } from "$lib/stores/networkStore.svelte";
+import { normalizeStoreActionUrl } from "@apoteku/core";
 
 export interface AppNotification {
   id: string;
@@ -37,7 +39,10 @@ class NotificationStore {
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed)) {
-          this.items = parsed;
+          this.items = parsed.map((n) => ({
+            ...n,
+            actionUrl: normalizeStoreActionUrl(n.actionUrl)
+          }));
         }
       }
     } catch {
@@ -58,6 +63,7 @@ class NotificationStore {
    * Mengambil daftar notifikasi dari API backend
    */
   async fetchNotifications(isBackground = false) {
+    if (!networkStore.effectiveOnline) return;
     if (!isBackground) this.isLoading = true;
 
     try {
@@ -70,7 +76,10 @@ class NotificationStore {
 
       const res = await api.notifications.list({ limit: 30 });
       if (res?.success && Array.isArray(res.data)) {
-        this.items = res.data;
+        this.items = res.data.map((n: AppNotification) => ({
+          ...n,
+          actionUrl: normalizeStoreActionUrl(n.actionUrl)
+        }));
         this.saveToCache();
       }
     } catch (err) {
@@ -168,7 +177,7 @@ class NotificationStore {
     this.stopPolling();
 
     this.pollingTimer = setInterval(() => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && networkStore.effectiveOnline) {
         this.fetchNotifications(true);
       }
     }, intervalMs);

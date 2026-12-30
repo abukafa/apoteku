@@ -149,6 +149,10 @@ export const purchaseInvoiceItems = pgTable(
     qty: numeric("qty", { precision: 24, scale: 8 }).notNull(),
     qtyBase: numeric("qty_base", { precision: 24, scale: 8 }).notNull(),
     buyPrice: numeric("buy_price", { precision: 24, scale: 8 }).notNull(),
+    priceGrowthAmount: numeric("price_growth_amount", { precision: 24, scale: 8 }).default("0").notNull(),
+    priceGrowthPercent: numeric("price_growth_percent", { precision: 10, scale: 4 }).default("0").notNull(),
+    hnaUpdatedToCatalog: boolean("hna_updated_to_catalog").default(false).notNull(),
+    salePriceUpdated: boolean("sale_price_updated").default(false).notNull(),
     discountPercent: numeric("discount_percent", { precision: 24, scale: 8 }).default("0").notNull(),
     discountAmount: numeric("discount_amount", { precision: 24, scale: 8 }).default("0").notNull(),
     subtotal: numeric("subtotal", { precision: 24, scale: 8 }).notNull()

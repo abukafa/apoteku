@@ -56,7 +56,11 @@ export const PERMISSION_KEYS = [
   "settings:view",
   "settings:tenant:edit",
   "settings:users:manage",
-  "settings:devices:manage"
+  "settings:devices:manage",
+
+  // Platform Console (SaaS & Owner Portal)
+  "console:access",
+  "console:platform:manage"
 ] as const;
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[number] | "*";
@@ -71,7 +75,8 @@ export type PermissionCategory =
   | "CUSTOMER"
   | "FINANCE"
   | "REPORTS"
-  | "SETTINGS";
+  | "SETTINGS"
+  | "CONSOLE";
 
 export interface PermissionDefinition {
   key: (typeof PERMISSION_KEYS)[number];
@@ -81,6 +86,13 @@ export interface PermissionDefinition {
   categoryLabel: string;
   isHighRisk?: boolean;
   nonDelegable?: boolean; // Khusus Owner & Superadmin mutlak, tidak dapat didelegasikan ke staf biasa
+  requiresExplicitGrant?: boolean; // Tidak diberikan otomatis ke role manapun (termasuk Owner/Superadmin); wajib dicentang di Custom Akses
+}
+
+export const EXPLICIT_GRANT_PERMISSIONS: readonly PermissionKey[] = ["inventory:adjust"];
+
+export function isExplicitGrantPermission(permission: PermissionKey): boolean {
+  return EXPLICIT_GRANT_PERMISSIONS.includes(permission);
 }
 
 export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
@@ -186,10 +198,12 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   {
     key: "inventory:adjust",
     label: "Adjust Stok Langsung",
-    description: "Koreksi langsung angka stok fisik obat (COMMITTED langsung ke buku besar, risiko tinggi - khusus Superadmin atau izin delegasi)",
+    description:
+      "Koreksi langsung angka stok (risiko tinggi)",
     category: "INVENTORY",
     categoryLabel: "Inventori & Stok",
-    isHighRisk: true
+    isHighRisk: true,
+    requiresExplicitGrant: true
   },
   {
     key: "inventory:opname",
@@ -364,7 +378,7 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   {
     key: "settings:tenant:edit",
     label: "Edit Profil & Legal Apotek",
-    description: "Ubah logo, SIA, SIPA, alamat, dan nomor rekening (Hak Prerogatif Owner)",
+    description: "Ubah logo, SIA, SIPA, cabang, nomor rekening, dan jasa/kurir (Bawaan Owner; dapat diberikan khusus oleh Owner)",
     category: "SETTINGS",
     categoryLabel: "Pengaturan Sistem",
     isHighRisk: true,
@@ -373,7 +387,7 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   {
     key: "settings:users:manage",
     label: "Kelola Pegawai & Hak Akses",
-    description: "Wewenang mutlak Owner & Superadmin (Tidak dapat didelegasikan ke staf)",
+    description: "Tambah/ubah pegawai & atur hak akses staf (Bawaan Owner; dapat diberikan khusus oleh Owner)",
     category: "SETTINGS",
     categoryLabel: "Pengaturan Sistem",
     isHighRisk: true,
@@ -385,6 +399,24 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
     description: "Atur printer thermal ESC/POS dan trigger laci uang",
     category: "SETTINGS",
     categoryLabel: "Pengaturan Sistem"
+  },
+
+  // Platform Console
+  {
+    key: "console:access",
+    label: "Akses Apoteku Console",
+    description: "Membuka halaman /console (Owner melihat tenant sendiri, Superadmin melihat seluruh platform)",
+    category: "CONSOLE",
+    categoryLabel: "Platform Console"
+  },
+  {
+    key: "console:platform:manage",
+    label: "Manajemen Platform & Maintenance Server",
+    description: "Kelola seluruh tenant, verifikasi billing, impersonasi support, dan maintenance VPS (Khusus Superadmin)",
+    category: "CONSOLE",
+    categoryLabel: "Platform Console",
+    isHighRisk: true,
+    nonDelegable: true
   }
 ];
 

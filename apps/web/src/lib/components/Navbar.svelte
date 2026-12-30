@@ -4,6 +4,7 @@
   import {
     Bell,
     ChevronDown,
+    SquareChevronRight,
     Calendar,
     Menu,
     LogOut,
@@ -11,12 +12,16 @@
     Settings,
     Store,
     AlertTriangle,
+    BookOpen,
     FileText,
     CalendarClock,
-    CheckCheck
+    CheckCheck,
+    Download,
   } from "lucide-svelte";
-  import { authStore } from "$lib/stores/authStore.svelte";
+  import { authStore, toCoreRole } from "$lib/stores/authStore.svelte";
   import { notificationStore } from "$lib/stores/notificationStore.svelte";
+  import { pwaInstallStore } from "$lib/stores/pwaInstallStore.svelte";
+  import { canAccessRoute } from "@apoteku/core";
 
   interface Props {
     onToggleMobileMenu?: () => void;
@@ -32,6 +37,16 @@
   let formattedTime = $state("10:24");
 
   let unreadCount = $derived(notificationStore.unreadCount);
+  let canOpenManual = $derived(
+    Boolean(
+      authStore.user &&
+        canAccessRoute(
+          toCoreRole(authStore.user.role),
+          "/store/manual",
+          authStore.activeCustomPermissions
+        ).allowed
+    )
+  );
 
   function markAllAsRead() {
     notificationStore.markAllAsRead();
@@ -158,7 +173,7 @@
   });
 </script>
 
-<header class="bg-white border-b border-surface-border sticky top-0 z-30 px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-4 shadow-sm">
+<header class="bg-white border-b border-surface-border sticky {authStore.getSupportMode() ? 'top-8' : 'top-0'} z-30 px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-4 shadow-sm">
   <!-- LEFT: Sidebar Toggle Hamburger Button -->
   <div class="flex items-center gap-3">
     <button
@@ -172,8 +187,21 @@
     </button>
   </div>
 
-  <!-- RIGHT: Notification, Profile, Date/Time -->
-  <div class="flex items-center gap-3 sm:gap-4">
+  <!-- RIGHT: PWA Install, Notification, Profile, Date/Time -->
+  <div class="flex items-center gap-2.5 sm:gap-3.5">
+    {#if pwaInstallStore.canInstall}
+      <button
+        type="button"
+        disabled={pwaInstallStore.isPrompting}
+        onclick={() => pwaInstallStore.promptInstall()}
+        class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+        title="Install Aplikasi Apoteku ke Perangkat"
+      >
+        <Download class="w-3.5 h-3.5" />
+        <span class="hidden sm:inline">{pwaInstallStore.isPrompting ? "Memasang..." : "Install App"}</span>
+      </button>
+    {/if}
+
     <!-- Notification Bell Dropdown -->
     <div class="relative">
       <button
@@ -239,7 +267,7 @@
                 {@const IconComp = getNotificationIcon(item.type)}
                 {@const colors = getNotificationColors(item.severity)}
                 <a
-                  href={item.actionUrl || "/"}
+                  href={item.actionUrl || "/store"}
                   onclick={() => handleNotificationClick(item.id)}
                   class="flex items-start gap-3 px-4 py-3 hover:bg-slate-50 transition-colors {item.unread ? 'bg-blue-50/30' : ''}"
                 >
@@ -268,7 +296,7 @@
           <!-- Dropdown Footer -->
           <div class="px-4 pt-2 pb-1 border-t border-slate-100 text-center">
             <a
-              href="/#notifikasi"
+              href="/store#notifikasi"
               onclick={() => (showNotificationMenu = false)}
               class="block py-1 text-xs font-semibold text-[#1d63d8] hover:underline"
             >
@@ -329,16 +357,36 @@
             </div>
           </div>
           <a
-            href="/pengaturan?tab=profil"
+            href="/store/pengaturan?tab=profil"
             onclick={() => (showProfileMenu = false)}
             class="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 text-slate-700 transition-colors"
           >
             <User class="w-4 h-4 text-slate-400" />
-            <span>Profil & Akun Saya</span>
+            <span>Profil Saya</span>
           </a>
+          {#if canOpenManual}
+            <a
+              href="/store/manual"
+              onclick={() => (showProfileMenu = false)}
+              class="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 text-slate-700 transition-colors"
+            >
+              <BookOpen class="w-4 h-4 text-slate-400" />
+              <span>User Manual</span>
+            </a>
+          {/if}
+          {#if authStore.user?.role === "SUPERADMIN" || authStore.user?.role === "OWNER"}
+            <a
+              href="/console"
+              onclick={() => (showProfileMenu = false)}
+              class="flex items-center gap-2 px-3 py-2 hover:bg-indigo-50 text-indigo-700 font-semibold transition-colors"
+            >
+              <SquareChevronRight class="w-4 h-4 text-indigo-500" />
+              <span>Apoteku Console</span>
+            </a>
+          {/if}
           {#if authStore.can("settings:tenant:edit") || authStore.can("settings:users:manage") || authStore.user?.role === "SUPERADMIN" || authStore.user?.role === "OWNER"}
             <a
-              href="/pengaturan"
+              href="/store/pengaturan?tab=apotek"
               onclick={() => (showProfileMenu = false)}
               class="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 text-slate-700 transition-colors"
             >

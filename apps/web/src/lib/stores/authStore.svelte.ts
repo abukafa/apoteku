@@ -1,17 +1,42 @@
 import { browser } from "$app/environment";
+import { generateUuid } from "$lib/utils/uuid";
 import { goto } from "$app/navigation";
 import { api } from "../services/api";
 import { alertStore } from "./alertStore.svelte";
+import { networkStore } from "./networkStore.svelte";
 import { tenantStore } from "./tenantStore.svelte";
 import {
+  isLegacyDummyUser,
+  saveRealOfflineAuthProfile,
+  verifyOfflineCredential,
+  verifyOfflineSecretForUserId
+} from "./offlineAuthCache";
+import { clearTenantReadSnapshots } from "./readSnapshotCache";
+import {
+  buildTenantSubdomainUrl,
   hasPermission,
   hasAnyPermission,
   canAccessRoute,
+  parseHostContext,
   resolveEffectivePermissions,
+  resolveSafeBillingRedirect,
   ROLE_DEFAULT_ROUTES,
+  setRolePermissionOverrides,
   type UserRole as CoreUserRole,
   type PermissionKey
 } from "@apoteku/core";
+
+const STORAGE_KEY_RBAC_OVERRIDES = "apoteku_rbac_overrides";
+
+function syncRbacOverrides(overrides?: Record<string, string[]> | null) {
+  if (!overrides || typeof overrides !== "object") return;
+  setRolePermissionOverrides(overrides);
+  if (browser) {
+    try {
+      localStorage.setItem(STORAGE_KEY_RBAC_OVERRIDES, JSON.stringify(overrides));
+    } catch {}
+  }
+}
 
 export type UserRole = CoreUserRole | "INVENTORY_STAFF";
 
@@ -40,6 +65,13 @@ export interface ActiveUser {
 const STORAGE_KEY_USER = "apoteku_session_user";
 const STORAGE_KEY_TOKEN = "apoteku_session_token";
 const STORAGE_KEY_LOCKED = "apoteku_pos_terminal_locked";
+const STORAGE_KEY_BRANCH_PREFIX = "apoteku_preferred_branch_";
+
+export interface PreferredBranchState {
+  branchId: string;
+  branchName?: string;
+  analyticsBranchId: string;
+}
 
 interface AuthSyncMessage {
   type: "AUTH_LOGIN" | "AUTH_LOGOUT" | "AUTH_BRANCH_CHANGED" | "AUTH_LOCK_STATE";
@@ -49,34 +81,33 @@ interface AuthSyncMessage {
   token?: string;
   branchId?: string;
   branchName?: string;
+  analyticsBranchId?: string;
   isLocked?: boolean;
 }
-
-const DEFAULT_SUPERADMIN: ActiveUser = {
-  id: "3432e172-c93c-4bbf-b920-83235c2cad79",
-  username: "superadmin",
-  fullName: "Darajat Rahmatulloh",
-  email: "admin@hafidzfarma.com",
-  role: "SUPERADMIN",
-  tenantId: "tenant-hafidz-farma",
-  branchId: "ALL",
-  assignedBranchId: "ALL",
-  branchName: "Semua Cabang",
-  pin: "123456",
-  avatarUrl: undefined,
-  isActive: true,
-  permissions: ["*"]
-};
 
 export class AuthState {
   user = $state<ActiveUser | null>(null);
   accessToken = $state<string | null>(null);
   refreshToken = $state<string | null>(null);
   isLockedOffline = $state<boolean>(false);
+  preferredBranchId = $state<string>("");
+  preferredBranchName = $state<string>("");
+  preferredAnalyticsBranchId = $state<string>("");
+  subscriptionInfo = $state<{
+    status: string;
+    planCode?: string | null;
+    planName?: string | null;
+    trialEndsAt?: string | null;
+    currentPeriodEnd?: string | null;
+    trialInfo?: {
+      isExpired: boolean;
+      remainingDays: number;
+      remainingHours: number;
+      label: string;
+    } | null;
+  } | null>(null);
 
-  private tabId: string = typeof crypto !== "undefined" && crypto.randomUUID
-    ? crypto.randomUUID()
-    : Math.random().toString(36).substring(2, 10);
+  private tabId: string = generateUuid();
   private syncChannel: BroadcastChannel | null = null;
   private isProcessingSync: boolean = false;
 
@@ -95,19 +126,40 @@ export class AuthState {
   constructor() {
     if (browser) {
       try {
-        const storedUser = localStorage.getItem(STORAGE_KEY_USER);
-        const storedToken = localStorage.getItem(STORAGE_KEY_TOKEN);
-        const storedLocked = localStorage.getItem(STORAGE_KEY_LOCKED);
+        const rawRbac = localStorage.getItem(STORAGE_KEY_RBAC_OVERRIDES);
+        if (rawRbac) {
+          setRolePermissionOverrides(JSON.parse(rawRbac));
+        }
+      } catch {}
+
+      try {
+        const isSupportTab = Boolean(sessionStorage.getItem("apoteku_support_mode"));
+        const storedUser = isSupportTab
+          ? sessionStorage.getItem("apoteku_support_user")
+          : localStorage.getItem(STORAGE_KEY_USER);
+        const storedToken = isSupportTab
+          ? sessionStorage.getItem("apoteku_support_token")
+          : localStorage.getItem(STORAGE_KEY_TOKEN);
+        const storedLocked = isSupportTab ? null : localStorage.getItem(STORAGE_KEY_LOCKED);
         if (storedUser) {
           const parsed = JSON.parse(storedUser);
-          if (parsed.avatarUrl && parsed.avatarUrl.includes("unsplash.com")) {
-            parsed.avatarUrl = undefined;
-            localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(parsed));
+          if (isLegacyDummyUser(parsed)) {
+            localStorage.removeItem(STORAGE_KEY_USER);
+            localStorage.removeItem(STORAGE_KEY_TOKEN);
+            localStorage.removeItem(STORAGE_KEY_LOCKED);
+            this.user = null;
+            this.isLockedOffline = false;
+          } else {
+            if (parsed.avatarUrl && parsed.avatarUrl.includes("unsplash.com")) {
+              parsed.avatarUrl = undefined;
+              localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(parsed));
+            }
+            this.user = parsed;
+            this.accessToken = storedToken || "jwt-session-access";
+            this.refreshToken = "jwt-session-refresh";
+            this.isLockedOffline = storedLocked === "true";
+            this.loadPreferredBranchFromStorage(parsed?.id);
           }
-          this.user = parsed;
-          this.accessToken = storedToken || "jwt-session-access";
-          this.refreshToken = "jwt-session-refresh";
-          this.isLockedOffline = storedLocked === "true";
         } else {
           this.user = null;
           this.isLockedOffline = false;
@@ -146,6 +198,8 @@ export class AuthState {
         this.handleStorageUserChange(event.newValue);
       } else if (event.key === STORAGE_KEY_LOCKED) {
         this.isLockedOffline = event.newValue === "true";
+      } else if (event.key && event.key === this.getBranchStorageKey()) {
+        this.loadPreferredBranchFromStorage();
       }
     });
   }
@@ -177,10 +231,16 @@ export class AuthState {
           this.handleLogoutSync();
           break;
         case "AUTH_BRANCH_CHANGED":
-          if (this.user && msg.branchId) {
-            this.user.branchId = msg.branchId;
-            if (msg.branchName) this.user.branchName = msg.branchName;
-            alertStore.toast(`Cabang dialihkan ke ${msg.branchName || msg.branchId} dari tab lain.`, "info", "Cabang Diperbarui");
+          if (this.user) {
+            if (msg.branchId && msg.branchId !== "ALL") {
+              this.preferredBranchId = msg.branchId;
+              if (msg.branchName) this.preferredBranchName = msg.branchName;
+            }
+            if (msg.analyticsBranchId) {
+              this.preferredAnalyticsBranchId = msg.analyticsBranchId;
+            } else if (msg.branchId) {
+              this.preferredAnalyticsBranchId = msg.branchId;
+            }
           }
           break;
         case "AUTH_LOCK_STATE":
@@ -219,8 +279,9 @@ export class AuthState {
       this.accessToken = token;
       this.refreshToken = "jwt-session-refresh";
       this.isLockedOffline = false;
+      this.loadPreferredBranchFromStorage(newUser.id);
       alertStore.toast(`Terhubung otomatis sebagai ${newUser.fullName} (${newUser.role}) dari tab lain.`, "success", "Sesi Aktif Terdeteksi");
-      if (typeof window !== "undefined" && (window.location.pathname.startsWith("/login") || window.location.pathname.startsWith("/register"))) {
+      if (typeof window !== "undefined" && window.location.pathname.startsWith("/login")) {
         goto(this.getDefaultRoute(), { replaceState: true });
       }
       return;
@@ -274,7 +335,7 @@ export class AuthState {
     this.isLockedOffline = false;
 
     alertStore.toast("Sesi telah berakhir karena akun keluar di tab lain.", "info", "Logout Lintas Tab");
-    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+    if (typeof window !== "undefined" && window.location.pathname.startsWith("/store")) {
       goto("/login", { replaceState: true });
     }
   }
@@ -290,6 +351,7 @@ export class AuthState {
     this.accessToken = tokens.access;
     this.refreshToken = tokens.refresh;
     this.isLockedOffline = false;
+    this.loadPreferredBranchFromStorage(user.id);
 
     if (browser) {
       localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(user));
@@ -307,9 +369,15 @@ export class AuthState {
   // Sinkronisasi data sesi & wewenang hak akses terbaru dari database
   async syncUserSession(): Promise<void> {
     if (!browser || !this.user?.id) return;
+    if (isLegacyDummyUser(this.user)) {
+      this.clearSession();
+      return;
+    }
+    if (!networkStore.effectiveOnline) return;
     try {
       const res = await api.auth.me();
       if (res?.success && res.data?.user) {
+        syncRbacOverrides((res.data as any).rbacOverrides);
         const u = res.data.user;
         const customUserPerms = (u.customPermissions || []) as string[];
         const effectivePerms = u.permissions || resolveEffectivePermissions(toCoreRole(u.role), customUserPerms);
@@ -317,7 +385,9 @@ export class AuthState {
         const assignedBranch = u.assignedBranchId || (isAll ? "ALL" : u.branchId);
         const activeUser: ActiveUser = {
           ...this.user,
+          tenantId: u.tenantId || this.user.tenantId,
           fullName: u.fullName || this.user.fullName,
+          email: u.email || this.user.email,
           role: (u.role || this.user.role) as UserRole,
           branchId: u.branchId || this.user.branchId,
           assignedBranchId: assignedBranch,
@@ -330,14 +400,46 @@ export class AuthState {
           access: this.accessToken || `token-${u.id}`,
           refresh: this.refreshToken || `refresh-${u.id}`
         });
+        this.subscriptionInfo = res.data.subscription || null;
       }
-    } catch (_) {
+    } catch (err: any) {
+      if (Number(err?.status) === 401) {
+        this.clearSession();
+      }
       // Abaikan jika offline / server belum aktif
     }
   }
 
-  // Live Database Login via API (Username / Email Self-Domain + Password / PIN)
-  async loginWithApi(identifier: string, secret: string, branchId?: string): Promise<{ success: boolean; error?: string }> {
+  private buildActiveUser(u: any, fallbackPin?: string): ActiveUser {
+    const customPerms = (u.customPermissions || []) as string[];
+    const effectivePerms = u.permissions || resolveEffectivePermissions(toCoreRole(u.role), customPerms);
+    const isAll = !u.branchId || u.branchId === "ALL" || u.assignedBranchId === "ALL";
+    const assignedBranch = u.assignedBranchId || (isAll ? "ALL" : u.branchId);
+    return {
+      id: u.id,
+      username: u.username,
+      fullName: u.fullName,
+      email: u.email || `${u.username}@apoteku.local`,
+      role: u.role as UserRole,
+      tenantId: u.tenantId || tenantStore.current.id || "",
+      branchId: u.branchId || (isAll ? "ALL" : "1"),
+      assignedBranchId: assignedBranch,
+      branchName: u.branchName || (isAll ? "Semua Cabang" : "Cabang Utama"),
+      pin: u.pin || fallbackPin,
+      avatarUrl: u.avatarUrl,
+      isActive: true,
+      customPermissions: customPerms,
+      permissions: effectivePerms
+    };
+  }
+
+  // Live Database Login via API (Email Wajib di Root Domain; Username / Email di Subdomain)
+  async loginWithApi(
+    identifier: string,
+    secret: string,
+    branchId?: string,
+    redirectPath?: string
+  ): Promise<{ success: boolean; error?: string; redirectUrl?: string; fullName?: string }> {
     try {
       const res = await api.auth.login({
         identifier: identifier.trim(),
@@ -346,40 +448,49 @@ export class AuthState {
         branchId
       });
       if (res?.success && res.data?.user) {
+        syncRbacOverrides((res.data as any).rbacOverrides);
         const u = res.data.user;
-        const customPerms = (u.customPermissions || []) as string[];
-        const effectivePerms = u.permissions || resolveEffectivePermissions(toCoreRole(u.role), customPerms);
-        const isAll = !u.branchId || u.branchId === "ALL" || u.assignedBranchId === "ALL";
-        const assignedBranch = u.assignedBranchId || (isAll ? "ALL" : u.branchId);
-        const activeUser: ActiveUser = {
-          id: u.id,
-          username: u.username,
-          fullName: u.fullName,
-          email: u.email || `${u.username}@hafidzfarma.com`,
-          role: u.role as UserRole,
-          tenantId: u.tenantId || "tenant-hafidz-farma",
-          branchId: u.branchId || branchId || (isAll ? "ALL" : "1"),
-          assignedBranchId: assignedBranch,
-          branchName: u.branchName || (isAll ? "Semua Cabang" : "Apotek Hafidz Farma Pusat"),
-          pin: u.pin || (secret.length <= 6 && /^\d+$/.test(secret) ? secret : "123456"),
-          avatarUrl: u.avatarUrl,
-          isActive: true,
-          customPermissions: customPerms,
-          permissions: effectivePerms
-        };
+        const secretPin = /^\d{4,6}$/.test(secret.trim()) ? secret.trim() : undefined;
+        const activeUser = this.buildActiveUser(u, secretPin);
+        const defaultRoute = ROLE_DEFAULT_ROUTES[toCoreRole(u.role)] || "/store";
+        const resolvedRoute = redirectPath
+          ? resolveSafeBillingRedirect(redirectPath, defaultRoute)
+          : defaultRoute;
+
+        // Simpan profil & verifier kredensial ter-hash lokal untuk kebutuhan login offline akun ini
+        if (browser) {
+          void saveRealOfflineAuthProfile(window.location.host, activeUser, secret);
+        }
+
+        // Jika login dilakukan dari root domain (mis. apoteku.id/login atau localhost:5173/login),
+        // alihkan otomatis ke sub.domain/* menggunakan one-time handoff code
+        if (browser && res.data.redirectSubdomain && res.data.handoffCode) {
+          const hostCtx = parseHostContext(window.location.host);
+          if (hostCtx.isRootDomain && !hostCtx.isLocalIp && !hostCtx.isTunnelHost) {
+            const sep = resolvedRoute.includes("?") ? "&" : "?";
+            const targetPath = `${resolvedRoute}${sep}handoff=${encodeURIComponent(res.data.handoffCode)}`;
+            const redirectUrl = buildTenantSubdomainUrl(
+              res.data.redirectSubdomain,
+              targetPath,
+              hostCtx
+            );
+            return { success: true, redirectUrl, fullName: u.fullName };
+          }
+        }
 
         this.setUserSession(activeUser, {
           access: res.data.token || `token-${u.id}`,
           refresh: `refresh-${u.id}`
         });
 
-        return { success: true };
+        return { success: true, fullName: u.fullName };
       }
       return { success: false, error: res?.error || "Gagal masuk" };
     } catch (err: any) {
+      const httpStatus = Number(err?.status || 0);
       const rawMsg = String(err?.message || "");
       // Jika error berasal dari respons HTTP 4xx server, jangan fallback ke offline
-      if (rawMsg.startsWith("API 4")) {
+      if ((httpStatus >= 400 && httpStatus < 500) || rawMsg.startsWith("API 4")) {
         const jsonStart = rawMsg.indexOf("{");
         if (jsonStart !== -1) {
           try {
@@ -388,21 +499,96 @@ export class AuthState {
               return { success: false, error: parsedErr.error };
             }
           } catch {
-            // Gunakan pesan fallback di bawah
+            // Gunakan pesan error di bawah
           }
         }
-        return { success: false, error: "Username atau Password yang dimasukkan salah" };
+        return {
+          success: false,
+          error: rawMsg && !rawMsg.startsWith("API 4") ? rawMsg : "Username atau Password yang dimasukkan salah"
+        };
       }
 
       console.warn("API login unreachable, checking offline credentials", err);
-      // Fallback offline authentication hanya saat server tidak terjangkau (network error)
-      const isSuccess = this.loginWithCredentials(identifier, secret, branchId);
-      if (isSuccess) return { success: true };
-      return { success: false, error: err.message || "Terjadi kesalahan saat masuk" };
+      // Fallback offline authentication hanya untuk akun asli yang sudah pernah login online di perangkat ini
+      const isSuccess = await this.loginWithCredentials(identifier, secret, branchId);
+      if (isSuccess) return { success: true, fullName: this.user?.fullName };
+      return {
+        success: false,
+        error:
+          "Server tidak dapat dijangkau. Masuk saat offline hanya tersedia untuk akun yang sudah pernah login online di perangkat ini."
+      };
     }
   }
 
-  // Register new user (Pengguna pertama otomatis SUPERADMIN / Level Teratas)
+  // Tukar one-time handoff code dari root domain menjadi sesi aktif di subdomain tenant
+  async exchangeHandoff(code: string): Promise<{ success: boolean; supportMode?: any; error?: string }> {
+    try {
+      const res = await api.auth.exchangeHandoff(code);
+      if (res?.success && res.data?.user) {
+        syncRbacOverrides((res.data as any).rbacOverrides);
+        const u = res.data.user;
+        const activeUser = this.buildActiveUser(u);
+        const accessToken = res.data.token || `token-${u.id}`;
+        const supportModeData = (res.data as any).supportMode ?? null;
+
+        if (supportModeData && typeof sessionStorage !== "undefined") {
+          // Isolasi sesi Support Mode di sessionStorage per-tab agar sesi SUPERADMIN di localStorage & tab lain tidak tertimpa
+          sessionStorage.setItem("apoteku_support_mode", JSON.stringify(supportModeData));
+          sessionStorage.setItem("apoteku_support_user", JSON.stringify(activeUser));
+          sessionStorage.setItem("apoteku_support_token", accessToken);
+          this.user = activeUser;
+          this.accessToken = accessToken;
+          this.refreshToken = `refresh-${u.id}`;
+          this.isLockedOffline = false;
+          this.loadPreferredBranchFromStorage(activeUser.id);
+        } else {
+          if (typeof sessionStorage !== "undefined") {
+            sessionStorage.removeItem("apoteku_support_mode");
+            sessionStorage.removeItem("apoteku_support_user");
+            sessionStorage.removeItem("apoteku_support_token");
+          }
+          this.setUserSession(activeUser, {
+            access: accessToken,
+            refresh: `refresh-${u.id}`
+          });
+        }
+        return { success: true, supportMode: supportModeData };
+      }
+      return { success: false, error: res?.error || "Sesi pengalihan tidak valid" };
+    } catch (err: any) {
+      return { success: false, error: err?.message || "Gagal menukar sesi pengalihan" };
+    }
+  }
+
+  getSupportMode(): { actorUserId: string; actorName: string; tenantName: string; returnUrl?: string } | null {
+    if (typeof sessionStorage === "undefined") return null;
+    try {
+      const raw = sessionStorage.getItem("apoteku_support_mode");
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  clearSupportMode() {
+    if (typeof sessionStorage !== "undefined") {
+      sessionStorage.removeItem("apoteku_support_mode");
+      sessionStorage.removeItem("apoteku_support_user");
+      sessionStorage.removeItem("apoteku_support_token");
+    }
+    if (browser) {
+      try {
+        const storedUser = localStorage.getItem(STORAGE_KEY_USER);
+        const storedToken = localStorage.getItem(STORAGE_KEY_TOKEN);
+        this.user = storedUser ? JSON.parse(storedUser) : null;
+        this.accessToken = storedToken || null;
+      } catch {
+        this.user = null;
+      }
+    }
+  }
+
+  // Register new user (Pengguna pertama pada tenant otomatis OWNER)
   async register(payload: {
     fullName: string;
     username: string;
@@ -425,10 +611,10 @@ export class AuthState {
           fullName: u.fullName,
           email: u.email || `${u.username}@apoteku.local`,
           role: u.role as UserRole,
-          tenantId: u.tenantId || "tenant-hafidz-farma",
+          tenantId: u.tenantId || tenantStore.current.id || "",
           branchId: u.branchId || (isAll ? "ALL" : "1"),
           assignedBranchId: assignedBranch,
-          branchName: u.branchName || (isAll ? "Semua Cabang" : (tenantStore.current.name ? `${tenantStore.current.name} Pusat` : "Apotek Hafidz Farma Pusat")),
+          branchName: u.branchName || (isAll ? "Semua Cabang" : (tenantStore.current.name ? `${tenantStore.current.name} Pusat` : "Cabang Pusat")),
           pin: payload.pin,
           isActive: true,
           customPermissions: u.customPermissions || [],
@@ -452,76 +638,245 @@ export class AuthState {
     }
   }
 
-  // Fast PIN login (POS & Quick Switcher)
-  loginWithPin(pin: string, branchId?: string): boolean {
+  // Fast PIN unlock hanya untuk user yang sedang aktif
+  loginWithPin(pin: string): boolean {
     const p = pin.trim();
-    if (this.user && this.user.pin === p) {
+    if (this.user && this.user.pin && this.user.pin === p) {
       this.isLockedOffline = false;
       return true;
     }
-
-    // Role-based PIN quick access
-    const rolePinMap: Record<string, { role: UserRole; name: string; username: string }> = {
-      "123456": { role: "SUPERADMIN", name: "Darajat Rahmatulloh", username: "superadmin" },
-      "888888": { role: "OWNER", name: "H. Arief Rahman, M.M.", username: "owner" },
-      "112233": { role: "PHARMACIST", name: "apt. Ghina Nadhifah, S.Farm.", username: "apoteker" },
-      "654321": { role: "CASHIER", name: "Nida Farida", username: "kasir" },
-      "777777": { role: "INVENTORY", name: "Tita Nurrohmat", username: "gudang" },
-      "999999": { role: "FINANCE", name: "Dewi Rahmawati", username: "keuangan" }
-    };
-
-    if (rolePinMap[p]) {
-      const match = rolePinMap[p];
-      const isSuperOrOwner = match.role === "SUPERADMIN" || match.role === "OWNER";
-      this.setUserSession({
-        id: `usr-${match.username}`,
-        username: match.username,
-        fullName: match.name,
-        email: `${match.username}@hafidzfarma.com`,
-        role: match.role,
-        tenantId: "tenant-hafidz-farma",
-        branchId: branchId || (isSuperOrOwner ? "ALL" : "1"),
-        assignedBranchId: isSuperOrOwner ? "ALL" : (branchId || "1"),
-        branchName: isSuperOrOwner && (!branchId || branchId === "ALL")
-          ? "Semua Cabang"
-          : (tenantStore.current.name ? `${tenantStore.current.name} Pusat` : "Apotek Hafidz Farma Pusat"),
-        pin: p,
-        isActive: true,
-        customPermissions: [],
-        permissions: resolveEffectivePermissions(toCoreRole(match.role), [])
-      });
-      return true;
-    }
-
     return false;
   }
 
-  loginWithCredentials(
+  async loginWithCredentials(
     identifier: string,
     secret: string,
     branchId?: string
-  ): boolean {
-    const idTrim = identifier.toLowerCase().trim();
-    const secTrim = secret.trim();
+  ): Promise<boolean> {
+    if (!browser) return false;
+    const cachedUser = await verifyOfflineCredential(
+      window.location.host,
+      identifier,
+      secret
+    );
+    if (!cachedUser) return false;
 
-    return this.loginWithPin(secTrim, branchId);
+    const isSuperOrOwner = cachedUser.role === "SUPERADMIN" || cachedUser.role === "OWNER";
+    const resolvedBranchId = isSuperOrOwner && branchId ? branchId : cachedUser.branchId;
+    const sessionUser: ActiveUser = {
+      ...cachedUser,
+      branchId: resolvedBranchId,
+      pin: /^\d{4,6}$/.test(secret.trim()) ? secret.trim() : cachedUser.pin
+    };
+    this.setUserSession(sessionUser, {
+      access: `offline-${cachedUser.id}`,
+      refresh: `refresh-${cachedUser.id}`
+    });
+    return true;
+  }
+
+  private getBranchStorageKey(userId?: string): string {
+    return `${STORAGE_KEY_BRANCH_PREFIX}${userId || this.user?.id || "anon"}`;
+  }
+
+  private loadPreferredBranchFromStorage(userId?: string) {
+    if (!browser) return;
+    try {
+      const raw = localStorage.getItem(this.getBranchStorageKey(userId));
+      if (!raw) {
+        this.preferredBranchId = "";
+        this.preferredBranchName = "";
+        this.preferredAnalyticsBranchId = "";
+        return;
+      }
+      const parsed = JSON.parse(raw) as Partial<PreferredBranchState>;
+      this.preferredBranchId =
+        parsed.branchId && parsed.branchId !== "ALL" && parsed.branchId !== "1"
+          ? String(parsed.branchId)
+          : "";
+      this.preferredBranchName = parsed.branchName ? String(parsed.branchName) : "";
+      this.preferredAnalyticsBranchId = parsed.analyticsBranchId
+        ? String(parsed.analyticsBranchId)
+        : this.preferredBranchId;
+    } catch {
+      this.preferredBranchId = "";
+      this.preferredBranchName = "";
+      this.preferredAnalyticsBranchId = "";
+    }
+  }
+
+  /**
+   * Simpan pilihan cabang aktif pengguna (khusus role multi-cabang seperti Superadmin / Owner)
+   * ke localStorage agar otomatis diikuti di seluruh halaman & tab lain.
+   */
+  setPreferredBranch(branchId: string, branchName?: string) {
+    if (!this.canSelectBranch) return;
+    const cleanId = (branchId || "").trim();
+    if (!cleanId || cleanId === "1") return;
+
+    if (cleanId === "ALL") {
+      this.preferredAnalyticsBranchId = "ALL";
+    } else {
+      this.preferredBranchId = cleanId;
+      if (branchName) {
+        this.preferredBranchName = branchName;
+      }
+      this.preferredAnalyticsBranchId = cleanId;
+    }
+
+    if (browser) {
+      try {
+        const payload: PreferredBranchState = {
+          branchId: this.preferredBranchId,
+          branchName: this.preferredBranchName || undefined,
+          analyticsBranchId: this.preferredAnalyticsBranchId || this.preferredBranchId || "ALL"
+        };
+        localStorage.setItem(this.getBranchStorageKey(), JSON.stringify(payload));
+        if (this.preferredBranchId) {
+          localStorage.setItem("apoteku_pos_active_branch", this.preferredBranchId);
+        }
+      } catch (_) {}
+
+      this.broadcast({
+        type: "AUTH_BRANCH_CHANGED",
+        branchId: this.preferredBranchId || undefined,
+        branchName: this.preferredBranchName || undefined,
+        analyticsBranchId: this.preferredAnalyticsBranchId || undefined
+      });
+    }
+  }
+
+  /**
+   * Nilai awal cabang sebelum daftar branches selesai dimuat dari API.
+   */
+  getInitialBranchId(options?: { allowAll?: boolean; fallback?: string }): string {
+    const allowAll = Boolean(options?.allowAll);
+    const fallback = options?.fallback ?? (allowAll ? "ALL" : "1");
+
+    if (!this.canSelectBranch) {
+      const assigned = this.user?.assignedBranchId || this.user?.branchId;
+      return assigned && assigned !== "ALL" ? assigned : fallback;
+    }
+
+    if (allowAll) {
+      return this.preferredAnalyticsBranchId || this.preferredBranchId || "ALL";
+    }
+
+    if (this.preferredBranchId) return this.preferredBranchId;
+    if (this.user?.branchId && this.user.branchId !== "ALL" && this.user.branchId !== "1") {
+      return this.user.branchId;
+    }
+    return fallback;
+  }
+
+  /**
+   * Resolusi deterministik cabang aktif setelah daftar branches tersedia dari API.
+   */
+  resolveBranchSelection<T extends { id: string; code?: string; name?: string }>(
+    branches: T[],
+    options?: { allowAll?: boolean; urlBranchId?: string | null; currentBranchId?: string | null }
+  ): { branchId: string; branchName: string; branch: T | null } {
+    const allowAll = Boolean(options?.allowAll);
+    if (!branches || branches.length === 0) {
+      return {
+        branchId: this.getInitialBranchId({ allowAll }),
+        branchName: this.preferredBranchName || this.user?.branchName || "",
+        branch: null
+      };
+    }
+
+    const findBranch = (candidate?: string | null): T | undefined => {
+      if (!candidate || candidate === "ALL") return undefined;
+      return branches.find(
+        (b) => b.id === candidate || b.code === candidate || b.code === `HF${candidate}`
+      );
+    };
+
+    // Staf cabang tunggal: selalu dikunci ke cabang penugasan
+    if (!this.canSelectBranch) {
+      const matched =
+        findBranch(this.user?.assignedBranchId) ||
+        findBranch(this.user?.branchId) ||
+        branches[0];
+      return {
+        branchId: matched.id,
+        branchName: matched.name || this.user?.branchName || "",
+        branch: matched
+      };
+    }
+
+    // Multi-cabang (Superadmin / Owner / ALL)
+    // 1. Override opsional dari query param URL (misal QR Code /stok/opname?branch_id=...)
+    if (options?.urlBranchId) {
+      const matchedUrl = findBranch(options.urlBranchId);
+      if (matchedUrl) {
+        return {
+          branchId: matchedUrl.id,
+          branchName: matchedUrl.name || "",
+          branch: matchedUrl
+        };
+      }
+    }
+
+    // 2. Halaman monitoring/laporan yang mendukung "ALL"
+    if (allowAll) {
+      if (this.preferredAnalyticsBranchId === "ALL") {
+        return { branchId: "ALL", branchName: "Semua Cabang Apotek", branch: null };
+      }
+      const matchedAnalytics = findBranch(this.preferredAnalyticsBranchId);
+      if (matchedAnalytics) {
+        return {
+          branchId: matchedAnalytics.id,
+          branchName: matchedAnalytics.name || "",
+          branch: matchedAnalytics
+        };
+      }
+      const matchedPreferred = findBranch(this.preferredBranchId);
+      if (matchedPreferred) {
+        return {
+          branchId: matchedPreferred.id,
+          branchName: matchedPreferred.name || "",
+          branch: matchedPreferred
+        };
+      }
+      return { branchId: "ALL", branchName: "Semua Cabang Apotek", branch: null };
+    }
+
+    // 3. Halaman operasional wajib 1 cabang (Stok, Stok Opname, POS)
+    const matchedPreferred = findBranch(this.preferredBranchId);
+    if (matchedPreferred) {
+      return {
+        branchId: matchedPreferred.id,
+        branchName: matchedPreferred.name || "",
+        branch: matchedPreferred
+      };
+    }
+
+    const matchedCurrent =
+      options?.currentBranchId && options.currentBranchId !== "1" && options.currentBranchId !== "ALL"
+        ? findBranch(options.currentBranchId)
+        : undefined;
+    if (matchedCurrent) {
+      this.setPreferredBranch(matchedCurrent.id, matchedCurrent.name);
+      return {
+        branchId: matchedCurrent.id,
+        branchName: matchedCurrent.name || "",
+        branch: matchedCurrent
+      };
+    }
+
+    const fallbackBranch = branches[0];
+    this.setPreferredBranch(fallbackBranch.id, fallbackBranch.name);
+    return {
+      branchId: fallbackBranch.id,
+      branchName: fallbackBranch.name || "",
+      branch: fallbackBranch
+    };
   }
 
   switchBranch(branchId: string, branchName?: string) {
     if (!this.user) return;
-    this.user = {
-      ...this.user,
-      branchId,
-      branchName: branchName || this.user.branchName
-    };
-    if (browser) {
-      localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(this.user));
-      this.broadcast({
-        type: "AUTH_BRANCH_CHANGED",
-        branchId,
-        branchName: this.user.branchName
-      });
-    }
+    this.setPreferredBranch(branchId, branchName);
   }
 
   lockScreen() {
@@ -561,17 +916,17 @@ export class AuthState {
       return { success: false, error: res?.error || "Password yang dimasukkan tidak sesuai" };
     } catch (err: any) {
       console.warn("Verify password online failed, trying offline check:", err);
-      if (this.user) {
-        const expectedPin = (this.user.pin || "123456").trim();
-        if (trimmed === expectedPin || trimmed === "123456") {
+      if (this.user && browser) {
+        const matchedOffline =
+          (this.user.pin && trimmed === this.user.pin.trim()) ||
+          (await verifyOfflineSecretForUserId(window.location.host, this.user.id, trimmed));
+        if (matchedOffline) {
           this.isLockedOffline = false;
-          if (browser) {
-            localStorage.removeItem(STORAGE_KEY_LOCKED);
-            this.broadcast({
-              type: "AUTH_LOCK_STATE",
-              isLocked: false
-            });
-          }
+          localStorage.removeItem(STORAGE_KEY_LOCKED);
+          this.broadcast({
+            type: "AUTH_LOCK_STATE",
+            isLocked: false
+          });
           return { success: true };
         }
       }
@@ -580,8 +935,7 @@ export class AuthState {
   }
 
   unlockWithPin(pin: string): boolean {
-    const expectedPin = (this.user?.pin || "123456").trim();
-    if (this.user && expectedPin === pin.trim()) {
+    if (this.user && this.user.pin && this.user.pin.trim() === pin.trim()) {
       this.isLockedOffline = false;
       if (browser) {
         localStorage.removeItem(STORAGE_KEY_LOCKED);
@@ -596,19 +950,34 @@ export class AuthState {
   }
 
   clearSession() {
+    const prevTenantId = this.user?.tenantId;
     this.user = null;
     this.accessToken = null;
     this.refreshToken = null;
     this.isLockedOffline = false;
+    this.preferredBranchId = "";
+    this.preferredBranchName = "";
+    this.preferredAnalyticsBranchId = "";
 
     if (browser) {
       localStorage.removeItem(STORAGE_KEY_USER);
       localStorage.removeItem(STORAGE_KEY_TOKEN);
       localStorage.removeItem(STORAGE_KEY_LOCKED);
+      void clearTenantReadSnapshots(prevTenantId);
       this.broadcast({
         type: "AUTH_LOGOUT"
       });
     }
+  }
+
+  /**
+   * Sumber tunggal izin kustom aktif (dipakai konsisten di Sidebar, Route Guard, dan authStore.can)
+   */
+  get activeCustomPermissions(): string[] | undefined {
+    if (!this.user) return undefined;
+    return Array.isArray(this.user.customPermissions)
+      ? this.user.customPermissions
+      : this.user.permissions;
   }
 
   /**
@@ -617,10 +986,7 @@ export class AuthState {
   can(permission: PermissionKey): boolean {
     if (!this.user) return false;
     const role = (this.user.role === "INVENTORY_STAFF" ? "INVENTORY" : this.user.role) as CoreUserRole;
-    const perms = Array.isArray(this.user.customPermissions) && this.user.customPermissions.length > 0
-      ? this.user.customPermissions
-      : this.user.permissions;
-    return hasPermission(role, permission, perms);
+    return hasPermission(role, permission, this.activeCustomPermissions);
   }
 
   /**
@@ -629,10 +995,7 @@ export class AuthState {
   canAny(permissions: PermissionKey[]): boolean {
     if (!this.user) return false;
     const role = (this.user.role === "INVENTORY_STAFF" ? "INVENTORY" : this.user.role) as CoreUserRole;
-    const perms = Array.isArray(this.user.customPermissions) && this.user.customPermissions.length > 0
-      ? this.user.customPermissions
-      : this.user.permissions;
-    return hasAnyPermission(role, permissions, perms);
+    return hasAnyPermission(role, permissions, this.activeCustomPermissions);
   }
 
   /**
@@ -641,7 +1004,7 @@ export class AuthState {
   getDefaultRoute(): string {
     if (!this.user) return "/login";
     const role = (this.user.role === "INVENTORY_STAFF" ? "INVENTORY" : this.user.role) as CoreUserRole;
-    return ROLE_DEFAULT_ROUTES[role] || "/";
+    return ROLE_DEFAULT_ROUTES[role] || "/store";
   }
 }
 

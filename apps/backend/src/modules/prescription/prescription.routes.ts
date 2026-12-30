@@ -2,9 +2,10 @@ import { Elysia, t } from "elysia";
 import { prescriptionService } from "./prescription.service.js";
 
 export const prescriptionRoutes = new Elysia({ prefix: "/api/prescriptions" })
-  .derive(({ headers }) => {
-    const tenantId = (headers["x-tenant-id"] as string) || undefined;
-    const branchId = (headers["x-branch-id"] as string) || undefined;
+  .derive((ctx: any) => {
+    const tenantId = ctx.tenant?.tenantId || (ctx.headers?.["x-tenant-id"] as string) || undefined;
+    const assignedBranchId = ctx.tenant?.assignedBranchId || null;
+    const branchId = assignedBranchId || (ctx.headers?.["x-branch-id"] as string) || undefined;
     return { tenantId, branchId };
   })
   // 1. GET ALL PRESCRIPTIONS

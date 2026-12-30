@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { alertStore, type AlertType } from "$lib/stores/alertStore.svelte";
   import {
     ShieldAlert,
@@ -20,7 +21,8 @@
           confirmBtn: "bg-red-600 hover:bg-red-700 text-white focus:ring-red-400 shadow-red-200",
           border: "border-red-400/30",
           accentLine: "bg-red-500",
-          headerTitle: "Peringatan Transaksi Ditolak"
+          headerTitle: "Peringatan Transaksi Ditolak",
+          shortTitle: "Peringatan"
         };
       case "warning":
         return {
@@ -30,7 +32,8 @@
           confirmBtn: "bg-amber-500 hover:bg-amber-600 text-white focus:ring-amber-400 shadow-amber-200",
           border: "border-amber-400/30",
           accentLine: "bg-amber-500",
-          headerTitle: "Perhatian & Konfirmasi"
+          headerTitle: "Perhatian & Konfirmasi",
+          shortTitle: "Perhatian"
         };
       case "success":
         return {
@@ -40,7 +43,8 @@
           confirmBtn: "bg-emerald-600 hover:bg-emerald-700 text-white focus:ring-emerald-400 shadow-emerald-200",
           border: "border-emerald-400/30",
           accentLine: "bg-emerald-500",
-          headerTitle: "Berhasil"
+          headerTitle: "Berhasil",
+          shortTitle: "Berhasil"
         };
       case "info":
       default:
@@ -51,12 +55,14 @@
           confirmBtn: "bg-brand-blue-700 hover:bg-brand-blue-800 text-white focus:ring-blue-400 shadow-blue-200",
           border: "border-blue-400/30",
           accentLine: "bg-blue-500",
-          headerTitle: "Informasi Sistem"
+          headerTitle: "Informasi Sistem",
+          shortTitle: "Informasi"
         };
     }
   }
 
   let activeBtnIndex = $state(0);
+  let promptInputEl = $state<HTMLInputElement | null>(null);
 
   function getDialogButtons() {
     const dlg = alertStore.currentDialog;
@@ -80,19 +86,43 @@
   }
 
   $effect(() => {
-    if (alertStore.currentDialog) {
+    const dlg = alertStore.currentDialog;
+    if (dlg) {
       const btns = getDialogButtons();
       activeBtnIndex = btns.length - 1;
+      if (dlg.isPrompt) {
+        tick().then(() => {
+          if (promptInputEl) {
+            promptInputEl.focus();
+            promptInputEl.select();
+          }
+        });
+      }
     }
   });
 
   function handleKeydown(e: KeyboardEvent) {
-    if (!alertStore.currentDialog) return;
+    const dlg = alertStore.currentDialog;
+    if (!dlg) return;
 
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       alertStore.closeDialog(false);
+      return;
+    }
+
+    const isInputFocused =
+      dlg.isPrompt &&
+      document.activeElement &&
+      (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA");
+
+    if (isInputFocused) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        alertStore.closeDialog(true);
+      }
       return;
     }
 
@@ -126,33 +156,34 @@
   {@const confirmIdx = (dlg.isConfirm ? 1 : 0) + (dlg.actionButton ? 1 : 0)}
 
   <div
-    class="fixed inset-0 z-[9999] flex items-center justify-center p-4 glass-backdrop animate-fade-in"
+    class="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto glass-backdrop animate-fade-in"
     role="dialog"
     aria-modal="true"
   >
     <!-- MODAL CARD CONTAINER WITH FROSTED GLASS -->
     <div
-      class="glass-modal-card rounded-3xl max-w-md w-full overflow-hidden transform transition-all animate-scale-up"
+      class="glass-modal-card rounded-2xl sm:rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto my-auto transform transition-all animate-scale-up"
     >
       <!-- TOP ACCENT COLOR BAR -->
-      <div class="h-2 w-full {cfg.accentLine}"></div>
+      <div class="h-1.5 sm:h-2 w-full {cfg.accentLine}"></div>
 
-      <div class="p-6">
+      <div class="p-4 sm:p-6">
         <!-- ICON & HEADER -->
-        <div class="flex items-start justify-between gap-3 mb-4">
-          <div class="flex items-center gap-3">
+        <div class="flex items-start justify-between gap-2.5 sm:gap-3 mb-3.5 sm:mb-4">
+          <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             <div
-              class="w-12 h-12 rounded-2xl flex items-center justify-center border {cfg.iconBg} shadow-inner"
+              class="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl flex items-center justify-center border shrink-0 {cfg.iconBg} shadow-inner"
             >
-              <IconComponent class="w-6 h-6" />
+              <IconComponent class="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
+            <div class="min-w-0">
               <span
-                class="inline-block text-[10px] font-black tracking-wider uppercase px-2 py-0.5 rounded-md mb-1 {cfg.badgeBg}"
+                class="inline-block text-[9px] sm:text-[10px] font-black tracking-wider uppercase px-2 py-0.5 rounded-md mb-1 {cfg.badgeBg}"
               >
-                {cfg.headerTitle}
+                <span class="sm:hidden">{cfg.shortTitle}</span>
+                <span class="hidden sm:inline">{cfg.headerTitle}</span>
               </span>
-              <h3 class="text-base font-black text-slate-900 leading-snug">
+              <h3 class="text-sm sm:text-base font-black text-slate-900 leading-snug break-words">
                 {dlg.title}
               </h3>
             </div>
@@ -162,23 +193,23 @@
             <button
               type="button"
               onclick={() => alertStore.closeDialog(false)}
-              class="p-1 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-white/60 transition-colors"
+              class="p-1 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-white/60 transition-colors shrink-0"
               aria-label="Tutup"
             >
-              <X class="w-5 h-5" />
+              <X class="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           {/if}
         </div>
 
         <!-- MAIN MESSAGE BODY -->
-        <p class="text-sm text-slate-600 leading-relaxed font-normal mb-4">
+        <p class="text-xs sm:text-sm text-slate-600 leading-relaxed font-normal mb-4 break-words">
           {dlg.message}
         </p>
 
         <!-- OPTIONAL DETAILS BOX -->
         {#if dlg.details}
           <div
-            class="mb-5 p-3.5 bg-white/70 border border-slate-200/80 rounded-2xl text-xs text-slate-700 space-y-1.5 shadow-xs"
+            class="mb-4 sm:mb-5 p-3 sm:p-3.5 bg-white/70 border border-slate-200/80 rounded-xl sm:rounded-2xl text-[11px] sm:text-xs text-slate-700 space-y-1.5 shadow-xs max-h-40 sm:max-h-56 overflow-y-auto break-words"
           >
             {#if Array.isArray(dlg.details)}
               <div class="font-bold text-slate-800 mb-1">Rincian Kendala:</div>
@@ -193,8 +224,27 @@
           </div>
         {/if}
 
+        <!-- OPTIONAL PROMPT INPUT -->
+        {#if dlg.isPrompt}
+          <div class="mb-4 sm:mb-5 space-y-1.5">
+            {#if dlg.inputLabel}
+              <label for="alert-prompt-input" class="block text-xs font-bold text-slate-700">
+                {dlg.inputLabel}
+              </label>
+            {/if}
+            <input
+              id="alert-prompt-input"
+              bind:this={promptInputEl}
+              type="text"
+              bind:value={dlg.inputValue}
+              placeholder={dlg.inputPlaceholder || "Ketik catatan..."}
+              class="w-full px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl bg-white/90 border border-slate-300 focus:border-brand-blue-500 focus:ring-2 focus:ring-brand-blue-200 text-xs font-medium text-slate-900 placeholder-slate-400 outline-none transition-all shadow-xs"
+            />
+          </div>
+        {/if}
+
         <!-- BUTTONS ROW -->
-        <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-2">
+        <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-2.5 pt-1.5 sm:pt-2">
           {#if dlg.isConfirm}
             <button
               type="button"
@@ -225,8 +275,9 @@
           <!-- CONFIRM / OK BUTTON -->
           <button
             type="button"
+            disabled={Boolean(dlg.isPrompt && dlg.inputRequired && !(dlg.inputValue || "").trim())}
             onclick={() => alertStore.closeDialog(true)}
-            class="px-5 py-2.5 rounded-xl text-xs font-bold shadow-md transition-all focus:outline-none focus:ring-2 {cfg.confirmBtn} {activeBtnIndex === confirmIdx ? 'ring-2 ring-offset-2 ring-blue-500 scale-102' : ''} {dlg.confirmClass || ''}"
+            class="px-5 py-2.5 rounded-xl text-xs font-bold shadow-md transition-all focus:outline-none focus:ring-2 disabled:opacity-50 disabled:cursor-not-allowed {cfg.confirmBtn} {activeBtnIndex === confirmIdx ? 'ring-2 ring-offset-2 ring-blue-500 scale-102' : ''} {dlg.confirmClass || ''}"
           >
             {dlg.confirmText}
           </button>
@@ -238,13 +289,13 @@
 
 <!-- 2. TOAST NOTIFICATION CONTAINER (AUTHENTIC GLASSMORPHISM WITH FROSTED BLUR & FADEOUT) -->
 {#if alertStore.toasts.length > 0}
-  <div class="fixed top-5 right-5 z-[10000] flex flex-col gap-3 pointer-events-none max-w-sm w-full">
+  <div class="fixed top-3 inset-x-3 sm:top-5 sm:right-5 sm:left-auto z-[10000] flex flex-col gap-2 sm:gap-3 pointer-events-none sm:max-w-sm sm:w-full">
     {#each alertStore.toasts as toast (toast.id)}
       {@const tCfg = getTypeConfig(toast.type)}
       {@const isDark = toast.variant === "glass-dark"}
 
       <div
-        class="pointer-events-auto rounded-2xl p-3.5 flex items-start gap-3 transition-all duration-300 relative overflow-hidden {isDark
+        class="pointer-events-auto rounded-xl sm:rounded-2xl p-3 sm:p-3.5 flex items-start gap-2.5 sm:gap-3 transition-all duration-300 relative overflow-hidden {isDark
           ? 'glass-dark-card'
           : 'glass-light-card'} {toast.isExiting
           ? 'opacity-0 -translate-y-3 scale-95 pointer-events-none'
@@ -253,7 +304,7 @@
       >
         <!-- FROSTED GLASS ICON PILL -->
         <div
-          class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border {isDark
+          class="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0 border {isDark
             ? 'glass-icon-dark'
             : tCfg.iconBg}"
         >
@@ -265,10 +316,10 @@
           {/if}
         </div>
 
-        <div class="flex-1 min-w-0 pr-1">
+        <div class="flex-1 min-w-0 pr-0.5 sm:pr-1">
           {#if toast.title}
             <h4
-              class="text-xs font-bold leading-tight mb-0.5 tracking-tight {isDark
+              class="text-xs font-bold leading-tight mb-0.5 tracking-tight truncate {isDark
                 ? 'text-white'
                 : 'text-slate-900'}"
             >
@@ -276,7 +327,7 @@
             </h4>
           {/if}
           <p
-            class="text-xs leading-snug {isDark
+            class="text-[11px] sm:text-xs leading-snug line-clamp-3 sm:line-clamp-none break-words {isDark
               ? 'text-slate-200/90'
               : 'text-slate-600'}"
           >

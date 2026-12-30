@@ -1,4 +1,10 @@
-{$SITE_ADDRESS::80} {
+{
+	on_demand_tls {
+		ask http://backend:3001/internal/caddy-allow
+	}
+}
+
+(app_proxy) {
 	encode zstd gzip
 
 	# Backend API, media uploads, healthcheck, and Swagger docs
@@ -22,4 +28,22 @@
 	handle {
 		reverse_proxy web:3000
 	}
+}
+
+# Primary root domain (pre-provisioned HTTPS)
+{$SITE_ADDRESS:apoteku.id} {
+	import app_proxy
+}
+
+# Dynamic HTTPS for all wildcard subdomains (*.apoteku.id) via On-Demand TLS
+https:// {
+	tls {
+		on_demand
+	}
+	import app_proxy
+}
+
+# Keep direct IP / localhost HTTP working for CI healthcheck & legacy IP bookmarks
+http://127.0.0.1, http://localhost, http://139.190.110.21 {
+	import app_proxy
 }

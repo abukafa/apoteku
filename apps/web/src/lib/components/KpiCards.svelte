@@ -74,7 +74,7 @@
       <div class="text-lg sm:text-xl font-black text-slate-900 mt-0.5 tracking-tight">
         {lowStockCount}
       </div>
-      <a href="/stok" class="text-[11px] font-bold text-[#df1c2d] flex items-center gap-1 mt-1 hover:underline">
+      <a href="/store/stok" class="text-[11px] font-bold text-[#df1c2d] flex items-center gap-1 mt-1 hover:underline">
         <AlertTriangle class="w-3.5 h-3.5" />
         <span>Lihat Detail</span>
       </a>

@@ -56,6 +56,11 @@
     return String(value);
   }
 
+  export function isPrescriptionReceipt(data: Pick<ThermalReceiptData, "priceTier">): boolean {
+    const tier = String(data?.priceTier || "").trim().toUpperCase();
+    return tier === "RESEP" || tier === "PRESCRIPTION";
+  }
+
   export function formatThermalRupiah(amount: number | string | null | undefined): string {
     const n = Math.round(Number(amount || 0));
     const abs = Math.abs(n).toLocaleString("id-ID");
@@ -67,18 +72,18 @@
     const items: ThermalReceiptItem[] = (p.items || [])
       .filter((item: any) => !item.isVoided && Number(item.quantity ?? item.qty ?? 0) > 0)
       .map((item: any) => ({
-      name: item.name || "Obat",
-      unit: item.selectedUnit || item.unit || "",
-      quantity: Number(item.quantity || 0),
-      unitPrice: Number(item.unitPrice || 0),
-      subtotal: Number(item.subtotal || 0),
-      batches: Array.isArray(item.batches)
-        ? item.batches.map((b: any) => ({
-            batchNumber: b.batchNumber || "-",
-            expiryDate: b.expiryDate || "-"
-          }))
-        : []
-    }));
+        name: item.name || "Obat",
+        unit: item.selectedUnit || item.unit || "",
+        quantity: Number(item.quantity || 0),
+        unitPrice: Number(item.unitPrice || 0),
+        subtotal: Number(item.subtotal || 0),
+        batches: Array.isArray(item.batches)
+          ? item.batches.map((b: any) => ({
+              batchNumber: b.batchNumber || "-",
+              expiryDate: b.expiryDate || "-"
+            }))
+          : []
+      }));
 
     const primaryPharmacist = Array.isArray(branch?.pharmacistName)
       ? (branch.pharmacistName[0] || "")
@@ -95,11 +100,8 @@
       transactionTime: result?.transactionTime || new Date().toISOString(),
       cashierName: p.cashierName || "Kasir Utama",
       customerName: p.customerName || "Umum",
-      priceTier: p.items?.[0]?.priceTier?.toUpperCase() || "UMUM",
-      patientName:
-        p.patientName && p.patientName !== p.customerName && p.patientName !== "Pasien Umum"
-          ? p.patientName
-          : null,
+      priceTier: (p.customerType || p.items?.[0]?.priceTier || "UMUM").toUpperCase(),
+      patientName: p.patientName || null,
       doctorName: p.doctorName || null,
       paymentMethod: p.paymentMethod || "CASH",
       items,
@@ -124,15 +126,15 @@
     const items: ThermalReceiptItem[] = (trx?.items || [])
       .filter((item: any) => !item.isVoided && Number(item.qty ?? item.quantity ?? 0) > 0)
       .map((item: any) => ({
-      name: item.productName || item.name || "Obat",
-      unit: item.unit || item.unitName || "",
-      quantity: Number(item.qty ?? item.quantity ?? 0),
-      unitPrice: Number(item.price ?? item.unitPrice ?? 0),
-      subtotal: Number(item.subtotal ?? 0),
-      batches: item.batchNo
-        ? [{ batchNumber: item.batchNo, expiryDate: item.expDate || "-" }]
-        : []
-    }));
+        name: item.productName || item.name || "Obat",
+        unit: item.unit || item.unitName || "",
+        quantity: Number(item.qty ?? item.quantity ?? 0),
+        unitPrice: Number(item.price ?? item.unitPrice ?? 0),
+        subtotal: Number(item.subtotal ?? 0),
+        batches: item.batchNo
+          ? [{ batchNumber: item.batchNo, expiryDate: item.expDate || "-" }]
+          : []
+      }));
 
     const activeSubtotal = items.reduce((acc, it) => acc + it.subtotal, 0);
     const hasVoided = (trx?.items || []).some((it: any) => it.isVoided);
@@ -145,7 +147,12 @@
       subtotal = activeSubtotal;
       const taxRate = Number(trx?.taxPercent || 11);
       taxAmount = taxRate > 0 ? Math.round(activeSubtotal * (taxRate / 100)) : 0;
-      const rawTotal = activeSubtotal - Number(trx?.discountAmount || 0) + taxAmount + Number(trx?.tuslahAmount || 0) + Number(trx?.embalaseAmount || 0);
+      const rawTotal =
+        activeSubtotal -
+        Number(trx?.discountAmount || 0) +
+        taxAmount +
+        Number(trx?.tuslahAmount || 0) +
+        Number(trx?.embalaseAmount || 0);
       grandTotal = Math.round(rawTotal / 100) * 100;
       paidAmount = grandTotal;
     }
@@ -213,12 +220,19 @@
 
   interface Props {
     receipt: ThermalReceiptData | null;
+    /**
+     * "print" (default): lembar cetak tersembunyi di-portal ke <body> untuk window.print().
+     * "preview": kartu preview kertas struk interaktif di layar (mis. Modal Struk / Tab Printer).
+     */
+    mode?: "print" | "preview";
+    /** Lebar kertas untuk mode preview ("58mm" | "80mm", default "80mm") */
+    paperWidth?: "58mm" | "80mm";
   }
 
-  let { receipt }: Props = $props();
+  let { receipt, mode = "print", paperWidth = "80mm" }: Props = $props();
 
   $effect(() => {
-    if (typeof document === "undefined" || !receipt) return;
+    if (typeof document === "undefined" || mode !== "print" || !receipt) return;
 
     document.body.classList.add("printing-thermal-receipt");
     let pageStyle = document.getElementById("apoteku-thermal-page-style") as HTMLStyleElement | null;
@@ -240,178 +254,253 @@
   });
 </script>
 
-{#if receipt}
-  <!-- LEMBAR CETAK KHUSUS PRINTER TERMAL (TERSEMBUNYI DI LAYAR, MUNCUL PENUH TANPA CARD SAAT PRINT) -->
-  <div
-    use:portal
-    id="thermal-receipt-sheet"
-    class="thermal-receipt-sheet hidden print:block"
-    aria-hidden="true"
-  >
-    <div class="text-center space-y-0.5 mb-1.5">
-      <div class="font-bold text-[12px] tracking-wide">{receipt.branchName || tenantStore.current.name}</div>
-      {#if receipt.branchAddress || tenantStore.current.address}
-        <div class="font-semibold text-[10.5px]">{receipt.branchAddress || tenantStore.current.address}</div>
-      {/if}
-      <div class="text-[9.5px]">Telp/WA: {receipt.branchPhone || tenantStore.current.phone}</div>
-      {#if receipt.sia || tenantStore.current.siaNumber}
-        <div class="text-[9.5px]">SIA: {receipt.sia || tenantStore.current.siaNumber}</div>
-      {/if}
-      {#if receipt.pharmacistName || tenantStore.current.pharmacistName}
-        <div class="text-[9.5px]">Apoteker: {receipt.pharmacistName || tenantStore.current.pharmacistName}</div>
-      {/if}
-      {#if receipt.isReprint}
-        <div class="text-[9px] font-bold uppercase tracking-wider pt-0.5">** CETAK ULANG / COPY STRUK **</div>
-      {/if}
-      {#if receipt.paymentMethod === "TEMPO"}
-        <div class="text-[9.5px] font-black uppercase tracking-wider pt-0.5">** TRANSAKSI BON / TEMPO **</div>
-      {/if}
+{#snippet receiptContent(data: ThermalReceiptData, isPreview: boolean)}
+  <!-- HEADER STRUK (DINAMIS DARI NAMA APOTEK, CABANG, ALAMAT, KONTAK & LEGALITAS) -->
+  <div class="text-center space-y-0.5 {isPreview ? 'mb-2 pb-1' : 'mb-1.5'}">
+    <div
+      class="tracking-wide uppercase break-words leading-tight {isPreview
+        ? 'font-black text-xs sm:text-sm text-slate-900'
+        : 'font-bold text-[12px]'}"
+    >
+      {data.branchName || data.storeName || tenantStore.current.name}
     </div>
+    {#if data.branchAddress || tenantStore.current.address}
+      <div class="font-semibold text-[10.5px] leading-tight break-words {isPreview ? 'text-slate-700' : ''}">
+        {data.branchAddress || tenantStore.current.address}
+      </div>
+    {/if}
+    <div class="break-words {isPreview ? 'text-[10px] text-slate-600' : 'text-[9.5px]'}">
+      Telp/WA: {data.branchPhone || tenantStore.current.phone}
+    </div>
+    {#if data.sia || tenantStore.current.siaNumber}
+      <div class="text-[9.5px] break-words {isPreview ? 'text-slate-500' : ''}">
+        SIA: {data.sia || tenantStore.current.siaNumber}
+      </div>
+    {/if}
+    {#if data.pharmacistName || tenantStore.current.pharmacistName}
+      <div class="text-[9.5px] break-words {isPreview ? 'text-slate-500' : ''}">
+        Apoteker: {data.pharmacistName || tenantStore.current.pharmacistName}
+      </div>
+    {/if}
+    {#if data.isReprint}
+      <div
+        class="text-[9px] uppercase tracking-wider {isPreview
+          ? 'font-black text-amber-800 bg-amber-50 py-0.5 px-1 rounded mt-1 border border-amber-200'
+          : 'font-bold pt-0.5'}"
+      >
+        ** CETAK ULANG / COPY STRUK **
+      </div>
+    {/if}
+    {#if data.paymentMethod === "TEMPO"}
+      <div
+        class="text-[9.5px] font-black uppercase tracking-wider {isPreview
+          ? 'text-rose-800 bg-rose-50 py-0.5 px-1 rounded mt-1 border border-rose-200'
+          : 'pt-0.5'}"
+      >
+        ** TRANSAKSI BON / TEMPO **
+      </div>
+    {/if}
+  </div>
 
-    <hr class="thermal-receipt-double-divider" />
+  <!-- DOUBLE DIVIDER -->
+  <hr class="thermal-receipt-double-divider border-0 border-t-2 border-slate-900 my-2" />
 
-    <div class="space-y-0.5 text-[10px]">
-      <div class="thermal-receipt-row">
-        <span>No. Faktur</span>
-        <span class="font-semibold text-right break-all">{receipt.invoiceNumber}</span>
-      </div>
-      <div class="thermal-receipt-row">
-        <span>Waktu</span>
-        <span class="text-right">{formatThermalDateTime(receipt.transactionTime)}</span>
-      </div>
-      <div class="thermal-receipt-row">
-        <span>Kasir</span>
-        <span class="text-right">{receipt.cashierName || "Kasir Utama"}</span>
-      </div>
-      <div class="thermal-receipt-row">
-        <span>Pelanggan</span>
-        <span class="text-right">
-          {receipt.customerName || "Umum"}{receipt.priceTier ? ` (${receipt.priceTier})` : ""}
+  <!-- INFORMASI TRANSAKSI -->
+  <div class="space-y-0.5 text-[10px] {isPreview ? 'text-slate-700' : ''}">
+    <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+      <span class="flex-shrink-0 {isPreview ? 'text-slate-500' : ''}">No. Faktur</span>
+      <span class="font-mono text-right break-all {isPreview ? 'font-bold text-slate-900' : 'font-semibold'}">
+        {data.invoiceNumber}
+      </span>
+    </div>
+    <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+      <span class="flex-shrink-0 {isPreview ? 'text-slate-500' : ''}">Waktu</span>
+      <span class="text-right flex-shrink-0">{formatThermalDateTime(data.transactionTime)}</span>
+    </div>
+    <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+      <span class="flex-shrink-0 {isPreview ? 'text-slate-500' : ''}">Kasir</span>
+      <span class="text-right break-words {isPreview ? 'font-medium' : ''}">
+        {data.cashierName || "Kasir Utama"}
+      </span>
+    </div>
+    {#if isPrescriptionReceipt(data)}
+      <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+        <span class="flex-shrink-0 {isPreview ? 'text-slate-500' : ''}">Pasien</span>
+        <span class="text-right break-words {isPreview ? 'font-medium' : ''}">
+          {data.patientName || data.customerName || "Umum"}{data.priceTier ? ` (${data.priceTier})` : ""}
         </span>
       </div>
-      {#if receipt.patientName}
-        <div class="thermal-receipt-row">
-          <span>Pasien</span>
-          <span class="text-right">{receipt.patientName}</span>
-        </div>
-      {/if}
-      {#if receipt.doctorName}
-        <div class="thermal-receipt-row">
-          <span>Dokter</span>
-          <span class="text-right">{receipt.doctorName}</span>
-        </div>
-      {/if}
-    </div>
+    {:else}
+      <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+        <span class="flex-shrink-0 {isPreview ? 'text-slate-500' : ''}">Pelanggan</span>
+        <span class="text-right break-words {isPreview ? 'font-medium' : ''}">
+          {data.customerName || data.patientName || "Umum"}{data.priceTier ? ` (${data.priceTier})` : ""}
+        </span>
+      </div>
+    {/if}
+    {#if data.doctorName}
+      <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+        <span class="flex-shrink-0 {isPreview ? 'text-slate-500' : ''}">Dokter</span>
+        <span class="text-right break-words {isPreview ? 'font-medium' : ''}">{data.doctorName}</span>
+      </div>
+    {/if}
+  </div>
 
-    <hr class="thermal-receipt-divider" />
+  <!-- DIVIDER -->
+  <hr class="thermal-receipt-divider border-0 border-t border-dashed border-slate-400 my-2" />
 
-    <div class="space-y-1 text-[10px]">
-      {#if receipt.items.length === 0}
-        <div class="text-[9.5px] italic text-center py-1">(Tidak ada rincian item tercatat)</div>
-      {:else}
-        {#each receipt.items as item}
-          <div class="thermal-receipt-item">
-            <div class="font-bold break-words">
-              {item.name}{item.unit ? ` (${item.unit})` : ""}
-            </div>
-            <div class="thermal-receipt-row">
-              <span>{item.quantity} x {formatThermalRupiah(item.unitPrice)}</span>
-              <span class="font-semibold ml-auto">{formatThermalRupiah(item.subtotal)}</span>
-            </div>
-            {#if item.batches && item.batches.length > 0}
-              <div class="text-[9px] break-words">
-                {#each item.batches as b}[B:{b.batchNumber} ED:{b.expiryDate || "-"}] {/each}
-              </div>
-            {/if}
+  <!-- RINCIAN ITEM OBAT / BARANG -->
+  <div class="{isPreview ? 'space-y-1.5 text-[10.5px]' : 'space-y-1 text-[10px]'}">
+    {#if data.items.length === 0}
+      <div class="text-[9.5px] italic text-center {isPreview ? 'py-2 text-slate-400' : 'py-1'}">
+        (Tidak ada rincian item)
+      </div>
+    {:else}
+      {#each data.items as item}
+        <div class="thermal-receipt-item space-y-0.5">
+          <div class="font-bold break-words leading-tight {isPreview ? 'text-slate-900' : ''}">
+            {item.name}
           </div>
-        {/each}
-      {/if}
+          <div class="thermal-receipt-row flex justify-between items-baseline gap-2 {isPreview ? 'text-slate-700' : ''}">
+            <span class="break-words">
+              {item.quantity} {item.unit ? ` ${item.unit}` : ""} x {formatThermalRupiah(item.unitPrice)}
+            </span>
+            <span class="text-right flex-shrink-0 ml-auto {isPreview ? 'font-bold text-slate-900' : 'font-semibold'}">
+              {formatThermalRupiah(item.subtotal)}
+            </span>
+          </div>
+        </div>
+      {/each}
+    {/if}
+  </div>
+
+  <!-- DIVIDER -->
+  <hr class="thermal-receipt-divider border-0 border-t border-dashed border-slate-400 my-2" />
+
+  <!-- KALKULASI TOTAL AKHIR -->
+  <div class="space-y-0.5 text-[10px] {isPreview ? 'text-slate-700' : ''}">
+    <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+      <span class={isPreview ? "text-slate-600" : ""}>Subtotal</span>
+      <span class="text-right flex-shrink-0 {isPreview ? 'font-medium' : ''}">
+        {formatThermalRupiah(data.subtotal)}
+      </span>
+    </div>
+    {#if (data.discountAmount ?? 0) > 0}
+      <div class="thermal-receipt-row flex justify-between items-baseline gap-2 {isPreview ? 'text-rose-600 font-medium' : ''}">
+        <span>Diskon Faktur</span>
+        <span class="text-right flex-shrink-0">-{formatThermalRupiah(data.discountAmount)}</span>
+      </div>
+    {/if}
+    {#if (data.taxAmount ?? 0) > 0}
+      <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+        <span class={isPreview ? "text-slate-600" : ""}>PPN (11%)</span>
+        <span class="text-right flex-shrink-0">{formatThermalRupiah(data.taxAmount)}</span>
+      </div>
+    {/if}
+    {#if (data.tuslahAmount ?? 0) > 0}
+      <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+        <span class={isPreview ? "text-slate-600" : ""}>Jasa / Tuslah</span>
+        <span class="text-right flex-shrink-0">{formatThermalRupiah(data.tuslahAmount)}</span>
+      </div>
+    {/if}
+    {#if (data.embalaseAmount ?? 0) > 0}
+      <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+        <span class={isPreview ? "text-slate-600" : ""}>Embalase / Wadah</span>
+        <span class="text-right flex-shrink-0">{formatThermalRupiah(data.embalaseAmount)}</span>
+      </div>
+    {/if}
+    {#if (data.serviceFee ?? 0) > 0 && !data.items.some((it) => it.name?.includes("[JASA]"))}
+      <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+        <span class={isPreview ? "text-slate-600" : ""}>
+          Jasa / Tindakan{data.serviceFeeNote ? ` (${data.serviceFeeNote})` : ""}
+        </span>
+        <span class="text-right flex-shrink-0">{formatThermalRupiah(data.serviceFee)}</span>
+      </div>
+    {/if}
+    {#if (data.shippingCost ?? 0) > 0 && !data.items.some((it) => it.name?.includes("[ONGKIR]"))}
+      <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+        <span class={isPreview ? "text-slate-600" : ""}>
+          Ongkir{data.shippingCourier ? ` (${data.shippingCourier})` : ""}
+        </span>
+        <span class="text-right flex-shrink-0">{formatThermalRupiah(data.shippingCost)}</span>
+      </div>
+    {/if}
+    {#if (data.roundingAmount ?? 0) !== 0}
+      <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+        <span class={isPreview ? "text-slate-600" : ""}>Pembulatan</span>
+        <span class="text-right flex-shrink-0">{formatThermalRupiah(data.roundingAmount)}</span>
+      </div>
+    {/if}
+
+    <hr class="thermal-receipt-divider border-0 border-t border-slate-300 my-1" />
+
+    <div
+      class="thermal-receipt-row flex justify-between items-baseline py-0.5 gap-2 {isPreview
+        ? 'font-black text-xs text-slate-950'
+        : 'font-bold text-[11.5px]'}"
+    >
+      <span>TOTAL AKHIR</span>
+      <span class="text-right flex-shrink-0 {isPreview ? 'text-sm font-black' : ''}">
+        {formatThermalRupiah(data.grandTotal)}
+      </span>
     </div>
 
-    <hr class="thermal-receipt-divider" />
-
-    <div class="space-y-0.5 text-[10px]">
-      <div class="thermal-receipt-row">
-        <span>Subtotal</span>
-        <span>{formatThermalRupiah(receipt.subtotal)}</span>
+    {#if data.paymentMethod === "TEMPO"}
+      <div class="thermal-receipt-row flex justify-between items-baseline font-semibold gap-2 {isPreview ? 'text-slate-800' : ''}">
+        <span>Uang Muka (DP)</span>
+        <span class="text-right flex-shrink-0">{formatThermalRupiah(data.paidAmount)}</span>
       </div>
-      {#if (receipt.discountAmount ?? 0) > 0}
-        <div class="thermal-receipt-row">
-          <span>Diskon Faktur</span>
-          <span>-{formatThermalRupiah(receipt.discountAmount)}</span>
-        </div>
-      {/if}
-      {#if (receipt.taxAmount ?? 0) > 0}
-        <div class="thermal-receipt-row">
-          <span>PPN (11%)</span>
-          <span>{formatThermalRupiah(receipt.taxAmount)}</span>
-        </div>
-      {/if}
-      {#if (receipt.tuslahAmount ?? 0) > 0}
-        <div class="thermal-receipt-row">
-          <span>Jasa / Tuslah</span>
-          <span>{formatThermalRupiah(receipt.tuslahAmount)}</span>
-        </div>
-      {/if}
-      {#if (receipt.embalaseAmount ?? 0) > 0}
-        <div class="thermal-receipt-row">
-          <span>Embalase / Wadah</span>
-          <span>{formatThermalRupiah(receipt.embalaseAmount)}</span>
-        </div>
-      {/if}
-      {#if (receipt.serviceFee ?? 0) > 0}
-        <div class="thermal-receipt-row">
-          <span>Jasa / Tindakan{receipt.serviceFeeNote ? ` (${receipt.serviceFeeNote})` : ""}</span>
-          <span>{formatThermalRupiah(receipt.serviceFee)}</span>
-        </div>
-      {/if}
-      {#if (receipt.shippingCost ?? 0) > 0}
-        <div class="thermal-receipt-row">
-          <span>Ongkir{receipt.shippingCourier ? ` (${receipt.shippingCourier})` : ""}</span>
-          <span>{formatThermalRupiah(receipt.shippingCost)}</span>
-        </div>
-      {/if}
-      {#if (receipt.roundingAmount ?? 0) !== 0}
-        <div class="thermal-receipt-row">
-          <span>Pembulatan</span>
-          <span>{formatThermalRupiah(receipt.roundingAmount)}</span>
-        </div>
-      {/if}
-
-      <hr class="thermal-receipt-divider" />
-
-      <div class="thermal-receipt-row font-bold text-[11.5px] py-0.5">
-        <span>TOTAL AKHIR</span>
-        <span>{formatThermalRupiah(receipt.grandTotal)}</span>
+      <div class="thermal-receipt-row flex justify-between items-baseline font-bold gap-2 {isPreview ? 'text-rose-600' : 'text-red-600'}">
+        <span>Sisa Piutang (Bon)</span>
+        <span class="text-right flex-shrink-0">
+          {formatThermalRupiah(Math.max(0, (data.grandTotal || 0) - (data.paidAmount || 0)))}
+        </span>
       </div>
-      {#if receipt.paymentMethod === "TEMPO"}
-        <div class="thermal-receipt-row font-semibold">
-          <span>Uang Muka (DP)</span>
-          <span>{formatThermalRupiah(receipt.paidAmount)}</span>
-        </div>
-        <div class="thermal-receipt-row font-bold text-red-600">
-          <span>Sisa Piutang (Bon)</span>
-          <span>{formatThermalRupiah(Math.max(0, (receipt.grandTotal || 0) - (receipt.paidAmount || 0)))}</span>
-        </div>
-      {:else}
-        <div class="thermal-receipt-row">
-          <span>Pembayaran ({receipt.paymentMethod || "CASH"})</span>
-          <span>{formatThermalRupiah(receipt.paidAmount)}</span>
-        </div>
-        <div class="thermal-receipt-row">
-          <span>Kembalian</span>
-          <span>{formatThermalRupiah(receipt.changeAmount)}</span>
-        </div>
-      {/if}
-    </div>
+    {:else}
+      <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+        <span class={isPreview ? "text-slate-600" : ""}>Pembayaran ({data.paymentMethod || "CASH"})</span>
+        <span class="text-right flex-shrink-0 {isPreview ? 'font-medium' : ''}">
+          {formatThermalRupiah(data.paidAmount)}
+        </span>
+      </div>
+      <div class="thermal-receipt-row flex justify-between items-baseline gap-2">
+        <span class={isPreview ? "text-slate-600" : ""}>Kembalian</span>
+        <span class="text-right flex-shrink-0 {isPreview ? 'font-medium' : ''}">
+          {formatThermalRupiah(data.changeAmount)}
+        </span>
+      </div>
+    {/if}
+  </div>
 
-    <hr class="thermal-receipt-double-divider" />
+  <!-- DOUBLE DIVIDER -->
+  <hr class="thermal-receipt-double-divider border-0 border-t-2 border-slate-900 my-2" />
 
-    <div class="text-center space-y-0.5 text-[9.5px] pt-0.5">
-      <div class="font-semibold">Terima kasih atas kunjungan Anda</div>
-      <div>Semoga Lekas Sembuh</div>
-      <div>-- {tenantStore.current.tagline || "Ikhtiar Sehat Keluarga"} --</div>
+  <!-- FOOTER UCAPAN -->
+  <div class="text-center space-y-0.5 text-[9.5px] break-words {isPreview ? 'text-slate-600 pt-1' : 'pt-0.5'}">
+    <div class="break-words {isPreview ? 'italic text-slate-500' : ''}">
+      -- {tenantStore.current.tagline || "Terima kasih atas kunjungan Anda"} --
     </div>
   </div>
-{/if}
+{/snippet}
 
+{#if receipt}
+  {#if mode === "preview"}
+    <!-- PREVIEW KERTAS STRUK TERMAL DI LAYAR (MODAL / PENGATURAN PRINTER) -->
+    <div
+      class="bg-white text-slate-900 font-mono shadow-lg border border-slate-300/80 rounded-xl p-4 sm:p-5 pb-6 sm:pb-7 mx-auto text-[11px] leading-relaxed transition-all select-all box-border self-start shrink-0 {paperWidth === '58mm' ? 'w-full max-w-[260px]' : 'w-full max-w-[320px]'}"
+      style="height: fit-content !important; min-height: fit-content !important; align-self: flex-start !important; flex-shrink: 0 !important; display: block;"
+    >
+      {@render receiptContent(receipt, true)}
+    </div>
+  {:else}
+    <!-- LEMBAR CETAK KHUSUS PRINTER TERMAL (TERSEMBUNYI DI LAYAR, MUNCUL PENUH TANPA CARD SAAT PRINT) -->
+    <div
+      use:portal
+      id="thermal-receipt-sheet"
+      class="thermal-receipt-sheet hidden print:block"
+      aria-hidden="true"
+    >
+      {@render receiptContent(receipt, false)}
+    </div>
+  {/if}
+{/if}

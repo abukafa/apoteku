@@ -43,10 +43,56 @@ export function calculateCashierShiftReconciliation(
   };
 }
 
+export interface BranchShiftLike {
+  name: string;
+  startTime?: string | null;
+  endTime?: string | null;
+}
+
 /**
- * Menentukan nama label shift kerja (Pagi, Siang, Malam, Lembur, atau kustom)
+ * Normalisasi nama jadwal shift cabang (trim + rapikan spasi ganda)
  */
-export function resolveShiftName(shiftNumber: number, notes?: string | null): string {
+export function normalizeBranchShiftName(name?: string | null): string {
+  return String(name || "")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * Validasi format jam shift HH:mm (00:00 - 23:59)
+ */
+export function validateShiftTimeFormat(value?: string | null): boolean {
+  const trimmed = String(value || "").trim();
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(trimmed);
+}
+
+/**
+ * Format label jadwal shift untuk dropdown POS & riwayat, mis. "Shift Pagi (07:00 - 15:00)"
+ */
+export function formatBranchShiftLabel(shift: BranchShiftLike): string {
+  const cleanName = normalizeBranchShiftName(shift?.name);
+  if (!cleanName) return "";
+  const start = String(shift?.startTime || "").trim();
+  const end = String(shift?.endTime || "").trim();
+  if (start && end) {
+    return `${cleanName} (${start} - ${end})`;
+  }
+  return cleanName;
+}
+
+/**
+ * Menentukan nama label shift kerja (prioritas: snapshot shift_name -> bracket notes -> shiftNumber)
+ */
+export function resolveShiftName(
+  shiftNumber: number,
+  notes?: string | null,
+  explicitShiftName?: string | null
+): string {
+  const cleanExplicit = normalizeBranchShiftName(explicitShiftName);
+  if (cleanExplicit) {
+    return cleanExplicit;
+  }
+
   if (notes && notes.startsWith("[")) {
     const match = notes.match(/^\[(.*?)\]/);
     if (match && match[1]) {

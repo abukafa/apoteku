@@ -10,11 +10,22 @@ import {
   calculateInvoiceLineNet,
   calculateGrossProfit,
   calculateGrossMarginPercent,
-  calculateGrowthPercentage
+  calculateGrowthPercentage,
+  calculatePriceGrowth,
+  calculatePriceGrowthFromCatalog,
+  calculateNetUnitBuyPrice,
+  calculateGrossBuyPriceFromNet,
+  calculateProportionalSalePrices,
+  validateDirectPurchaseCashSource,
+  normalizeCashAccountFromMethod,
+  formatDirectPurchaseDescription,
+  parseDirectPurchaseDescription
 } from "../calculations/pricing.js";
 import {
   calculateStockDifference,
-  calculateReorderPoint
+  calculateReorderPoint,
+  calculateTotalInventoryValuation,
+  calculateStockSwapValuation
 } from "../calculations/inventory.js";
 import {
   calculateDebtSettlement,
@@ -36,7 +47,13 @@ import {
   generatePurchaseReturnNumber,
   generateStockSwapNumber
 } from "../generators/doc-numbers.js";
-import { calculateCashierShiftReconciliation, resolveShiftName } from "../calculations/shift.js";
+import {
+  calculateCashierShiftReconciliation,
+  resolveShiftName,
+  formatBranchShiftLabel,
+  validateShiftTimeFormat,
+  normalizeBranchShiftName
+} from "../calculations/shift.js";
 import {
   classifySipnapCategory,
   isControlledSubstance,
@@ -58,7 +75,13 @@ import {
 import {
   extractDomainFromUrl,
   validateUsername,
-  synthesizeUserEmail
+  synthesizeUserEmail,
+  parseHostContext,
+  normalizeSubdomainSlug,
+  extractSubdomainFromUrlOrHost,
+  buildRootDomainUrl,
+  buildTenantSubdomainUrl,
+  isUserVisibleInTenantManagement
 } from "../formatters/domain.js";
 
 describe("calculateCartTotals", () => {
@@ -200,6 +223,223 @@ describe("pricing & multi-unit calculations", () => {
     expect(res.netto).toBe(85500);
     expect(res.discountAmount).toBe(14500);
   });
+
+  it("calculates price growth (positive, negative, zero, and clamped floor)", () => {
+    // Kenaikan +11% (misal serap PPN)
+    const up = calculatePriceGrowth(10000, 1100);
+    expect(up.growPercent).toBe(11);
+    expect(up.newCatalogHna).toBe(11100);
+
+    // Penurunan harga (grow negatif -15%)
+    const down = calculatePriceGrowth(20000, -3000);
+    expect(down.growPercent).toBe(-15);
+    expect(down.newCatalogHna).toBe(17000);
+
+    // Grow 0 -> tidak berubah
+    const flat = calculatePriceGrowth(15000, 0);
+    expect(flat.growPercent).toBe(0);
+    expect(flat.newCatalogHna).toBe(15000);
+
+    // Negatif ekstrem -> HNA Baru dijaga minimal 0 (tidak minus)
+    const floor = calculatePriceGrowth(10000, -15000);
+    expect(floor.newCatalogHna).toBe(0);
+    expect(floor.growPercent).toBe(-100);
+
+    // HNA Beli 0 -> tidak membagi 0 (growPercent = 0)
+    const zeroBase = calculatePriceGrowth(0, 2500);
+    expect(zeroBase.growPercent).toBe(0);
+    expect(zeroBase.newCatalogHna).toBe(2500);
+  });
+
+  it("calculates price growth automatically from catalog HNA vs direct new buy price", () => {
+    // Katalog lama 10.000, user ketik HNA Beli baru 12.000 -> +2.000 (+20%), HNA baru tetap 12.000 (no double-count)
+    const rise = calculatePriceGrowthFromCatalog(10000, 12000);
+    expect(rise.growPrice).toBe(2000);
+    expect(rise.growPercent).toBe(20);
+    expect(rise.newCatalogHna).toBe(12000);
+
+    // Katalog lama 20.000, user ketik HNA Beli baru 17.000 -> -3.000 (-15%), HNA baru 17.000
+    const drop = calculatePriceGrowthFromCatalog(20000, 17000);
+    expect(drop.growPrice).toBe(-3000);
+    expect(drop.growPercent).toBe(-15);
+    expect(drop.newCatalogHna).toBe(17000);
+
+    // Harga sama -> 0 dan 0%
+    const same = calculatePriceGrowthFromCatalog(15000, 15000);
+    expect(same.growPrice).toBe(0);
+    expect(same.growPercent).toBe(0);
+    expect(same.newCatalogHna).toBe(15000);
+
+    // Produk baru (katalog lama = 0) -> tidak membagi 0, grow = 0, HNA baru = 10.000
+    const unpriced = calculatePriceGrowthFromCatalog(0, 10000);
+    expect(unpriced.growPrice).toBe(0);
+    expect(unpriced.growPercent).toBe(0);
+    expect(unpriced.newCatalogHna).toBe(10000);
+  });
+
+  it("calculates price growth accurately after factoring invoice discounts (disc1 & disc2)", () => {
+    // HNA sama (10.000) dengan diskon 10% -> HNA netto 9.000 -> grow -1.000 (-10%)
+    const sameWithDisc = calculatePriceGrowthFromCatalog(10000, 10000, 10);
+    expect(sameWithDisc.newCatalogHna).toBe(9000);
+    expect(sameWithDisc.growPrice).toBe(-1000);
+    expect(sameWithDisc.growPercent).toBe(-10);
+
+    // HNA naik 12.000 tapi diskon 10% -> HNA netto 10.800 -> grow +800 (+8%)
+    const riseWithDisc = calculatePriceGrowthFromCatalog(10000, 12000, 10);
+    expect(riseWithDisc.newCatalogHna).toBe(10800);
+    expect(riseWithDisc.growPrice).toBe(800);
+    expect(riseWithDisc.growPercent).toBe(8);
+
+    // HNA naik 12.000 dengan diskon besar 20% -> HNA netto 9.600 -> grow -400 (-4%)
+    const netDropWithDisc = calculatePriceGrowthFromCatalog(10000, 12000, 20);
+    expect(netDropWithDisc.newCatalogHna).toBe(9600);
+    expect(netDropWithDisc.growPrice).toBe(-400);
+    expect(netDropWithDisc.growPercent).toBe(-4);
+
+    // Diskon bertingkat (disc1 = 10%, disc2 = 5%) -> 12.000 * 0.9 * 0.95 = 10.260 (+260 / +2.6%)
+    const compoundDisc = calculatePriceGrowthFromCatalog(10000, 12000, 10, 5);
+    expect(compoundDisc.newCatalogHna).toBe(10260);
+    expect(compoundDisc.growPrice).toBe(260);
+    expect(compoundDisc.growPercent).toBe(2.6);
+
+    // Kasus negatif/ekstrem: diskon 100% (bonus/gratis) -> net 0, grow -100%
+    const freeBonus = calculatePriceGrowthFromCatalog(10000, 12000, 100);
+    expect(freeBonus.newCatalogHna).toBe(0);
+    expect(freeBonus.growPrice).toBe(-10000);
+    expect(freeBonus.growPercent).toBe(-100);
+
+    // Diskon di luar rentang (negatif / >100) di-clamp aman ke [0, 100]
+    expect(calculateNetUnitBuyPrice(10000, -15)).toBe(10000);
+    expect(calculateNetUnitBuyPrice(10000, 150)).toBe(0);
+
+    // Konversi balik 2-arah (target HNA netto 10.800 dengan disc1 10% -> HNA bruto 12.000)
+    expect(calculateGrossBuyPriceFromNet(10800, 10)).toBe(12000);
+    expect(calculateGrossBuyPriceFromNet(10800, 100)).toBe(0);
+  });
+
+  it("scales 5-tier selling prices proportionally while preserving margin and skipping zero tiers", () => {
+    // HNA naik 20% (10.000 -> 12.000), margin lama 25% (12.500 -> 15.000), tier delivery = 0 tetap 0
+    const scaledUp = calculateProportionalSalePrices(10000, 12000, {
+      salePriceGeneral: 12500,
+      salePriceResep: 13000,
+      salePriceGrosir: 11000,
+      salePriceDelivery: 0,
+      salePriceMember: 12000
+    });
+    expect(scaledUp.changed).toBe(true);
+    expect(scaledUp.prices.salePriceGeneral).toBe(15000);
+    expect(scaledUp.prices.salePriceResep).toBe(15600);
+    expect(scaledUp.prices.salePriceGrosir).toBe(13200);
+    expect(scaledUp.prices.salePriceDelivery).toBe(0);
+    expect(scaledUp.prices.salePriceMember).toBe(14400);
+
+    // HNA turun 10% (10.000 -> 9.000)
+    const scaledDown = calculateProportionalSalePrices(10000, 9000, {
+      salePriceGeneral: 12000,
+      salePriceResep: 13000,
+      salePriceGrosir: 11000,
+      salePriceDelivery: 12000,
+      salePriceMember: 11500
+    });
+    expect(scaledDown.changed).toBe(true);
+    expect(scaledDown.prices.salePriceGeneral).toBe(10800);
+
+    // Kasus negatif/edge: oldBuyPrice = 0 atau newBuyPrice = 0 tidak boleh mengubah harga jual
+    const noBase = calculateProportionalSalePrices(0, 12000, {
+      salePriceGeneral: 15000,
+      salePriceResep: 0,
+      salePriceGrosir: 0,
+      salePriceDelivery: 0,
+      salePriceMember: 0
+    });
+    expect(noBase.changed).toBe(false);
+    expect(noBase.prices.salePriceGeneral).toBe(15000);
+  });
+
+  it("validates direct purchase cash source rules (KAS_LACI vs KAS_BRANKAS vs BANK_TRANSFER)", () => {
+    const okLaci = validateDirectPurchaseCashSource({
+      paymentAccount: "KAS_LACI",
+      grandTotal: 150000,
+      isShiftOpen: true,
+      drawerExpectedCash: 500000
+    });
+    expect(okLaci.allowed).toBe(true);
+    expect(okLaci.remainingAfterPurchase).toBe(350000);
+
+    const closedShift = validateDirectPurchaseCashSource({
+      paymentAccount: "KAS_LACI",
+      grandTotal: 50000,
+      isShiftOpen: false,
+      drawerExpectedCash: 500000
+    });
+    expect(closedShift.allowed).toBe(false);
+    expect(closedShift.code).toBe("SHIFT_CLOSED");
+
+    const lowBalance = validateDirectPurchaseCashSource({
+      paymentAccount: "KAS_LACI",
+      grandTotal: 600000,
+      isShiftOpen: true,
+      drawerExpectedCash: 500000
+    });
+    expect(lowBalance.allowed).toBe(false);
+    expect(lowBalance.code).toBe("INSUFFICIENT_BALANCE");
+
+    expect(
+      validateDirectPurchaseCashSource({
+        paymentAccount: "KAS_BRANKAS",
+        grandTotal: 1200000,
+        isShiftOpen: false,
+        drawerExpectedCash: 0
+      }).allowed
+    ).toBe(true);
+    expect(
+      validateDirectPurchaseCashSource({
+        paymentAccount: "BANK_TRANSFER",
+        grandTotal: 5000000,
+        isShiftOpen: false,
+        drawerExpectedCash: 0
+      }).allowed
+    ).toBe(true);
+
+    const debtLowBalance = validateDirectPurchaseCashSource({
+      paymentAccount: "KAS_LACI",
+      grandTotal: 750000,
+      isShiftOpen: true,
+      drawerExpectedCash: 500000,
+      actionLabel: "Pembayaran Hutang"
+    });
+    expect(debtLowBalance.allowed).toBe(false);
+    expect(debtLowBalance.code).toBe("INSUFFICIENT_BALANCE");
+    expect(debtLowBalance.reason).toContain("Total Pembayaran Hutang");
+
+    expect(normalizeCashAccountFromMethod("KAS_LACI")).toBe("KAS_LACI");
+    expect(normalizeCashAccountFromMethod("KAS_KASIR (Tunai Kas Operasional)")).toBe("KAS_LACI");
+    expect(normalizeCashAccountFromMethod("KAS_BRANKAS")).toBe("KAS_BRANKAS");
+    expect(normalizeCashAccountFromMethod("TRANSFER_BRI (Rekening Apotek BRI)")).toBe("BANK_TRANSFER");
+    expect(normalizeCashAccountFromMethod("BILYET_GIRO (Giro Jatuh Tempo)")).toBe("BANK_TRANSFER");
+  });
+
+  it("formats and parses direct purchase cash_mutations descriptions losslessly", () => {
+    const both = formatDirectPurchaseDescription({ vendorName: "Apotek Sehat", notes: "CITO paracetamol" });
+    expect(both).toBe("[Toko: Apotek Sehat] CITO paracetamol");
+    expect(parseDirectPurchaseDescription(both)).toEqual({
+      vendorName: "Apotek Sehat",
+      notes: "CITO paracetamol"
+    });
+
+    const vendorOnly = formatDirectPurchaseDescription({ vendorName: "Toko Alkes Jaya" });
+    expect(parseDirectPurchaseDescription(vendorOnly)).toEqual({
+      vendorName: "Toko Alkes Jaya",
+      notes: undefined
+    });
+
+    const noteOnly = formatDirectPurchaseDescription({ notes: "Beli kapas darurat" });
+    expect(parseDirectPurchaseDescription(noteOnly)).toEqual({
+      notes: "Beli kapas darurat"
+    });
+
+    expect(parseDirectPurchaseDescription("Pembelian Langsung")).toEqual({});
+  });
 });
 
 describe("inventory calculations", () => {
@@ -226,6 +466,85 @@ describe("inventory calculations", () => {
     // Usage 10/day, Lead time 3 days, Safety stock 2 days
     // ROP = (10 * 3) + (10 * 2) = 50
     expect(calculateReorderPoint(10, 3, 2)).toBe(50);
+  });
+
+  it("calculates total inventory HPP accurately without hardcoded 500 or bundle double-counting", () => {
+    const val = calculateTotalInventoryValuation([
+      {
+        productType: "REGULAR",
+        referenceBuyPriceBase: 1000,
+        systemStock: 10,
+        unbatchedDeficit: 0,
+        batches: [{ batchNumber: "BCH-1", stock: 10, buyPrice: 1200 }]
+      },
+      {
+        // Batch buyPrice = 0 fallback ke referenceBuyPriceBase (0 jika kosong), bukan 500
+        productType: "REGULAR",
+        referenceBuyPriceBase: 0,
+        systemStock: 5,
+        batches: [{ batchNumber: "BCH-FREE", stock: 5, buyPrice: 0 }]
+      },
+      {
+        // Bundle harus dikecualikan agar tidak double-counting dengan stok komponen
+        productType: "BUNDLE",
+        referenceBuyPriceBase: 5000,
+        systemStock: 4,
+        batches: [{ batchNumber: "PAKET-BUNDLE", stock: 4, buyPrice: 0 }]
+      },
+      {
+        // Produk dengan stok reguler + unbatchedDeficit harus dikurangi nilai defisitnya
+        productType: "REGULAR",
+        referenceBuyPriceBase: 1000,
+        systemStock: 3,
+        unbatchedDeficit: 2,
+        batches: [{ batchNumber: "BCH-2", stock: 5, buyPrice: 1000 }]
+      },
+      {
+        // Produk minus tanpa batch fisik
+        productType: "REGULAR",
+        referenceBuyPriceBase: 800,
+        systemStock: -2,
+        unbatchedDeficit: 2,
+        batches: [{ batchNumber: "PENDING-RECON", stock: -2, buyPrice: 800 }]
+      }
+    ]);
+
+    // 12.000 + 0 + 0 + (5.000 - 2.000) + (-1.600) = 13.400
+    expect(val).toBe(13400);
+  });
+
+  it("calculates stock swap HPP valuation & variance for TARGET and SOURCE modes", () => {
+    const targetMode = calculateStockSwapValuation({
+      qtyBase: 10,
+      sourceBuyPrice: 1000,
+      targetBuyPrice: 1500,
+      hppMode: "TARGET"
+    });
+    expect(targetMode.hppMode).toBe("TARGET");
+    expect(targetMode.outflowTotalValue).toBe(10000);
+    expect(targetMode.inflowTotalValue).toBe(15000);
+    expect(targetMode.varianceValue).toBe(5000);
+
+    const sourceMode = calculateStockSwapValuation({
+      qtyBase: 10,
+      sourceBuyPrice: 1000,
+      targetBuyPrice: 1500,
+      hppMode: "SOURCE"
+    });
+    expect(sourceMode.hppMode).toBe("SOURCE");
+    expect(sourceMode.effectiveInflowCostPerUnit).toBe(1000);
+    expect(sourceMode.varianceValue).toBe(0);
+
+    // Fallback ke SOURCE bila targetBuyPrice = 0
+    const zeroTargetFallback = calculateStockSwapValuation({
+      qtyBase: 5,
+      sourceBuyPrice: 800,
+      targetBuyPrice: 0,
+      hppMode: "TARGET"
+    });
+    expect(zeroTargetFallback.hppMode).toBe("SOURCE");
+    expect(zeroTargetFallback.effectiveInflowCostPerUnit).toBe(800);
+    expect(zeroTargetFallback.varianceValue).toBe(0);
   });
 });
 
@@ -339,17 +658,6 @@ describe("cashier shift reconciliation calculations", () => {
     expect(res.isDiscrepancy).toBe(false);
   });
 
-  it("resolves shift display name by shift number and bracket notes", () => {
-    expect(resolveShiftName(1)).toBe("Pagi");
-    expect(resolveShiftName(2)).toBe("Siang");
-    expect(resolveShiftName(3)).toBe("Malam");
-    expect(resolveShiftName(4)).toBe("Lembur");
-    expect(resolveShiftName(5)).toBe("Shift 5");
-    expect(resolveShiftName(1, "[Shift Khusus Ramadhan]")).toBe("Shift Khusus Ramadhan");
-    expect(resolveShiftName(1, "[Shift 1 - Pagi (07:00 - 15:00 WIB)]")).toBe("Shift 1 - Pagi");
-    expect(resolveShiftName(2, "[Shift 2 - Siang (14:00 - 22:00 WIB)]")).toBe("Shift 2 - Siang");
-  });
-
   it("identifies cash surplus in drawer", () => {
     const res = calculateCashierShiftReconciliation({
       initialCash: 100000,
@@ -390,7 +698,7 @@ describe("cashier shift reconciliation calculations", () => {
     expect(res.isDiscrepancy).toBe(false);
   });
 
-  it("resolves shift display name by shift number and bracket notes", () => {
+  it("resolves shift display name by explicit snapshot, bracket notes, or shift number", () => {
     expect(resolveShiftName(1)).toBe("Pagi");
     expect(resolveShiftName(2)).toBe("Siang");
     expect(resolveShiftName(3)).toBe("Malam");
@@ -399,6 +707,26 @@ describe("cashier shift reconciliation calculations", () => {
     expect(resolveShiftName(1, "[Shift Khusus Ramadhan]")).toBe("Shift Khusus Ramadhan");
     expect(resolveShiftName(1, "[Shift 1 - Pagi (07:00 - 15:00 WIB)]")).toBe("Shift 1 - Pagi");
     expect(resolveShiftName(2, "[Shift 2 - Siang (14:00 - 22:00 WIB)]")).toBe("Shift 2 - Siang");
+    expect(resolveShiftName(1, "[Old Note]", "Shift Subuh (05:00 - 12:00)")).toBe("Shift Subuh (05:00 - 12:00)");
+  });
+
+  it("normalizes, validates, and formats per-branch shift schedules accurately", () => {
+    expect(normalizeBranchShiftName("  Shift   Pagi  ")).toBe("Shift Pagi");
+    expect(normalizeBranchShiftName("")).toBe("");
+
+    expect(validateShiftTimeFormat("07:00")).toBe(true);
+    expect(validateShiftTimeFormat("23:59")).toBe(true);
+    expect(validateShiftTimeFormat("00:00")).toBe(true);
+    expect(validateShiftTimeFormat("24:00")).toBe(false);
+    expect(validateShiftTimeFormat("7:00")).toBe(false);
+    expect(validateShiftTimeFormat("12:60")).toBe(false);
+    expect(validateShiftTimeFormat("")).toBe(false);
+
+    expect(
+      formatBranchShiftLabel({ name: "  Shift Pagi ", startTime: "07:00", endTime: "15:00" })
+    ).toBe("Shift Pagi (07:00 - 15:00)");
+    expect(formatBranchShiftLabel({ name: "Shift Khusus" })).toBe("Shift Khusus");
+    expect(formatBranchShiftLabel({ name: "   ", startTime: "07:00", endTime: "15:00" })).toBe("");
   });
 });
 
@@ -566,6 +894,146 @@ describe("domain formatting & user email synthesis", () => {
     expect(synthesizeUserEmail("abukafa", "https://hafidzfarma.com")).toBe("abukafa@hafidzfarma.com");
     expect(synthesizeUserEmail("KASIR_1", "http://www.hafidzfarma.com/")).toBe("kasir_1@hafidzfarma.com");
     expect(synthesizeUserEmail("admin", null)).toBe("admin@hafidzfarma.com");
+  });
+
+  it("parses root domain vs tenant subdomain across production and dev hosts", () => {
+    const prodRoot = parseHostContext("https://apoteku.id/");
+    expect(prodRoot.isRootDomain).toBe(true);
+    expect(prodRoot.isSubdomain).toBe(false);
+    expect(prodRoot.subdomain).toBeNull();
+    expect(prodRoot.rootDomain).toBe("apoteku.id");
+
+    const prodWww = parseHostContext("https://www.apoteku.id/login");
+    expect(prodWww.isRootDomain).toBe(true);
+    expect(prodWww.isSubdomain).toBe(false);
+    expect(prodWww.subdomain).toBeNull();
+
+    const prodTenant = parseHostContext("https://hafidzfarma.apoteku.id/");
+    expect(prodTenant.isRootDomain).toBe(false);
+    expect(prodTenant.isSubdomain).toBe(true);
+    expect(prodTenant.subdomain).toBe("hafidzfarma");
+    expect(prodTenant.rootDomain).toBe("apoteku.id");
+    expect(prodTenant.rootOrigin).toBe("https://apoteku.id");
+
+    const customDomainRoot = parseHostContext("https://domain.id/login");
+    expect(customDomainRoot.isRootDomain).toBe(true);
+    expect(customDomainRoot.isSubdomain).toBe(false);
+
+    const customDomainSub = parseHostContext("https://sub.domain.id/login?mode=register");
+    expect(customDomainSub.isRootDomain).toBe(false);
+    expect(customDomainSub.isSubdomain).toBe(true);
+    expect(customDomainSub.subdomain).toBe("sub");
+    expect(customDomainSub.rootDomain).toBe("domain.id");
+
+    const localRoot = parseHostContext("http://localhost:5173/");
+    expect(localRoot.isRootDomain).toBe(true);
+    expect(localRoot.isSubdomain).toBe(false);
+    expect(localRoot.rootOrigin).toBe("http://localhost:5173");
+
+    const localSub = parseHostContext("http://hafidzfarma.localhost:5173/login");
+    expect(localSub.isRootDomain).toBe(false);
+    expect(localSub.isSubdomain).toBe(true);
+    expect(localSub.subdomain).toBe("hafidzfarma");
+    expect(localSub.rootOrigin).toBe("http://localhost:5173");
+
+    const ipHost = parseHostContext("http://127.0.0.1:5173/");
+    expect(ipHost.isRootDomain).toBe(true);
+    expect(ipHost.isLocalIp).toBe(true);
+    expect(ipHost.isSubdomain).toBe(false);
+
+    const sslipHost = parseHostContext("https://139-190-110-21.sslip.io/");
+    expect(sslipHost.isRootDomain).toBe(true);
+    expect(sslipHost.isTunnelHost).toBe(true);
+    expect(sslipHost.isSubdomain).toBe(false);
+  });
+
+  it("extracts subdomain slugs and builds dynamic root/tenant URLs", () => {
+    expect(normalizeSubdomainSlug("  Hafidz_Farma! ")).toBe("hafidzfarma");
+    expect(extractSubdomainFromUrlOrHost("https://hafidzfarma.apoteku.id")).toBe("hafidzfarma");
+    expect(extractSubdomainFromUrlOrHost("https://apoteku.id")).toBeNull();
+    expect(extractSubdomainFromUrlOrHost(null)).toBeNull();
+
+    expect(buildRootDomainUrl("/login", "http://hafidzfarma.localhost:5173/store")).toBe(
+      "http://localhost:5173/login"
+    );
+    expect(buildTenantSubdomainUrl("hafidzfarma", "/login", "https://apoteku.id")).toBe(
+      "https://hafidzfarma.apoteku.id/login"
+    );
+    expect(buildTenantSubdomainUrl("hafidzfarma", "/login?mode=register", "http://localhost:5173")).toBe(
+      "http://hafidzfarma.localhost:5173/login?mode=register"
+    );
+  });
+
+  it("filters users strictly to active tenant & subdomain while hiding SUPERADMIN and root-domain accounts", () => {
+    const ctx = {
+      tenantId: "tenant-hafidz",
+      subdomain: "hafidzfarma",
+      rootDomains: ["apoteku.id", "localhost"]
+    };
+
+    // Positif: staf tenant aktif dengan email subdomain yang cocok
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-hafidz", role: "OWNER", email: "owner@hafidzfarma.apoteku.id" },
+        ctx
+      )
+    ).toBe(true);
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-hafidz", role: "CASHIER", email: "kasir@hafidzfarma.com" },
+        ctx
+      )
+    ).toBe(true);
+
+    // Negatif: SUPERADMIN dengan tenantId null atau bahkan tenantId sama harus disembunyikan
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: null, role: "SUPERADMIN", email: "superadmin@apoteku.id" },
+        ctx
+      )
+    ).toBe(false);
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-hafidz", role: "SUPERADMIN", email: "admin@hafidzfarma.apoteku.id" },
+        ctx
+      )
+    ).toBe(false);
+
+    // Negatif: user non-superadmin tapi memakai root domain platform
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-hafidz", role: "OWNER", email: "admin@apoteku.id" },
+        ctx
+      )
+    ).toBe(false);
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-hafidz", role: "OWNER", email: "admin@localhost" },
+        ctx
+      )
+    ).toBe(false);
+
+    // Negatif: user dari tenant lain atau subdomain tenant lain
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-berkah", role: "CASHIER", email: "kasir@berkah.apoteku.id" },
+        ctx
+      )
+    ).toBe(false);
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-hafidz", role: "CASHIER", email: "kasir@berkah.apoteku.id" },
+        ctx
+      )
+    ).toBe(false);
+
+    // Negatif: context tanpa tenantId (misal root domain tanpa tenant aktif)
+    expect(
+      isUserVisibleInTenantManagement(
+        { tenantId: "tenant-hafidz", role: "CASHIER", email: "kasir@hafidzfarma.apoteku.id" },
+        { tenantId: null, subdomain: null }
+      )
+    ).toBe(false);
   });
 });
 

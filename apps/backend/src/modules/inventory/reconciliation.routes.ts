@@ -3,15 +3,18 @@ import {
   listDeficitReconciliationItems,
   executeStockSwap
 } from "./reconciliation.service.js";
+import { emitPosCatalogStockChange } from "../pos/pos-realtime.js";
 
 export const reconciliationRoutes = new Elysia({ prefix: "/api/inventory" })
   // 1. DAFTAR REKONSILIASI STOK MINUS
   .get(
     "/deficit-reconciliation",
-    async ({ query }) => {
+    async (ctx: any) => {
       try {
+        const tenantId = ctx.tenant?.tenantId || (ctx.headers?.["x-tenant-id"] as string | undefined);
         const data = await listDeficitReconciliationItems({
-          branchId: query.branchId || query.branch_id
+          tenantId,
+          branchId: ctx.query.branchId || ctx.query.branch_id
         });
         return { success: true, data };
       } catch (err: any) {
@@ -34,10 +37,11 @@ export const reconciliationRoutes = new Elysia({ prefix: "/api/inventory" })
   // 2. TUKAR STOK / REKLASIFIKASI OBAT IDENTIK (ATOMIC)
   .post(
     "/stock-swap",
-    async ({ body, headers, set }) => {
+    async (ctx: any) => {
+      const { body, headers, set } = ctx;
       try {
-        const operatorId = (headers["x-user-id"] as string | undefined) || undefined;
-        const tenantIdHeader = (headers["x-tenant-id"] as string | undefined) || undefined;
+        const operatorId = ctx.tenant?.userId || (headers?.["x-user-id"] as string | undefined) || undefined;
+        const tenantIdHeader = ctx.tenant?.tenantId || (headers?.["x-tenant-id"] as string | undefined) || undefined;
 
         const result = await executeStockSwap({
           tenantIdHeader,
@@ -47,12 +51,23 @@ export const reconciliationRoutes = new Elysia({ prefix: "/api/inventory" })
           targetProductId: body.targetProductId,
           qtyBase: body.qtyBase,
           notes: body.notes,
+          hppMode: body.hppMode,
           operatorId
+        });
+
+        emitPosCatalogStockChange({
+          tenantId: result.tenantId || tenantIdHeader || null,
+          branchId: body.branchId,
+          productIds: [result.sourceProductId, result.targetProductId],
+          reason: "STOCK_SWAP"
         });
 
         return {
           success: true,
-          message: `Tukar stok ${result.swapNumber} berhasil: ${result.qtyBase} unit dipindahkan dari ${result.sourceProductName} ke ${result.targetProductName}.`,
+          message:
+            result.hppVarianceTotal !== 0
+              ? `Tukar stok ${result.swapNumber} berhasil: ${result.qtyBase} unit dipindahkan dari ${result.sourceProductName} ke ${result.targetProductName} (varian HPP: ${result.hppVarianceTotal > 0 ? "+" : ""}Rp ${Math.round(result.hppVarianceTotal).toLocaleString("id-ID")}).`
+              : `Tukar stok ${result.swapNumber} berhasil: ${result.qtyBase} unit dipindahkan dari ${result.sourceProductName} ke ${result.targetProductName}.`,
           data: result
         };
       } catch (err: any) {
@@ -71,7 +86,8 @@ export const reconciliationRoutes = new Elysia({ prefix: "/api/inventory" })
         sourceBatchId: t.Optional(t.Nullable(t.String())),
         targetProductId: t.String(),
         qtyBase: t.Number({ minimum: 0.000001 }),
-        notes: t.String({ minLength: 3 })
+        notes: t.String({ minLength: 3 }),
+        hppMode: t.Optional(t.Union([t.Literal("TARGET"), t.Literal("SOURCE")]))
       }),
       detail: {
         tags: ["Inventory & Reconciliation"],

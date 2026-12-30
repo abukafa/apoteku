@@ -11,6 +11,7 @@ import {
   index,
   jsonb
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export interface BankAccountItem {
   id?: string;
@@ -25,6 +26,7 @@ export interface BankAccountItem {
 export const tenants = pgTable("tenants", {
   id: uuid("id").defaultRandom().primaryKey(),
   code: varchar("code", { length: 50 }).notNull().unique(),
+  subdomain: varchar("subdomain", { length: 100 }).unique(),
   name: varchar("name", { length: 255 }).notNull(),
   legalName: varchar("legal_name", { length: 255 }),
   tagline: varchar("tagline", { length: 255 }),
@@ -88,8 +90,7 @@ export const users = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     tenantId: uuid("tenant_id")
-      .references(() => tenants.id, { onDelete: "cascade" })
-      .notNull(),
+      .references(() => tenants.id, { onDelete: "cascade" }),
     branchId: uuid("branch_id")
       .references(() => branches.id, { onDelete: "set null" }),
     username: varchar("username", { length: 100 }).notNull(),
@@ -106,6 +107,8 @@ export const users = pgTable(
   },
   (t) => [
     uniqueIndex("uq_user_tenant_username").on(t.tenantId, t.username),
+    uniqueIndex("uq_users_email_lower").on(sql`lower(${t.email})`).where(sql`${t.email} IS NOT NULL`),
+    index("idx_user_tenant").on(t.tenantId),
     index("idx_user_branch").on(t.branchId)
   ]
 );
@@ -158,6 +161,30 @@ export const legacyIdMap = pgTable(
   ]
 );
 
+export const branchShifts = pgTable(
+  "branch_shifts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    branchId: uuid("branch_id")
+      .references(() => branches.id, { onDelete: "cascade" })
+      .notNull(),
+    name: varchar("name", { length: 100 }).notNull(),
+    startTime: varchar("start_time", { length: 10 }).notNull(),
+    endTime: varchar("end_time", { length: 10 }).notNull(),
+    sortOrder: integer("sort_order").default(1).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
+  },
+  (t) => [
+    uniqueIndex("uq_branch_shift_name").on(t.branchId, t.name),
+    index("idx_branch_shift_branch_sort").on(t.branchId, t.sortOrder)
+  ]
+);
+
 export const cashierShifts = pgTable(
   "cashier_shifts",
   {
@@ -168,6 +195,8 @@ export const cashierShifts = pgTable(
     branchId: uuid("branch_id")
       .references(() => branches.id, { onDelete: "cascade" })
       .notNull(),
+    branchShiftId: uuid("branch_shift_id").references(() => branchShifts.id, { onDelete: "set null" }),
+    shiftName: varchar("shift_name", { length: 150 }),
     userId: uuid("user_id").notNull(),
     shiftNumber: integer("shift_number").notNull(),
     startTime: timestamp("start_time", { withTimezone: true }).defaultNow().notNull(),

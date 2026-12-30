@@ -1,8 +1,8 @@
 {
-  "name": "Hafidz Farma",
+  "name": "Apoteku by Semangkamedia",
   "short_name": "Apoteku",
-  "description": "Sistem Operasional Apotek Multi-Cabang & POS Farmasi Hafidz Farma",
-  "start_url": "/",
+  "description": "Sistem Apotek Tersentralisasi",
+  "start_url": "/store",
   "display": "standalone",
   "background_color": "#f8fafc",
   "theme_color": "#0d9488",

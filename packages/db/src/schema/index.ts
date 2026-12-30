@@ -6,3 +6,4 @@ export * from "./procurement.js";
 export * from "./clinical.js";
 export * from "./returns.js";
 export * from "./notifications.js";
+export * from "./platform.js";

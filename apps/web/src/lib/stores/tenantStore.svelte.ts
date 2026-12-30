@@ -1,4 +1,5 @@
 import { api } from "$lib/services/api";
+import { networkStore } from "$lib/stores/networkStore.svelte";
 
 export interface BankAccountItem {
   bank: string;
@@ -106,6 +107,11 @@ class TenantStore {
   current = $state<TenantProfile>(DEFAULT_TENANT_PROFILE);
   isLoading = $state(false);
   error = $state<string | null>(null);
+  suspended = $state(false);
+  suspendedCode = $state<
+    "TENANT_SUSPENDED" | "TENANT_INACTIVE" | "TENANT_TRIAL_EXPIRED" | "TENANT_PAYMENT_REQUIRED" | null
+  >(null);
+  suspendedMessage = $state<string | null>(null);
   private isInitialized = false;
 
   get primaryBankAccount(): BankAccountItem {
@@ -115,6 +121,19 @@ class TenantStore {
 
   constructor() {
     if (typeof window !== "undefined") {
+      window.addEventListener("apoteku:tenant-suspended", (ev: Event) => {
+        const detail = (
+          ev as CustomEvent<{
+            code?: "TENANT_SUSPENDED" | "TENANT_INACTIVE" | "TENANT_TRIAL_EXPIRED" | "TENANT_PAYMENT_REQUIRED";
+            message?: string;
+          }>
+        ).detail;
+        this.suspended = true;
+        this.suspendedCode = detail?.code || "TENANT_SUSPENDED";
+        this.suspendedMessage =
+          detail?.message ||
+          "Langganan apotek sedang ditangguhkan (SUSPENDED). Akses operasional dibekukan sementara.";
+      });
       try {
         const cached = localStorage.getItem(STORAGE_KEY);
         if (cached) {
@@ -132,6 +151,10 @@ class TenantStore {
   }
 
   async fetchTenant(force = false): Promise<TenantProfile> {
+    if (!networkStore.effectiveOnline) {
+      this.isInitialized = true;
+      return this.current;
+    }
     if (this.isInitialized && !force) {
       return this.current;
     }
@@ -183,6 +206,9 @@ class TenantStore {
 
         this.current = normalized;
         this.isInitialized = true;
+        this.suspended = false;
+        this.suspendedCode = null;
+        this.suspendedMessage = null;
 
         if (typeof window !== "undefined") {
           try {
@@ -193,6 +219,16 @@ class TenantStore {
     } catch (e: any) {
       console.warn("[TenantStore] Failed to fetch tenant from API:", e);
       this.error = e?.message || "Gagal memuat profil organisasi";
+      if (
+        e?.code === "TENANT_SUSPENDED" ||
+        e?.code === "TENANT_INACTIVE" ||
+        e?.code === "TENANT_TRIAL_EXPIRED" ||
+        e?.code === "TENANT_PAYMENT_REQUIRED"
+      ) {
+        this.suspended = true;
+        this.suspendedCode = e.code;
+        this.suspendedMessage = e?.message || null;
+      }
     } finally {
       this.isLoading = false;
     }

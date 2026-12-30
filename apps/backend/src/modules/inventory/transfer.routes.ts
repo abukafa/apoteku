@@ -2,10 +2,10 @@ import { Elysia, t } from "elysia";
 import { transferService } from "./transfer.service.js";
 
 export const transferRoutes = new Elysia({ prefix: "/api/inventory/transfers" })
-  .derive(({ headers }) => {
-    const tenantId = (headers["x-tenant-id"] as string) || undefined;
-    const branchId = (headers["x-branch-id"] as string) || undefined;
-    const userId = (headers["x-user-id"] as string) || undefined;
+  .derive((ctx: any) => {
+    const tenantId = ctx.tenant?.tenantId || (ctx.headers?.["x-tenant-id"] as string) || undefined;
+    const branchId = (ctx.headers?.["x-branch-id"] as string) || undefined;
+    const userId = ctx.tenant?.userId || (ctx.headers?.["x-user-id"] as string) || undefined;
     return { tenantId, branchId, userId };
   })
   // 0. GET AVAILABLE STOCKED PRODUCTS FOR A SPECIFIC BRANCH
@@ -106,10 +106,11 @@ export const transferRoutes = new Elysia({ prefix: "/api/inventory/transfers" })
   // 3. RECEIVE & VERIFY TRANSFER (RTB)
   .post(
     "/:id/receive",
-    async ({ params, body, userId }) => {
+    async ({ params, body, tenantId, userId }) => {
       try {
         const res = await transferService.receiveTransfer({
           transferId: params.id,
+          tenantId,
           userId,
           receivedBy: body.receivedBy,
           receiptNotes: body.receiptNotes,
@@ -145,13 +146,14 @@ export const transferRoutes = new Elysia({ prefix: "/api/inventory/transfers" })
   // 4. DISPATCH REQUESTED TRANSFER
   .post(
     "/:id/dispatch",
-    async ({ params, body, userId }) => {
+    async ({ params, body, tenantId, userId }) => {
       try {
         const res = await transferService.dispatchTransfer(
           params.id,
           body?.courierName,
           userId,
-          body?.operator
+          body?.operator,
+          tenantId
         );
         return res;
       } catch (err: any) {

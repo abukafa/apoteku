@@ -2,24 +2,30 @@ import { Elysia, t } from "elysia";
 import { db, schema } from "@apoteku/db";
 import { eq } from "drizzle-orm";
 import { financeService } from "./finance.service.js";
+import { requireTenantId } from "../auth/tenant-scope.js";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const financeRoutes = new Elysia({ prefix: "/api/finance" })
-  .derive(({ headers }) => {
-    const tenantId = (headers["x-tenant-id"] as string) || undefined;
-    const branchId = (headers["x-branch-id"] as string) || undefined;
-    const userId = (headers["x-user-id"] as string) || undefined;
-    const userRole = (headers["x-user-role"] as string) || undefined;
-    return { tenantId, branchId, userId, userRole };
+  .derive((ctx: any) => {
+    const tenantId = ctx.tenant?.tenantId || (ctx.headers?.["x-tenant-id"] as string) || undefined;
+    const assignedBranchId = ctx.tenant?.assignedBranchId || null;
+    const branchId = assignedBranchId || (ctx.headers?.["x-branch-id"] as string) || undefined;
+    const userId = ctx.tenant?.userId || (ctx.headers?.["x-user-id"] as string) || undefined;
+    const userRole = ctx.tenant?.role || (ctx.headers?.["x-user-role"] as string) || undefined;
+    return { tenantId, assignedBranchId, branchId, userId, userRole };
   })
   // 1. GET DEBT PAYMENTS HISTORY
   .get(
     "/debt-payments",
-    async ({ query, branchId, userRole }) => {
+    async ({ query, tenantId, assignedBranchId, branchId, userRole }) => {
       try {
-        const isMultiBranchUser = userRole === "OWNER" || userRole === "SUPERADMIN" || !branchId || branchId === "ALL";
-        const targetBranch = isMultiBranchUser ? (query.branch_id || "ALL") : branchId;
+        const resolvedTenantId = requireTenantId(tenantId, "riwayat pembayaran hutang");
+        const isMultiBranchUser = !assignedBranchId && (userRole === "OWNER" || userRole === "SUPERADMIN" || !branchId || branchId === "ALL");
+        const targetBranch = isMultiBranchUser ? (query.branch_id || "ALL") : (assignedBranchId || branchId);
         const limit = query.limit ? Number(query.limit) : 50;
         const data = await financeService.getDebtPayments({
+          tenantId: resolvedTenantId,
           branchId: targetBranch,
           invoiceId: query.invoice_id,
           limit
@@ -45,11 +51,12 @@ export const financeRoutes = new Elysia({ prefix: "/api/finance" })
   // 2. GET DEBT SUMMARY (HUTANG JATUH TEMPO)
   .get(
     "/debt-summary",
-    async ({ query, branchId, userRole }) => {
+    async ({ query, tenantId, assignedBranchId, branchId, userRole }) => {
       try {
-        const isMultiBranchUser = userRole === "OWNER" || userRole === "SUPERADMIN" || !branchId || branchId === "ALL";
-        const targetBranch = isMultiBranchUser ? (query.branch_id || "ALL") : branchId;
-        const data = await financeService.getDebtSummary(targetBranch);
+        const resolvedTenantId = requireTenantId(tenantId, "ringkasan hutang");
+        const isMultiBranchUser = !assignedBranchId && (userRole === "OWNER" || userRole === "SUPERADMIN" || !branchId || branchId === "ALL");
+        const targetBranch = isMultiBranchUser ? (query.branch_id || "ALL") : (assignedBranchId || branchId);
+        const data = await financeService.getDebtSummary(targetBranch, resolvedTenantId);
         return { success: true, data };
       } catch (err: any) {
         return { success: false, error: err.message };
@@ -69,11 +76,12 @@ export const financeRoutes = new Elysia({ prefix: "/api/finance" })
   // 2B. GET CASHFLOW & BANK BALANCE
   .get(
     "/cashflow",
-    async ({ query, branchId, userRole }) => {
+    async ({ query, tenantId, assignedBranchId, branchId, userRole }) => {
       try {
-        const isMultiBranchUser = userRole === "OWNER" || userRole === "SUPERADMIN" || !branchId || branchId === "ALL";
-        const targetBranch = isMultiBranchUser ? (query.branch_id || "ALL") : branchId;
-        const data = await financeService.getCashflow(targetBranch);
+        const resolvedTenantId = requireTenantId(tenantId, "arus kas");
+        const isMultiBranchUser = !assignedBranchId && (userRole === "OWNER" || userRole === "SUPERADMIN" || !branchId || branchId === "ALL");
+        const targetBranch = isMultiBranchUser ? (query.branch_id || "ALL") : (assignedBranchId || branchId);
+        const data = await financeService.getCashflow(targetBranch, resolvedTenantId);
         return { success: true, data };
       } catch (err: any) {
         return { success: false, error: err.message };
@@ -97,12 +105,11 @@ export const financeRoutes = new Elysia({ prefix: "/api/finance" })
       try {
         const targetBranch = body.branchId || branchId;
         let operatorName = body.operator;
-        if (!operatorName && userId) {
-          const resolvedUserId = userId === "usr-superadmin" ? "3432e172-c93c-4bbf-b920-83235c2cad79" : userId;
+        if (!operatorName && userId && UUID_RE.test(userId)) {
           const [u] = await db
             .select({ fullName: schema.users.fullName })
             .from(schema.users)
-            .where(eq(schema.users.id, resolvedUserId))
+            .where(eq(schema.users.id, userId))
             .limit(1);
           if (u) operatorName = u.fullName;
         }
@@ -183,6 +190,7 @@ export const financeRoutes = new Elysia({ prefix: "/api/finance" })
           purchaseInvoiceId: body.purchaseInvoiceId,
           amountPaid: Number(body.amountPaid),
           paymentMethod: body.paymentMethod,
+          paymentAccount: body.paymentAccount,
           paymentDate: body.paymentDate,
           paymentNumber: body.paymentNumber,
           receiptScanUrl: body.receiptScanUrl,
@@ -199,6 +207,7 @@ export const financeRoutes = new Elysia({ prefix: "/api/finance" })
         branchId: t.Optional(t.String()),
         amountPaid: t.Number({ minimum: 1 }),
         paymentMethod: t.String(),
+        paymentAccount: t.Optional(t.String()),
         paymentDate: t.Optional(t.String()),
         paymentNumber: t.Optional(t.String()),
         receiptScanUrl: t.Optional(t.String()),
@@ -214,9 +223,9 @@ export const financeRoutes = new Elysia({ prefix: "/api/finance" })
   // 4. DELETE / VOID DEBT PAYMENT (BATALKAN PEMBAYARAN HUTANG)
   .delete(
     "/debt-payments/:id",
-    async ({ params }) => {
+    async ({ params, tenantId }) => {
       try {
-        const res = await financeService.deleteDebtPayment(params.id);
+        const res = await financeService.deleteDebtPayment(params.id, tenantId);
         return res;
       } catch (err: any) {
         return { success: false, error: err.message };
@@ -236,9 +245,9 @@ export const financeRoutes = new Elysia({ prefix: "/api/finance" })
   // 5. DELETE CASH MUTATION (HAPUS MUTASI KAS KECIL & OPERASIONAL)
   .delete(
     "/cash-mutations/:id",
-    async ({ params }) => {
+    async ({ params, tenantId }) => {
       try {
-        const res = await financeService.deleteCashMutation(params.id);
+        const res = await financeService.deleteCashMutation(params.id, tenantId);
         return res;
       } catch (err: any) {
         return { success: false, error: err.message };

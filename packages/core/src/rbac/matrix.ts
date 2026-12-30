@@ -22,7 +22,6 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "prescription:read",
     "prescription:verify",
     "inventory:read",
-    "inventory:adjust",
     "inventory:opname",
     "inventory:transfer",
     "inventory:fefo",
@@ -47,7 +46,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "settings:view",
     "settings:tenant:edit",
     "settings:users:manage",
-    "settings:devices:manage"
+    "settings:devices:manage",
+    "console:access"
   ],
 
   // PHARMACIST: Apoteker Penanggung Jawab (APA / TTK)
@@ -81,7 +81,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "reports:sales:view",
     "reports:inventory:view",
     "reports:sipnap:export",
-    "settings:view"
+    "settings:view",
+    "settings:devices:manage"
   ],
 
   // CASHIER: Kasir Operasional Cabang
@@ -102,12 +103,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
   ],
 
   // INVENTORY: Staf Logistik & Gudang
-  // Fokus: Stok Obat, Stok Opname, Mutasi Antar Cabang, Pembelian PBF, Retur Supplier, dan Profil & PIN Saya.
+  // Fokus: Stok Obat, Input Hitung Fisik SO (/stok/opname), Mutasi Antar Cabang, Pembelian PBF, Retur Supplier, dan Profil & PIN Saya.
+  // Approval / rekonsiliasi Opname (inventory:opname) tidak aktif default — wajib dicentang di Pengaturan Pengguna Akses.
   // Dibatasi dari Kasir POS dan Buku Kas Keuangan.
   INVENTORY: [
     "dashboard:view",
     "inventory:read",
-    "inventory:opname",
     "inventory:transfer",
     "inventory:fefo",
     "purchase:read",
@@ -118,7 +119,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "returns:supplier:process",
     "reports:view",
     "reports:inventory:view",
-    "settings:view"
+    "settings:view",
+    "settings:devices:manage"
   ],
 
   // FINANCE: Staf Keuangan & Akuntansi
@@ -138,7 +140,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     "reports:view",
     "reports:sales:view",
     "reports:financial:view",
-    "settings:view"
+    "settings:view",
+    "settings:devices:manage"
   ],
 
   // GUEST: Pengguna Baru / Tamu

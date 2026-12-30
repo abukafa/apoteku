@@ -22,11 +22,11 @@
   let isLoading = $state(true);
 
   function mapSale(s: any): TransactionItem {
-    const rawTime = s.createdAt || s.transactionTime;
+    const rawTime = s.transactionTime || s.createdAt;
     const d = rawTime ? new Date(rawTime) : null;
     const dateStr = d && !isNaN(d.getTime())
-      ? d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
-      : "-";
+      ? d.toLocaleDateString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", " :")
+      : (typeof s.createdAt === "string" && s.createdAt.trim() ? s.createdAt : "-");
 
     const customer = s.patientName || s.customerName || (s.customerType === "MEMBER" ? "Member" : "Umum");
     const method = s.paymentMethod === "CASH"
@@ -89,7 +89,7 @@
       <ArrowLeftRight class="w-4 h-4 text-[#0c2e7a]" />
       <h3 class="text-sm font-bold text-slate-800">Transaksi Terbaru</h3>
     </div>
-    <a href="/penjualan" class="text-[11px] font-semibold text-[#1d63d8] hover:underline flex items-center gap-1">
+    <a href="/store/penjualan" class="text-[11px] font-semibold text-[#1d63d8] hover:underline flex items-center gap-1">
       Lihat <ArrowRight class="w-3 h-3" />
     </a>
   </div>

@@ -11,7 +11,6 @@
     Truck,
     ArrowLeftRight,
     Building2,
-    CircleDollarSign,
     BarChart3,
     Settings,
     LogOut,
@@ -23,15 +22,20 @@
     Cloud,
     ShieldCheck,
     ShieldAlert,
-    User
+    User,
+    Lock
   } from "lucide-svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
+  import { alertStore } from "$lib/stores/alertStore.svelte";
+  import { networkStore } from "$lib/stores/networkStore.svelte";
   import { tenantStore } from "$lib/stores/tenantStore.svelte";
   import {
+    evaluateOfflineRouteAccess,
     filterNavigationGroups,
     type PermissionKey,
     type UserRole as CoreUserRole
   } from "@apoteku/core";
+    import { CircleRupiahSign } from "./icons";
 
   interface Props {
     isMobileOpen?: boolean;
@@ -44,7 +48,7 @@
     name: string;
     href: string;
     icon: any;
-    permission?: PermissionKey;
+    permission?: PermissionKey | readonly PermissionKey[];
     badge?: string;
     badgeVariant?: "offline" | "cloud" | "kiosk";
   }
@@ -64,14 +68,14 @@
       items: [
         {
           name: "Dashboard Utama",
-          href: "/",
+          href: "/store",
           permission: "dashboard:view",
           icon: LayoutDashboard
         },
         {
           name: "Audit & Selisih",
-          href: "/audit",
-          permission: "reports:view",
+          href: "/store/audit",
+          permission: ["reports:view", "reports:inventory:view", "reports:financial:view"] as const,
           icon: ShieldAlert,
           badgeVariant: "cloud"
         },
@@ -84,28 +88,28 @@
       items: [
         {
           name: "Terminal Kasir",
-          href: "/pos",
-          permission: "pos:access",
+          href: "/store/pos",
+          permission: ["pos:access", "pos:checkout", "pos:shift:open", "pos:shift:close"] as const,
           icon: Monitor,
           badge: "POS",
           badgeVariant: "kiosk"
         },
         {
           name: "Riwayat Penjualan",
-          href: "/penjualan",
-          permission: "sales:read",
+          href: "/store/penjualan",
+          permission: ["sales:read", "sales:refund", "sales:void"] as const,
           icon: Receipt
         },
         {
           name: "Pelayanan & Resep",
-          href: "/pelayanan",
-          permission: "prescription:read",
+          href: "/store/pelayanan",
+          permission: ["prescription:read", "prescription:create", "prescription:verify", "prescription:compound"] as const,
           icon: FileText
         },
         {
           name: "Stok Obat Depo",
-          href: "/stok",
-          permission: "inventory:read",
+          href: "/store/stok",
+          permission: ["inventory:read", "inventory:opname", "inventory:adjust", "inventory:fefo"] as const,
           icon: Package
         }
       ]
@@ -117,25 +121,25 @@
       items: [
         {
           name: "Pembelian & PBF",
-          href: "/pembelian",
-          permission: "purchase:read",
+          href: "/store/pembelian",
+          permission: ["purchase:read", "purchase:order:create", "purchase:invoice:receive"] as const,
           icon: ShoppingBag
         },
         {
           name: "Mutasi Antar Cabang",
-          href: "/pengiriman",
-          permission: "inventory:transfer",
+          href: "/store/pengiriman",
+          permission: ["inventory:transfer", "inventory:fefo"] as const,
           icon: ArrowLeftRight
         },
         {
           name: "Retur Barang",
-          href: "/retur",
-          permission: "returns:read",
+          href: "/store/retur",
+          permission: ["returns:read", "returns:customer:process", "returns:supplier:process"] as const,
           icon: RotateCcw
         },
         {
           name: "Distributor / PBF",
-          href: "/supplier",
+          href: "/store/supplier",
           permission: "supplier:manage",
           icon: Building2
         }
@@ -148,26 +152,26 @@
       items: [
         {
           name: "Pelanggan & Piutang",
-          href: "/pelanggan",
-          permission: "customer:read",
+          href: "/store/pelanggan",
+          permission: ["customer:read", "customer:manage", "finance:receivable:collect"] as const,
           icon: Users
         },
         {
           name: "Keuangan & Kas",
-          href: "/keuangan",
-          permission: "finance:read",
-          icon: CircleDollarSign
+          href: "/store/keuangan",
+          permission: ["finance:read", "finance:cashflow:manage", "finance:debt:pay"] as const,
+          icon: CircleRupiahSign
         },
         {
           name: "Laporan & SIPNAP",
-          href: "/laporan",
-          permission: "reports:view",
+          href: "/store/laporan",
+          permission: ["reports:view", "reports:sales:view", "reports:inventory:view", "reports:financial:view", "reports:sipnap:export"] as const,
           icon: BarChart3
         },
         {
-          name: "Pengaturan Sistem",
-          href: "/pengaturan",
-          permission: "settings:tenant:edit",
+          name: "Pengaturan",
+          href: "/store/pengaturan",
+          permission: "settings:view",
           icon: Settings
         }
       ]
@@ -181,12 +185,15 @@
   );
 
   let activeMenuGroups = $derived(
-    filterNavigationGroups(userRole, menuGroups, authStore.user?.permissions)
+    filterNavigationGroups(userRole, menuGroups, authStore.activeCustomPermissions)
+  );
+  let totalActiveMenuItems = $derived(
+    activeMenuGroups.reduce((acc, g) => acc + g.items.length, 0)
   );
 
   function isActive(href: string) {
-    if (href === "/") return $page.url.pathname === "/";
-    return $page.url.pathname.startsWith(href) && href !== "/";
+    if (href === "/store") return $page.url.pathname === "/store";
+    return ($page.url.pathname === href || $page.url.pathname.startsWith(href + "/")) && href !== "/store";
   }
 </script>
 
@@ -201,7 +208,7 @@
 
 <!-- SIDEBAR ASIDE -->
 <aside
-  class="fixed top-0 bottom-0 left-0 z-50 w-64 bg-gradient-to-b from-[#023075] via-[#2b5394] from-60% to-[#3f639b] text-white flex flex-col justify-between shadow-2xl transition-all duration-300 ease-in-out {isDesktopOpen ? 'lg:translate-x-0' : 'lg:-translate-x-full'} {isMobileOpen ? 'translate-x-0' : '-translate-x-full'}"
+  class="fixed {authStore.getSupportMode() ? 'top-8' : 'top-0'} bottom-0 left-0 z-50 w-64 bg-gradient-to-b from-[#023075] via-[#2b5394] from-60% to-[#3f639b] text-white flex flex-col justify-between shadow-2xl transition-all duration-300 ease-in-out {isDesktopOpen ? 'lg:translate-x-0' : 'lg:-translate-x-full'} {isMobileOpen ? 'translate-x-0' : '-translate-x-full'}"
 >
   <!-- TOP: BRAND LOGO CONTAINER -->
   <div class="flex flex-col items-center flex-shrink-0">
@@ -216,6 +223,13 @@
         src={tenantStore.current.logoUrl || "/img/brand.png"}
         alt={tenantStore.current.name || "Hafidz Farma Apotek"}
         class="absolute h-32 w-auto object-contain max-w-[200px]"
+        onerror={(e) => {
+          const img = e.currentTarget as HTMLImageElement;
+          if (!img.dataset.fallbackApplied) {
+            img.dataset.fallbackApplied = "1";
+            img.src = "/img/brand.png";
+          }
+        }}
       />
       <!-- Close button on mobile -->
       <button
@@ -230,10 +244,10 @@
 
   <!-- MIDDLE: VERTICAL MENU ITEMS GROUPED -->
   <nav class="flex-1 px-3 py-3 overflow-y-auto space-y-4 no-scrollbar">
-    {#if authStore.user?.role === "GUEST"}
+    {#if authStore.user?.role === "GUEST" && totalActiveMenuItems <= 1}
       <div class="px-2 py-3 space-y-3">
         <a
-          href="/pengaturan?tab=profil"
+          href="/store/pengaturan?tab=profil"
           onclick={() => (isMobileOpen = false)}
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#df1c2d] to-[#073e92] text-white text-xs font-bold shadow-md cursor-pointer"
         >
@@ -264,23 +278,50 @@
           <!-- MENU ITEMS IN GROUP -->
           {#each group.items as item}
             {@const active = isActive(item.href)}
-            <a
-              href={item.href}
-              onclick={() => (isMobileOpen = false)}
-              class="flex items-center justify-between px-3.5 py-2.2 rounded-xl text-xs font-semibold tracking-wide transition-all duration-150 {active
-                ? 'bg-gradient-to-r from-[#df1c2d] from-60% to-[#073e92] text-white px-4 py-2 rounded-lg shadow-md'
-                : 'text-slate-200/90 hover:bg-white/10 hover:text-white px-4 py-1'}"
-            >
-              <div class="flex items-center gap-3 min-w-0">
-                <item.icon class="w-4 h-4 flex-shrink-0 {active ? 'text-white' : 'text-slate-300'}" />
-                <span class="truncate">{item.name}</span>
-              </div>
-              {#if item.badge}
-                <span class="ml-2 text-[9px] px-1.5 py-0.5 rounded-full uppercase font-bold tracking-wider {item.badgeVariant === 'kiosk' ? 'bg-amber-400 text-slate-900 shadow-sm' : 'bg-white/20 text-white'}">
-                  {item.badge}
+            {@const offlineEval = evaluateOfflineRouteAccess(item.href, networkStore.effectiveOnline)}
+            {@const isOfflineLocked = !offlineEval.allowed}
+            {#if isOfflineLocked}
+              <button
+                type="button"
+                onclick={() => {
+                  isMobileOpen = false;
+                  alertStore.toast({
+                    title: "Butuh Koneksi Internet",
+                    message: `Menu "${item.name}" dinonaktifkan sementara karena perangkat sedang offline.`,
+                    type: "warning",
+                    duration: 3000
+                  });
+                }}
+                title={`${item.name} membutuhkan koneksi internet`}
+                class="w-full flex items-center justify-between px-4 py-1.5 rounded-xl text-xs font-semibold tracking-wide transition-all duration-150 text-slate-300/50 hover:bg-white/[0.06] cursor-not-allowed"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <item.icon class="w-4 h-4 flex-shrink-0 text-slate-400/60" />
+                  <span class="truncate">{item.name}</span>
+                </div>
+                <span class="ml-2 inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded-full text-amber-200 font-bold shrink-0">
+                  <Lock class="w-2.5 h-2.5" />
                 </span>
-              {/if}
-            </a>
+              </button>
+            {:else}
+              <a
+                href={item.href}
+                onclick={() => (isMobileOpen = false)}
+                class="flex items-center justify-between px-3.5 py-2.2 rounded-xl text-xs font-semibold tracking-wide transition-all duration-150 {active
+                  ? 'bg-gradient-to-r from-[#df1c2d] from-60% to-[#073e92] text-white px-4 py-2 rounded-lg shadow-md'
+                  : 'text-slate-200/90 hover:bg-white/10 hover:text-white px-4 py-1'}"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <item.icon class="w-4 h-4 flex-shrink-0 {active ? 'text-white' : 'text-slate-300'}" />
+                  <span class="truncate">{item.name}</span>
+                </div>
+                {#if item.badge}
+                  <span class="ml-2 text-[9px] px-1.5 py-0.5 rounded-full uppercase font-bold tracking-wider {item.badgeVariant === 'kiosk' ? 'bg-amber-400 text-slate-900 shadow-sm' : 'bg-white/20 text-white'}">
+                    {item.badge}
+                  </span>
+                {/if}
+              </a>
+            {/if}
           {/each}
         </div>
       {/each}
@@ -291,10 +332,18 @@
   <div class="px-3 py-2.5 border-t border-white/10 bg-black/10 flex-shrink-0">
     <div class="flex items-center justify-between text-[11px] text-slate-300 px-2 py-1">
       <div class="flex items-center gap-2">
-        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span class="font-medium text-slate-200">Apoteku Sync v2.2</span>
+        <span class="w-2 h-2 rounded-full {networkStore.effectiveOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}"></span>
+        <span class="font-medium text-slate-200">
+          {networkStore.effectiveOnline ? "Online • Sync" : "Mode Offline"}
+        </span>
       </div>
-      <span class="text-[10px] text-slate-400">Multi-Cabang</span>
+      {#if networkStore.pendingCount > 0}
+        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-900">
+          {networkStore.pendingCount} antre
+        </span>
+      {:else}
+        <span class="text-[10px] text-slate-400">Multi-Cabang</span>
+      {/if}
     </div>
   </div>
 </aside>

@@ -129,11 +129,43 @@
     subdomainGateState = "welcome";
   }
 
-  onMount(async () => {
-    await evaluateRootGate();
-    if (subdomainGateState === "welcome") {
-      await loadPublicPlans();
+  function scrollToHashTarget(hash: string) {
+    if (typeof window === "undefined" || !hash || !hash.startsWith("#")) return false;
+    const id = decodeURIComponent(hash.slice(1));
+    if (!id) return false;
+    const target = document.getElementById(id);
+    if (!target) return false;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    if (window.location.hash !== hash) {
+      window.history.replaceState(null, "", hash);
     }
+    return true;
+  }
+
+  function handleWelcomeAnchorClick(e: MouseEvent) {
+    const anchor = (e.target as HTMLElement | null)?.closest("a[href^='#']") as HTMLAnchorElement | null;
+    if (!anchor) return;
+    const href = anchor.getAttribute("href");
+    if (href && scrollToHashTarget(href)) {
+      e.preventDefault();
+    }
+  }
+
+  onMount(() => {
+    document.documentElement.classList.add("welcome-smooth-scroll");
+    document.addEventListener("click", handleWelcomeAnchorClick);
+    void (async () => {
+      await evaluateRootGate();
+      if (subdomainGateState === "welcome") {
+        if (window.location.hash) requestAnimationFrame(() => scrollToHashTarget(window.location.hash));
+        await loadPublicPlans();
+      }
+    })();
+    return () => {
+      document.documentElement.classList.remove("welcome-smooth-scroll");
+      document.removeEventListener("click", handleWelcomeAnchorClick);
+    };
   });
 
   let workspaceHref = $derived(authStore.user ? authStore.getDefaultRoute() : "/login");
@@ -272,7 +304,7 @@
                 class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#0b409c] to-[#1d63d8] hover:opacity-95 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition-all"
               >
                 <Store class="w-4 h-4" />
-                <span>Masuk Store</span>
+                <span>Masuk</span>
                 <ArrowRight class="w-4 h-4" />
               </a>
             {:else}
@@ -298,7 +330,7 @@
               href="#penawaran"
               class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold shadow-2xs transition-all"
             >
-              <span class="hidden md:inline">Lihat</span>Penawaran
+              <span>Lihat Penawaran</span>
             </a>
           </div>
 
@@ -337,7 +369,7 @@
     </section>
 
     <!-- 3. ASYMMETRIC FEATURES GRID -->
-    <section id="fitur" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+    <section id="fitur" class="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
         <!-- Left Intro -->
         <div class="lg:col-span-4 space-y-4 lg:sticky lg:top-24">
@@ -387,7 +419,7 @@
     </section>
 
     <!-- 4. INTERACTIVE APP SHOWCASE + BENEFITS SPLIT -->
-    <section id="tampilan" class="bg-[#f4f7fc] border-y border-slate-200/70 py-16">
+    <section id="tampilan" class="scroll-mt-20 bg-[#f4f7fc] border-y border-slate-200/70 py-16">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
         <!-- Left Interactive Showcase -->
         <div class="lg:col-span-7">

@@ -12,6 +12,7 @@ out/
 docs/legacy_database/
 docs/key_gdrive.json
 docs/key_mega.txt
+docs/so
 .vercel
 .output
 

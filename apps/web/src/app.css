@@ -54,6 +54,12 @@
 }
 
 @layer base {
+  @media (prefers-reduced-motion: no-preference) {
+    html.welcome-smooth-scroll {
+      scroll-behavior: smooth;
+    }
+  }
+
   body {
     @apply bg-surface-base text-slate-800 font-sans antialiased min-h-screen selection:bg-brand-blue-100 selection:text-brand-blue-900;
   }

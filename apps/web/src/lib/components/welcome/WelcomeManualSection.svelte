@@ -32,7 +32,7 @@
   }
 </script>
 
-<section id="manual" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+<section id="manual" class="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
   <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-8 space-y-6">
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-5">
       <div>

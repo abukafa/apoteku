@@ -1,6 +1,11 @@
 import { Elysia, t } from "elysia";
 import { db, schema } from "@apoteku/db";
 import { eq } from "drizzle-orm";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import sharp from "sharp";
+import { UPLOADS_ROOT } from "../media/media.routes.js";
 import { resolveRequestTenantContext } from "./tenant-host.js";
 
 async function buildTenantProfilePayload(tenantRow: typeof schema.tenants.$inferSelect) {
@@ -81,6 +86,133 @@ async function buildTenantProfilePayload(tenantRow: typeof schema.tenants.$infer
 }
 
 export const tenantRoutes = new Elysia({ name: "tenant-routes" })
+  // Dynamic PWA Web App Manifest per Tenant (publik)
+  .get(
+    "/tenant/manifest.webmanifest",
+    async ({ headers, set }: any) => {
+      const tenantCtx = await resolveRequestTenantContext(
+        headers as Record<string, string | undefined>
+      ).catch(() => null);
+      const tenantRow = tenantCtx?.tenant && tenantCtx.tenant.isActive ? tenantCtx.tenant : null;
+
+      const icons = [
+        {
+          src: "/api/tenant/pwa-icon?size=192",
+          sizes: "192x192",
+          type: "image/png",
+          purpose: "any maskable"
+        },
+        {
+          src: "/api/tenant/pwa-icon?size=512",
+          sizes: "512x512",
+          type: "image/png",
+          purpose: "any maskable"
+        }
+      ];
+
+      const appName = tenantRow?.name?.trim() || "Apoteku by Semangkamedia";
+      const shortName = tenantRow?.name?.trim()
+        ? tenantRow.name.trim().slice(0, 24)
+        : "Apoteku";
+      const description = tenantRow
+        ? tenantRow.tagline?.trim() || tenantRow.legalName?.trim() || appName
+        : "Sistem Apotek Tersentralisasi";
+
+      set.headers["content-type"] = "application/manifest+json; charset=utf-8";
+      set.headers["cache-control"] = "no-cache, no-store, must-revalidate";
+
+      return {
+        name: appName,
+        short_name: shortName,
+        description,
+        start_url: "/store",
+        scope: "/",
+        display: "fullscreen",
+        display_override: ["fullscreen", "standalone"],
+        background_color: "#ffffff",
+        theme_color: "#ffffff",
+        icons
+      };
+    },
+    {
+      detail: {
+        tags: ["Auth & Users"],
+        summary: "Dynamic PWA Web Manifest berbasis Tenant"
+      }
+    }
+  )
+  // Dynamic PWA Icon PNG dengan background putih stiker (die-cut) otomatis
+  .get(
+    "/tenant/pwa-icon",
+    async ({ headers, query, set }: any) => {
+      const rawSize = Number(query?.size || 512);
+      const size = Number.isFinite(rawSize) ? Math.min(1024, Math.max(64, Math.round(rawSize))) : 512;
+
+      const tenantCtx = await resolveRequestTenantContext(
+        headers as Record<string, string | undefined>
+      ).catch(() => null);
+      const tenantRow = tenantCtx?.tenant && tenantCtx.tenant.isActive ? tenantCtx.tenant : null;
+      const customLogo = tenantRow?.logoUrl?.trim() || "";
+
+      const defaultLogoPath = join(dirname(UPLOADS_ROOT), "apps", "web", "static", "img", "apoteku-logo.png");
+      let sourceBuf: Buffer | null = null;
+
+      if (customLogo.startsWith("/uploads/")) {
+        const rel = customLogo.replace(/^\/uploads\//, "").replace(/\.\./g, "");
+        const absPath = join(UPLOADS_ROOT, rel);
+        if (existsSync(absPath)) {
+          sourceBuf = await readFile(absPath).catch(() => null);
+        }
+      } else if (/^https?:\/\//i.test(customLogo)) {
+        try {
+          const resp = await fetch(customLogo, { signal: AbortSignal.timeout(4000) });
+          if (resp.ok) sourceBuf = Buffer.from(await resp.arrayBuffer());
+        } catch {}
+      }
+
+      if (!sourceBuf && existsSync(defaultLogoPath)) {
+        sourceBuf = await readFile(defaultLogoPath);
+      }
+
+      const margin = Math.max(2, Math.round(size * 0.04));
+      const boxSize = size - margin * 2;
+      const radius = Math.round(size * 0.22);
+      const stickerBgSvg = Buffer.from(
+        `<svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">
+          <rect x="${margin}" y="${margin}" width="${boxSize}" height="${boxSize}" rx="${radius}" ry="${radius}" fill="#ffffff" stroke="#e2e8f0" stroke-width="${Math.max(1, Math.round(size * 0.008))}" />
+        </svg>`
+      );
+
+      let outPng: Buffer;
+      if (sourceBuf) {
+        const logoInnerSize = Math.round(size * 0.72);
+        const resizedLogo = await sharp(sourceBuf)
+          .resize(logoInnerSize, logoInnerSize, {
+            fit: "contain",
+            background: { r: 0, g: 0, b: 0, alpha: 0 }
+          })
+          .png()
+          .toBuffer();
+
+        outPng = await sharp(stickerBgSvg)
+          .composite([{ input: resizedLogo, gravity: "center" }])
+          .png()
+          .toBuffer();
+      } else {
+        outPng = await sharp(stickerBgSvg).png().toBuffer();
+      }
+
+      set.headers["content-type"] = "image/png";
+      set.headers["cache-control"] = "public, max-age=3600";
+      return new Uint8Array(outPng);
+    },
+    {
+      detail: {
+        tags: ["Auth & Users"],
+        summary: "Dynamic PWA Icon PNG dengan background stiker putih"
+      }
+    }
+  )
   // 4. TENANT (GET & UPDATE MASTER ORGANISASI)
   .get(
     "/tenant",

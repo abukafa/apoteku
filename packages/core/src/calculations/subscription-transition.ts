@@ -258,3 +258,57 @@ export function evaluatePlanTransition(params: {
     ctaLabel: "Jadwalkan Akhir Periode"
   };
 }
+
+export interface InvoiceBreakdownInput {
+  amount: number | string;
+  baseAmount?: number | string | null;
+  discountAmount?: number | string | null;
+  prorationCredit?: number | string | null;
+  voucherCode?: string | null;
+}
+
+export interface InvoiceBreakdownResult {
+  normalAmount: number;
+  discountAmount: number;
+  prorationCredit: number;
+  totalBilled: number;
+  discountPercent: number | null;
+  voucherCode: string | null;
+  hasDiscount: boolean;
+  hasProration: boolean;
+  hasDeductions: boolean;
+}
+
+/**
+ * Menguraikan komponen nominal tagihan SaaS (Harga Normal, Diskon, Kredit Prorata, dan Total Ditagihkan).
+ * Aman untuk invoice lama yang belum mengisi `baseAmount` (fallback ke `amount + discount + proration`).
+ */
+export function resolveInvoiceBreakdown(input: InvoiceBreakdownInput): InvoiceBreakdownResult {
+  const toSafeAmount = (v?: number | string | null) => {
+    const n = Number(v ?? 0);
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+  };
+
+  const totalBilled = toSafeAmount(input.amount);
+  const discountAmount = toSafeAmount(input.discountAmount);
+  const prorationCredit = toSafeAmount(input.prorationCredit);
+  const rawBase = toSafeAmount(input.baseAmount);
+  const normalAmount = rawBase > 0 ? rawBase : totalBilled + discountAmount + prorationCredit;
+  const discountPercent =
+    normalAmount > 0 && discountAmount > 0
+      ? Math.round((discountAmount / normalAmount) * 10000) / 100
+      : null;
+  const voucherCode = input.voucherCode?.trim() ? input.voucherCode.trim().toUpperCase() : null;
+
+  return {
+    normalAmount,
+    discountAmount,
+    prorationCredit,
+    totalBilled,
+    discountPercent,
+    voucherCode,
+    hasDiscount: discountAmount > 0,
+    hasProration: prorationCredit > 0,
+    hasDeductions: discountAmount > 0 || prorationCredit > 0
+  };
+}

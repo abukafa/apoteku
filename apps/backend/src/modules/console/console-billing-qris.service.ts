@@ -371,7 +371,14 @@ export async function getInvoiceDynamicQris(actor: ConsoleActor, invoiceId: stri
     if (ownTenantId !== inv.tenantId) throw new Error("FORBIDDEN_TENANT_SCOPE");
   }
 
-  return attachPaymentChannelToInvoice(inv, inv.paymentChannel || "QRIS");
+  const result = await attachPaymentChannelToInvoice(inv, inv.paymentChannel || "QRIS");
+  return {
+    ...result,
+    baseAmount: Number(inv.baseAmount || 0),
+    discountAmount: Number(inv.discountAmount || 0),
+    prorationCredit: Number(inv.prorationCredit || 0),
+    voucherCode: inv.voucherCode || null
+  };
 }
 
 export async function switchBillingInvoiceChannel(
@@ -395,8 +402,15 @@ export async function switchBillingInvoiceChannel(
     throw new Error("Invoice ini sudah lunas.");
   }
 
-  return attachPaymentChannelToInvoice(inv, channelCode, {
+  const result = await attachPaymentChannelToInvoice(inv, channelCode, {
     forceRegenerate: true,
     enforceEnabledCheck: true
   });
+  return {
+    ...result,
+    baseAmount: Number(inv.baseAmount || 0),
+    discountAmount: Number(inv.discountAmount || 0),
+    prorationCredit: Number(inv.prorationCredit || 0),
+    voucherCode: inv.voucherCode || null
+  };
 }

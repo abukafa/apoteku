@@ -31,18 +31,10 @@
     <!-- RIGHT ACTIONS -->
     <div class="flex items-center gap-2.5 shrink-0">
       {#if authStore.user}
-        <div class="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#f0f5ff] border border-[#e0ebff] text-[11px]">
+        <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#f0f5ff] border border-[#e0ebff] text-[11px]">
           <span class="w-2 h-2 rounded-full bg-[#10b981]"></span>
           <span class="font-bold text-[#023075] max-w-[130px] truncate">{authStore.user.fullName}</span>
         </div>
-        <a
-          href={workspaceHref}
-          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#0b409c] to-[#1d63d8] hover:opacity-95 text-white text-xs font-bold shadow-sm shadow-blue-600/20 transition-all"
-        >
-          <Store class="w-3.5 h-3.5" />
-          <span>Register</span>
-          <ArrowRight class="w-3.5 h-3.5" />
-        </a>
       {:else}
         <a
           href="/login"

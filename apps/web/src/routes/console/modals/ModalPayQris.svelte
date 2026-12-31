@@ -15,6 +15,7 @@
     DEFAULT_ENABLED_PAYMENT_CHANNELS,
     PAYMENT_CHANNEL_CATALOG,
     formatRupiah,
+    resolveInvoiceBreakdown,
     type ManualBankAccount,
     type PaymentChannelCategory,
     type PaymentInstructions
@@ -24,6 +25,10 @@
   let {
     open = false,
     invoiceNo = "",
+    baseAmount = 0,
+    discountAmount = 0,
+    prorationCredit = 0,
+    voucherCode = null as string | null,
     amount = 0,
     merchantName = "APOTEKU INDONESIA",
     paymentChannel = "QRIS",
@@ -42,12 +47,16 @@
     isCheckingStatus = false,
     isSwitchingChannel = false,
     onClose = () => {},
-    onConfirmPayment = () => {},
+    onConfirmPayment = (_proof?: { payerName: string; paymentRef: string; proofImageUrl?: string }) => {},
     onCheckStatus = () => {},
     onSelectChannel = (_channel: string) => {}
   }: {
     open?: boolean;
     invoiceNo?: string;
+    baseAmount?: number;
+    discountAmount?: number;
+    prorationCredit?: number;
+    voucherCode?: string | null;
     amount?: number;
     merchantName?: string;
     paymentChannel?: string;
@@ -66,10 +75,40 @@
     isCheckingStatus?: boolean;
     isSwitchingChannel?: boolean;
     onClose?: () => void;
-    onConfirmPayment?: () => void;
+    onConfirmPayment?: (proof?: { payerName: string; paymentRef: string; proofImageUrl?: string }) => void;
     onCheckStatus?: () => void;
     onSelectChannel?: (channel: string) => void;
   } = $props();
+
+  let payerName = $state("");
+  let paymentRef = $state("");
+  let proofImageUrl = $state("");
+  let isUploadingProof = $state(false);
+  let proofError = $state("");
+
+  async function handleUploadProof(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    isUploadingProof = true;
+    proofError = "";
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("category", "billing");
+      const res = await fetch("/api/uploads", { method: "POST", body: fd });
+      const data = await res.json();
+      if (data?.success && data?.url) {
+        proofImageUrl = data.url;
+      } else {
+        proofError = data?.error || "Gagal mengunggah bukti";
+      }
+    } catch (err: any) {
+      proofError = err?.message || "Gagal mengunggah bukti";
+    } finally {
+      isUploadingProof = false;
+    }
+  }
 
   let qrDataUrl = $state<string>("");
   let qrImgLoadError = $state<boolean>(false);
@@ -153,6 +192,16 @@
     else if (category === "MANUAL_BANK") onSelectChannel("MANUAL_TRANSFER");
   }
 
+  const invoiceBreakdown = $derived(
+    resolveInvoiceBreakdown({
+      amount,
+      baseAmount,
+      discountAmount,
+      prorationCredit,
+      voucherCode
+    })
+  );
+
   const isMidtrans = $derived(gatewayProvider === "MIDTRANS");
   const effectiveQrUrl = $derived(paymentInstructions?.qrImageUrl || qrImageUrl);
   const displayQrSrc = $derived((!qrImgLoadError && effectiveQrUrl) ? effectiveQrUrl : qrDataUrl);
@@ -216,20 +265,46 @@
       </div>
 
       <div class="p-4 sm:p-5 space-y-3.5 sm:space-y-4">
-        <!-- Nominal Banner -->
-        <div class="bg-indigo-50/70 border border-indigo-100 rounded-xl p-3 flex items-center justify-between gap-2.5">
-          <div class="min-w-0">
-            <div class="text-[10px] sm:text-[11px] text-indigo-600 font-semibold uppercase tracking-wide truncate">{merchantName}</div>
-            <div class="text-xl sm:text-2xl font-black text-slate-900 mt-0.5 truncate">{formatRupiah(amount)}</div>
-          </div>
-          {#if remainingSeconds > 0}
-            <div class="text-right shrink-0">
-              <div class="text-[10px] text-slate-500">Batas Waktu</div>
-              <div class="px-2 py-0.5 rounded bg-white border border-indigo-200 font-mono font-bold text-xs text-indigo-700 mt-0.5">
-                {formatCountdown(remainingSeconds)}
-              </div>
+        <!-- Nominal Banner + Rincian Harga Normal, Diskon & Total Ditagihkan -->
+        <div class="bg-indigo-50/70 border border-indigo-100 rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2.5">
+            <div class="min-w-0">
+              <div class="text-[10px] sm:text-[11px] text-indigo-600 font-semibold uppercase tracking-wide truncate">{merchantName}</div>
+              <div class="text-[10px] text-slate-500 mt-0.5">Total Ditagihkan</div>
+              <div class="text-xl sm:text-2xl font-black text-slate-900 truncate">{formatRupiah(invoiceBreakdown.totalBilled)}</div>
             </div>
-          {/if}
+            {#if remainingSeconds > 0}
+              <div class="text-right shrink-0">
+                <div class="text-[10px] text-slate-500">Batas Waktu</div>
+                <div class="px-2 py-0.5 rounded bg-white border border-indigo-200 font-mono font-bold text-xs text-indigo-700 mt-0.5">
+                  {formatCountdown(remainingSeconds)}
+                </div>
+              </div>
+            {/if}
+          </div>
+
+          <div class="pt-2 border-t border-indigo-200/60 space-y-1 text-[11px]">
+            <div class="flex items-center justify-between text-slate-600">
+              <span>Harga Normal</span>
+              <span class="font-semibold text-slate-800">{formatRupiah(invoiceBreakdown.normalAmount)}</span>
+            </div>
+            <div class="flex items-center justify-between {invoiceBreakdown.hasDiscount ? 'text-emerald-700 font-semibold' : 'text-slate-500'}">
+              <span>
+                Diskon{invoiceBreakdown.voucherCode ? ` [${invoiceBreakdown.voucherCode}]` : ""}{invoiceBreakdown.discountPercent !== null ? ` (${invoiceBreakdown.discountPercent}%)` : ""}
+              </span>
+              <span>{invoiceBreakdown.hasDiscount ? `- ${formatRupiah(invoiceBreakdown.discountAmount)}` : formatRupiah(0)}</span>
+            </div>
+            {#if invoiceBreakdown.hasProration}
+              <div class="flex items-center justify-between text-indigo-700 font-semibold">
+                <span>Kredit Sisa Masa</span>
+                <span>- {formatRupiah(invoiceBreakdown.prorationCredit)}</span>
+              </div>
+            {/if}
+            <div class="flex items-center justify-between font-bold text-slate-900 pt-1 border-t border-indigo-200/50">
+              <span>Total Ditagihkan</span>
+              <span class="text-indigo-700">{formatRupiah(invoiceBreakdown.totalBilled)}</span>
+            </div>
+          </div>
         </div>
 
         <!-- Selector Kategori Pembayaran -->
@@ -386,10 +461,38 @@
         </button>
 
         {#if canConfirmPayment && !isMidtrans}
+          <div class="w-full rounded-xl bg-slate-50 border border-slate-200 p-3 text-left space-y-2 mb-2 text-xs">
+            <div class="font-bold text-slate-800">Detail Konfirmasi Pembayaran</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                bind:value={payerName}
+                placeholder="Nama Pengirim / Rekening *"
+                class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+              />
+              <input
+                bind:value={paymentRef}
+                placeholder="No. Referensi / Catatan *"
+                class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+              />
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-[11px] text-slate-600 cursor-pointer underline hover:text-indigo-600">
+                <input type="file" accept="image/*" class="hidden" onchange={handleUploadProof} />
+                {isUploadingProof
+                  ? "Mengunggah bukti..."
+                  : proofImageUrl
+                    ? "✓ Bukti transfer terunggah (klik untuk ganti)"
+                    : "Upload foto bukti transfer"}
+              </label>
+              {#if proofError}
+                <span class="text-[11px] text-rose-600">{proofError}</span>
+              {/if}
+            </div>
+          </div>
           <button
             type="button"
-            disabled={isConfirming}
-            onclick={onConfirmPayment}
+            disabled={isConfirming || !payerName.trim() || !paymentRef.trim()}
+            onclick={() => onConfirmPayment({ payerName: payerName.trim(), paymentRef: paymentRef.trim(), proofImageUrl: proofImageUrl || undefined })}
             class="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
           >
             <CheckCircle2 class="w-4 h-4" />

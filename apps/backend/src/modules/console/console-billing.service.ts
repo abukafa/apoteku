@@ -2,8 +2,10 @@ import { db, schema } from "@apoteku/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   calculateSubscriptionPricing,
-  evaluatePlanTransition
+  evaluatePlanTransition,
+  validatePlanSelection
 } from "@apoteku/core";
+import { validateVoucherForAmount } from "./console-vouchers.service.js";
 import { invalidateTenantStatusCache } from "../../middleware/tenant.js";
 import type { ConsoleActor } from "./console.service.js";
 import {
@@ -74,7 +76,7 @@ export function computeNextPeriodEnd(
 
 export async function requestPlanUpgrade(
   actor: ConsoleActor,
-  body: { tenantId?: string; planId: string; paymentMethod?: string; paymentChannel?: string }
+  body: { tenantId?: string; planId: string; paymentMethod?: string; paymentChannel?: string; voucherCode?: string }
 ) {
   const superAdmin = isSuperAdmin(actor);
   const targetTenantId = superAdmin ? body.tenantId : await resolveActorTenantId(actor);
@@ -105,6 +107,18 @@ export async function requestPlanUpgrade(
       .where(and(eq(schema.users.tenantId, targetTenantId), eq(schema.users.isActive, true)))
   ]);
 
+  const selectionCheck = validatePlanSelection({
+    branchCount,
+    userCount,
+    minBranches: plan.minBranches,
+    maxBranches: plan.maxBranches,
+    maxUsers: plan.maxUsers,
+    userQuotaPerBranch: plan.userQuotaPerBranch
+  });
+  if (!selectionCheck.allowed) {
+    throw new Error(selectionCheck.error || "Paket tidak sesuai dengan jumlah cabang/user aktif saat ini.");
+  }
+
   let currentPlan: typeof schema.subscriptionPlans.$inferSelect | null = null;
   if (sub?.planId) {
     const [cp] = await db
@@ -123,6 +137,16 @@ export async function requestPlanUpgrade(
     discountType: sub?.discountType || "NONE",
     discountValue: sub?.discountValue || 0
   });
+
+  let appliedVoucherCode: string | null = null;
+  let voucherDiscountAmount = 0;
+  if (body.voucherCode && body.voucherCode.trim()) {
+    const vRes = await validateVoucherForAmount(body.voucherCode, pricing.finalAmount);
+    appliedVoucherCode = vRes.voucher.code;
+    voucherDiscountAmount = vRes.discountAmount;
+    pricing.discountAmount += voucherDiscountAmount;
+    pricing.finalAmount = vRes.finalAmount;
+  }
 
   if (pricing.finalAmount <= 0) {
     if (String(plan.billingCycle || "").toUpperCase() === "TRIAL" && sub && !superAdmin) {

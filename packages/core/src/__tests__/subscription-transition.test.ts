@@ -2,13 +2,14 @@ import { describe, expect, it } from "bun:test";
 import {
   calculateProrationCredit,
   evaluatePlanTransition,
+  resolveInvoiceBreakdown,
   type PlanTransitionPlanSnapshot
 } from "../index.js";
 
 const STARTER_MONTHLY: PlanTransitionPlanSnapshot = {
   id: "plan-starter-m",
   code: "STARTER_MONTHLY",
-  name: "Starter (Bulanan)",
+  name: "Starter",
   billingCycle: "MONTHLY",
   pricingModel: "FLAT",
   price: 250000,
@@ -20,7 +21,7 @@ const STARTER_MONTHLY: PlanTransitionPlanSnapshot = {
 const GROWTH_MONTHLY: PlanTransitionPlanSnapshot = {
   id: "plan-growth-m",
   code: "GROWTH_MONTHLY",
-  name: "Growth (Bulanan)",
+  name: "Growth",
   billingCycle: "MONTHLY",
   pricingModel: "FLAT",
   price: 850000,
@@ -32,7 +33,7 @@ const GROWTH_MONTHLY: PlanTransitionPlanSnapshot = {
 const GROWTH_ANNUAL: PlanTransitionPlanSnapshot = {
   id: "plan-growth-a",
   code: "GROWTH_ANNUAL",
-  name: "Growth (Tahunan)",
+  name: "Growth",
   billingCycle: "ANNUAL",
   pricingModel: "FLAT",
   price: 8500000,
@@ -44,7 +45,7 @@ const GROWTH_ANNUAL: PlanTransitionPlanSnapshot = {
 const PRO_MONTHLY: PlanTransitionPlanSnapshot = {
   id: "plan-pro-m",
   code: "PRO_MONTHLY",
-  name: "Pro (Bulanan)",
+  name: "Pro",
   billingCycle: "MONTHLY",
   pricingModel: "PER_BRANCH",
   price: 150000,
@@ -172,5 +173,55 @@ describe("Subscription Plan Transition, Proration & Downgrade Guard", () => {
     expect(nearSame.transitionType).toBe("SAME_PLAN");
     expect(nearSame.allowed).toBe(true);
     expect(nearSame.mode).toBe("ACCUMULATE_PERIOD");
+  });
+
+  it("resolves invoice breakdown (normal price, discount, proration, total billed) accurately including legacy & negative inputs", () => {
+    const withDiscount = resolveInvoiceBreakdown({
+      baseAmount: 250000,
+      discountAmount: 31250,
+      prorationCredit: 0,
+      amount: 218750,
+      voucherCode: " promo125 "
+    });
+    expect(withDiscount).toEqual({
+      normalAmount: 250000,
+      discountAmount: 31250,
+      prorationCredit: 0,
+      totalBilled: 218750,
+      discountPercent: 12.5,
+      voucherCode: "PROMO125",
+      hasDiscount: true,
+      hasProration: false,
+      hasDeductions: true
+    });
+
+    const withDiscountAndProration = resolveInvoiceBreakdown({
+      baseAmount: 850000,
+      discountAmount: 85000,
+      prorationCredit: 100000,
+      amount: 665000
+    });
+    expect(withDiscountAndProration.hasDiscount).toBe(true);
+    expect(withDiscountAndProration.hasProration).toBe(true);
+    expect(withDiscountAndProration.discountPercent).toBe(10);
+    expect(withDiscountAndProration.totalBilled).toBe(665000);
+
+    // Legacy invoice (baseAmount omitted / 0) & negative safety
+    const legacy = resolveInvoiceBreakdown({
+      baseAmount: 0,
+      discountAmount: 50000,
+      amount: 200000
+    });
+    expect(legacy.normalAmount).toBe(250000);
+    expect(legacy.discountPercent).toBe(20);
+
+    const invalid = resolveInvoiceBreakdown({
+      baseAmount: -100,
+      discountAmount: -50,
+      amount: 0
+    });
+    expect(invalid.normalAmount).toBe(0);
+    expect(invalid.discountAmount).toBe(0);
+    expect(invalid.hasDeductions).toBe(false);
   });
 });

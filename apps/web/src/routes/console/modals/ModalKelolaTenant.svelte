@@ -182,8 +182,11 @@
                 type="number"
                 min="0"
                 max={discountType === "PERCENT" ? 100 : undefined}
+                step={discountType === "PERCENT" ? "any" : "1"}
+                inputmode={discountType === "PERCENT" ? "decimal" : "numeric"}
                 disabled={discountType === "NONE"}
                 bind:value={discountValue}
+                placeholder={discountType === "PERCENT" ? "Contoh: 12.5" : "Nominal"}
                 class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white disabled:bg-slate-100"
               />
             </div>

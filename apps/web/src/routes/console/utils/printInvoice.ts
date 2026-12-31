@@ -1,9 +1,17 @@
-import { formatRupiah, getInvoiceAgingBadgeMeta } from "@apoteku/core";
+import {
+  formatRupiah,
+  getInvoiceAgingBadgeMeta,
+  resolveInvoiceBreakdown
+} from "@apoteku/core";
 
 export interface PrintableInvoiceData {
   invoiceNo: string;
   tenantName: string;
   subdomain?: string | null;
+  baseAmount?: number | string | null;
+  discountAmount?: number | string | null;
+  prorationCredit?: number | string | null;
+  voucherCode?: string | null;
   amount: number | string;
   status: string;
   paymentMethod: string;
@@ -26,6 +34,19 @@ export function printSaasInvoice(inv: PrintableInvoiceData) {
   if (!win) return;
 
   const aging = getInvoiceAgingBadgeMeta(inv.status, inv.createdAt);
+  const breakdown = resolveInvoiceBreakdown({
+    amount: inv.amount,
+    baseAmount: inv.baseAmount,
+    discountAmount: inv.discountAmount,
+    prorationCredit: inv.prorationCredit,
+    voucherCode: inv.voucherCode
+  });
+
+  const discountLabelParts = ["Diskon"];
+  if (breakdown.voucherCode) discountLabelParts.push(`[${breakdown.voucherCode}]`);
+  if (breakdown.discountPercent !== null) discountLabelParts.push(`(${breakdown.discountPercent}%)`);
+  const discountLabel = discountLabelParts.join(" ");
+
   const issuedDate = new Date(inv.createdAt).toLocaleDateString("id-ID", {
     day: "2-digit",
     month: "long",
@@ -68,8 +89,11 @@ export function printSaasInvoice(inv: PrintableInvoiceData) {
     td { padding: 12px; border-bottom: 1px solid #f1f5f9; }
     .right { text-align: right; }
     .total-box { margin-top: 18px; display: flex; justify-content: flex-end; }
-    .total-inner { width: 280px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; }
-    .total-row { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: #0f172a; }
+    .total-inner { width: 320px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; display: flex; flex-direction: column; gap: 7px; }
+    .summary-row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: #475569; }
+    .summary-row.discount { color: #047857; font-weight: 600; }
+    .summary-row.proration { color: #4338ca; font-weight: 600; }
+    .total-row { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 800; color: #0f172a; border-top: 1px solid #cbd5e1; padding-top: 8px; margin-top: 2px; }
     .footer { margin-top: 36px; padding-top: 16px; border-top: 1px dashed #cbd5e1; display: flex; justify-content: space-between; font-size: 11px; color: #64748b; }
     @media print { body { padding: 0; } .sheet { border: none; padding: 0; } .no-print { display: none; } }
   </style>
@@ -80,8 +104,8 @@ export function printSaasInvoice(inv: PrintableInvoiceData) {
       <div class="kop-left">
         <img src="${logoUrl}" alt="Apoteku.id" class="kop-logo" />
         <div>
-          <div class="brand">APOTEKU.ID — SEMANGKAMEDIA</div>
-          <div class="subbrand">Platform Manajemen Apotek &amp; POS Multi-Cabang SaaS</div>
+          <div class="brand">APOTEKU.ID</div>
+          <div class="subbrand">Platform Manajemen Apotek</div>
         </div>
       </div>
       <div class="kop-right">
@@ -114,29 +138,45 @@ export function printSaasInvoice(inv: PrintableInvoiceData) {
         <tr>
           <th>Deskripsi Layanan</th>
           <th>Metode</th>
-          <th class="right">Nominal</th>
+          <th class="right">Harga Normal</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td>${escapeHtml(inv.notes || "Langganan Platform SaaS Apoteku.id")}</td>
           <td>${escapeHtml(inv.paymentMethod)}</td>
-          <td class="right" style="font-weight:600;">${escapeHtml(formatRupiah(Number(inv.amount || 0)))}</td>
+          <td class="right" style="font-weight:600;">${escapeHtml(formatRupiah(breakdown.normalAmount))}</td>
         </tr>
       </tbody>
     </table>
 
     <div class="total-box">
       <div class="total-inner">
+        <div class="summary-row">
+          <span>Harga Normal</span>
+          <span style="font-weight:600;color:#0f172a;">${escapeHtml(formatRupiah(breakdown.normalAmount))}</span>
+        </div>
+        <div class="summary-row ${breakdown.hasDiscount ? "discount" : ""}">
+          <span>${escapeHtml(discountLabel)}</span>
+          <span>${breakdown.hasDiscount ? `- ${escapeHtml(formatRupiah(breakdown.discountAmount))}` : escapeHtml(formatRupiah(0))}</span>
+        </div>
+        ${
+          breakdown.hasProration
+            ? `<div class="summary-row proration">
+          <span>Kredit Sisa Masa</span>
+          <span>- ${escapeHtml(formatRupiah(breakdown.prorationCredit))}</span>
+        </div>`
+            : ""
+        }
         <div class="total-row">
-          <span>Total Tagihan</span>
-          <span>${escapeHtml(formatRupiah(Number(inv.amount || 0)))}</span>
+          <span>Total Ditagihkan</span>
+          <span>${escapeHtml(formatRupiah(breakdown.totalBilled))}</span>
         </div>
       </div>
     </div>
 
     <div class="footer">
-      <div>Dokumen ini diterbitkan secara resmi oleh <strong>Apoteku.id — Semangkamedia</strong>.</div>
+      <div>Diterbitkan secara resmi oleh <strong>Apoteku.id • Semangkamedia</strong>.</div>
       <div>Dicetak: ${escapeHtml(new Date().toLocaleString("id-ID"))}</div>
     </div>
   </div>

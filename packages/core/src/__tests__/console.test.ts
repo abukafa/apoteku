@@ -8,6 +8,9 @@ import {
   computeOnboardingProgress,
   evaluateBranchQuota,
   evaluateUserQuota,
+  validatePlanSelection,
+  calculateDiscountAmount,
+  evaluateBillingGraceStatus,
   getInvoiceAgingBadgeMeta,
   getTrialRemainingInfo,
   normalizeSubscriptionDiscount,
@@ -125,6 +128,50 @@ describe("Console Calculations & RBAC", () => {
       isAtLimit: false,
       isNearLimit: true
     });
+
+    // 0 = Unlimited
+    expect(evaluateBranchQuota(10, 0).isAtLimit).toBe(false);
+    expect(evaluateUserQuota({ usedUsers: 25, branchCount: 2, maxUsers: 0, userQuotaPerBranch: 0 }).isUnlimited).toBe(true);
+  });
+
+  it("validates plan selection, discounts, and grace period H+3 locks", () => {
+    expect(
+      validatePlanSelection({
+        branchCount: 3,
+        userCount: 5,
+        minBranches: 1,
+        maxBranches: 1,
+        maxUsers: 0
+      }).allowed
+    ).toBe(false);
+
+    expect(
+      validatePlanSelection({
+        branchCount: 1,
+        userCount: 10,
+        minBranches: 1,
+        maxBranches: 0,
+        maxUsers: 5
+      }).allowed
+    ).toBe(false);
+
+    const underMin = validatePlanSelection({
+      branchCount: 1,
+      userCount: 3,
+      minBranches: 2,
+      maxBranches: 0,
+      maxUsers: 0
+    });
+    expect(underMin.allowed).toBe(true);
+    expect(Boolean(underMin.warning)).toBe(true);
+
+    expect(calculateDiscountAmount(299000, "PERCENT", 20)).toBe(59800);
+    expect(calculateDiscountAmount(299000, "FIXED", 50000)).toBe(50000);
+
+    const now = new Date("2026-12-30T12:00:00Z");
+    expect(evaluateBillingGraceStatus("2026-12-28T12:00:00Z", "ACTIVE", 3, now).state).toBe("GRACE_WARNING");
+    expect(evaluateBillingGraceStatus("2026-12-25T12:00:00Z", "ACTIVE", 3, now).state).toBe("LOCKED");
+    expect(evaluateBillingGraceStatus(null, "SUSPENDED", 3, now).state).toBe("LOCKED");
   });
 
   it("evaluates invoice aging badge (warning <= 10 days, danger > 10 days)", () => {
@@ -192,6 +239,35 @@ describe("Console Calculations & RBAC", () => {
       finalAmount: 2500000,
       billableBranches: 2,
       monthlyEquivalent: Math.round(2500000 / 12)
+    });
+
+    // Decimal percentage discount (up to 2 decimal places)
+    expect(
+      normalizeSubscriptionDiscount({
+        discountType: "PERCENT",
+        discountValue: 12.5
+      }).discountValue
+    ).toBe(12.5);
+    expect(
+      normalizeSubscriptionDiscount({
+        discountType: "PERCENT",
+        discountValue: 33.336
+      }).discountValue
+    ).toBe(33.34);
+    expect(
+      calculateSubscriptionPricing({
+        billingCycle: "MONTHLY",
+        unitPrice: 250000,
+        pricingModel: "FLAT",
+        discountType: "PERCENT",
+        discountValue: 12.5
+      })
+    ).toEqual({
+      baseAmount: 250000,
+      discountAmount: 31250,
+      finalAmount: 218750,
+      billableBranches: 1,
+      monthlyEquivalent: 218750
     });
 
     // Negative / boundary safety: percent > 100 clamped to 100, fixed > base clamped to base, negative clamped to 0

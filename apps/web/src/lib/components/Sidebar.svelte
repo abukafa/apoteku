@@ -75,7 +75,7 @@
         {
           name: "Audit & Selisih",
           href: "/store/audit",
-          permission: ["reports:view", "reports:inventory:view", "reports:financial:view"] as const,
+          permission: "reports:financial:view",
           icon: ShieldAlert,
           badgeVariant: "cloud"
         },

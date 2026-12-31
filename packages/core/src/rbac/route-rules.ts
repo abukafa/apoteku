@@ -72,7 +72,7 @@ export const ROUTE_ACCESS_RULES: RouteRule[] = [
   },
   {
     pathPrefix: "/store/audit",
-    requiredPermission: ["reports:view", "reports:inventory:view", "reports:financial:view"] as const,
+    requiredPermission: "reports:financial:view",
     description: "Audit & Rekonsiliasi Sistem"
   },
   { pathPrefix: "/store/pengaturan", requiredPermission: "settings:view", description: "Pengaturan Sistem Apotek" },

@@ -415,8 +415,114 @@ export function getTrialRemainingInfo(
   return {
     isExpired: false,
     remainingMs: diff,
-    remainingDays,
-    remainingHours,
+    remainingDays: Math.floor(diff / (24 * 60 * 60 * 1000)),
+    remainingHours: Math.floor((diff % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000)),
     label
+  };
+}
+
+export interface PlanSelectionCheckInput {
+  branchCount: number;
+  userCount: number;
+  minBranches: number;
+  maxBranches: number;
+  maxUsers: number;
+  userQuotaPerBranch?: number;
+}
+
+export interface PlanSelectionCheckResult {
+  allowed: boolean;
+  error?: string;
+  warning?: string;
+}
+
+/**
+ * Validasi kelayakan pemilihan/downgrade paket berdasarkan jumlah cabang & user aktif saat ini:
+ * - Tolak jika branchCount > maxBranches (saat maxBranches > 0)
+ * - Tolak jika userCount > effectiveMaxUsers (saat effectiveMaxUsers > 0)
+ * - Izinkan dengan warning jika branchCount < minBranches
+ */
+export function validatePlanSelection(input: PlanSelectionCheckInput): PlanSelectionCheckResult {
+  const branches = Math.max(0, Math.floor(Number(input.branchCount) || 0));
+  const users = Math.max(0, Math.floor(Number(input.userCount) || 0));
+  const minBranches = Math.max(1, Math.floor(Number(input.minBranches) || 1));
+  const maxBranches = Math.floor(Number(input.maxBranches) || 0);
+  const perBranch = Math.max(0, Math.floor(Number(input.userQuotaPerBranch) || 0));
+  const fixedMaxUsers = Math.floor(Number(input.maxUsers) || 0);
+
+  if (maxBranches > 0 && branches > maxBranches) {
+    return {
+      allowed: false,
+      error: `Jumlah cabang aktif (${branches}) melebihi batas paket (${maxBranches} cabang). Nonaktifkan cabang berlebih terlebih dahulu.`
+    };
+  }
+
+  const effectiveMaxUsers = perBranch > 0 ? Math.max(1, branches) * perBranch : fixedMaxUsers;
+  if (effectiveMaxUsers > 0 && users > effectiveMaxUsers) {
+    return {
+      allowed: false,
+      error: `Jumlah user aktif (${users}) melebihi batas paket (${effectiveMaxUsers} user). Nonaktifkan user berlebih terlebih dahulu.`
+    };
+  }
+
+  if (branches < minBranches) {
+    return {
+      allowed: true,
+      warning: `Paket ini mensyaratkan minimal ${minBranches} cabang (saat ini ${branches} cabang). Silakan tambahkan cabang setelah aktivasi.`
+    };
+  }
+
+  return { allowed: true };
+}
+
+export function calculateDiscountAmount(
+  basePrice: number,
+  discountType?: string | null,
+  discountValue?: number | string | null
+): number {
+  const base = Math.max(0, Number(basePrice) || 0);
+  const val = Math.max(0, Number(discountValue) || 0);
+  const type = String(discountType || "NONE").toUpperCase();
+  if (base <= 0 || val <= 0 || type === "NONE") return 0;
+  if (type === "PERCENT") {
+    return Math.min(base, Math.round((base * Math.min(100, val)) / 100));
+  }
+  if (type === "FIXED") {
+    return Math.min(base, Math.round(val));
+  }
+  return 0;
+}
+
+export type BillingLockState = "NORMAL" | "GRACE_WARNING" | "LOCKED";
+
+export function evaluateBillingGraceStatus(
+  dueDate?: string | Date | null,
+  subscriptionStatus?: string | null,
+  graceDays = 3,
+  now: Date = new Date()
+): { state: BillingLockState; daysOverdue: number; graceRemainingDays: number } {
+  const st = String(subscriptionStatus || "ACTIVE").toUpperCase();
+  if (st === "SUSPENDED" || st === "PAST_DUE") {
+    return { state: "LOCKED", daysOverdue: graceDays + 1, graceRemainingDays: 0 };
+  }
+  if (!dueDate) {
+    return { state: "NORMAL", daysOverdue: 0, graceRemainingDays: graceDays };
+  }
+  const dueMs = new Date(dueDate).getTime();
+  if (!Number.isFinite(dueMs)) {
+    return { state: "NORMAL", daysOverdue: 0, graceRemainingDays: graceDays };
+  }
+  const diffMs = now.getTime() - dueMs;
+  if (diffMs < 0) {
+    return { state: "NORMAL", daysOverdue: 0, graceRemainingDays: graceDays };
+  }
+  const daysOverdue = Math.floor(diffMs / (24 * 60 * 60 * 1000));
+  if (daysOverdue > graceDays) {
+    return { state: "LOCKED", daysOverdue, graceRemainingDays: 0 };
+  }
+  return {
+    state: "GRACE_WARNING",
+    daysOverdue,
+    graceRemainingDays: Math.max(0, graceDays - daysOverdue)
   };
 }

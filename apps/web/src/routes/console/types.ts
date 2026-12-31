@@ -56,6 +56,7 @@ export interface ConsolePlan {
   billingCycle: string;
   pricingModel?: "FLAT" | "PER_BRANCH" | string;
   price: string | number;
+  minBranches?: number;
   maxBranches: number;
   maxUsers?: number;
   userQuotaPerBranch?: number;
@@ -119,11 +120,13 @@ export interface ConsoleInvoice {
   invoiceNo: string;
   baseAmount?: string | number;
   discountAmount?: string | number;
+  prorationCredit?: string | number;
   voucherCode?: string | null;
   amount: string | number;
   status: string;
   paymentMethod: string;
   gatewayRef: string | null;
+  notes?: string | null;
   paidAt: string | null;
   createdAt: string;
 }

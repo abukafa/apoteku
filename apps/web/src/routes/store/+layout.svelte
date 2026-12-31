@@ -14,6 +14,7 @@
   import PwaInstallPrompt from "$lib/components/ui/PwaInstallPrompt.svelte";
   import { systemErrorStore } from "$lib/stores/systemErrorStore.svelte";
   import { networkStore } from "$lib/stores/networkStore.svelte";
+  import { api } from "$lib/services/api";
   import { preSyncOfflineReadSnapshots } from "$lib/stores/readSnapshotCache";
   import { ensureOfflineCatalogPreSynced } from "./pos/catalogSync";
   import {
@@ -33,6 +34,13 @@
     typeof window !== "undefined"
       ? new URLSearchParams(window.location.search).get("handoff")
       : null;
+
+  let billingGuard = $state<{
+    lockState: "NORMAL" | "GRACE_WARNING" | "LOCKED";
+    daysOverdue: number;
+    graceRemainingDays: number;
+    warnings: string[];
+  }>({ lockState: "NORMAL", daysOverdue: 0, graceRemainingDays: 3, warnings: [] });
 
   let isExchangingHandoff = $state(Boolean(initialHandoffCode));
   let blockedDomain = $state<{
@@ -91,6 +99,14 @@
       if (networkStore.effectiveOnline) {
         tenantStore.fetchTenant(true);
         if (authStore.user) {
+          api.console
+            .getBillingGuardStatus()
+            .then((res) => {
+              if (res?.success && res.data) {
+                billingGuard = res.data;
+              }
+            })
+            .catch(() => {});
           authStore.syncUserSession();
           notificationStore.fetchNotifications();
           const branchId = authStore.getInitialBranchId({ allowAll: false, fallback: "" });
@@ -313,9 +329,40 @@
         </div>
       {/if}
 
+      {#if billingGuard.lockState === "GRACE_WARNING"}
+        <div class="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <strong>Peringatan Tagihan:</strong> Tagihan langganan telah jatuh tempo. Sisa masa tenggang <strong>{billingGuard.graceRemainingDays} hari</strong> sebelum akses Store dikunci.
+          </span>
+          <a href="/console/billing" class="px-2.5 py-1 rounded bg-amber-600 text-white font-semibold hover:bg-amber-700 text-[11px]">
+            Bayar Sekarang
+          </a>
+        </div>
+      {:else if billingGuard.warnings.length > 0}
+        <div class="bg-indigo-50 border-b border-indigo-200 px-4 py-2 text-xs text-indigo-900 flex flex-wrap items-center justify-between gap-2">
+          <span>{billingGuard.warnings[0]}</span>
+          <a href="/console/billing" class="px-2.5 py-1 rounded bg-indigo-600 text-white font-semibold hover:bg-indigo-700 text-[11px]">
+            Lihat Paket
+          </a>
+        </div>
+      {/if}
+
       <!-- STANDARD DASHBOARD / ERP PADDING -->
       <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">
-        {#if !routeAccess.allowed}
+        {#if billingGuard.lockState === "LOCKED" && !authStore.getSupportMode()}
+          <div class="max-w-lg mx-auto my-12 bg-white rounded-2xl border border-rose-200 shadow-lg p-6 text-center space-y-3">
+            <div class="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto font-bold text-lg">!</div>
+            <h2 class="text-lg font-bold text-slate-900">Akses Store Dikunci Sementara</h2>
+            <p class="text-xs text-slate-600">
+              Langganan apotek Anda melewati masa tenggang pembayaran (H+3). Silakan selesaikan tagihan untuk membuka kembali operasional kasir &amp; inventori.
+            </p>
+            <div class="pt-2 flex justify-center gap-2">
+              <a href="/console/billing" class="px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-semibold">
+                Bayar Tagihan di Console
+              </a>
+            </div>
+          </div>
+        {:else if !routeAccess.allowed}
           <DynamicErrorView
             zone="store"
             fullscreen={false}

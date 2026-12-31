@@ -195,6 +195,7 @@ export async function getBillingOverview(
       invoiceNo: schema.billingInvoices.invoiceNo,
       baseAmount: schema.billingInvoices.baseAmount,
       discountAmount: schema.billingInvoices.discountAmount,
+      prorationCredit: schema.billingInvoices.prorationCredit,
       voucherCode: schema.billingInvoices.voucherCode,
       amount: schema.billingInvoices.amount,
       status: schema.billingInvoices.status,
@@ -355,7 +356,14 @@ export async function createBillingInvoice(
 export async function submitInvoicePayment(
   actor: ConsoleActor,
   invoiceId: string,
-  body: { paymentMethod?: string; gatewayRef?: string; notes?: string }
+  body: {
+    paymentMethod?: string;
+    gatewayRef?: string;
+    payerName?: string;
+    paymentRef?: string;
+    proofImageUrl?: string;
+    notes?: string;
+  }
 ) {
   const [inv] = await db
     .select()
@@ -377,6 +385,9 @@ export async function submitInvoicePayment(
       status: "PENDING_VERIFICATION",
       paymentMethod: body.paymentMethod || inv.paymentMethod,
       gatewayRef: body.gatewayRef?.trim() || inv.gatewayRef,
+      payerName: body.payerName?.trim() || inv.payerName,
+      paymentRef: body.paymentRef?.trim() || inv.paymentRef,
+      proofImageUrl: body.proofImageUrl?.trim() || inv.proofImageUrl,
       notes: body.notes?.trim() || inv.notes
     })
     .where(eq(schema.billingInvoices.id, invoiceId))

@@ -29,6 +29,7 @@
   let billingCycle = $state("MONTHLY");
   let pricingModel = $state("FLAT");
   let price = $state(250000);
+  let minBranches = $state(1);
   let maxBranches = $state(1);
   let maxUsers = $state(3);
   let userQuotaPerBranch = $state(0);
@@ -44,6 +45,7 @@
         billingCycle = editPlan.billingCycle;
         pricingModel = String(editPlan.pricingModel || "FLAT");
         price = Number(editPlan.price || 0);
+        minBranches = Number(editPlan.minBranches ?? 1);
         maxBranches = editPlan.maxBranches;
         maxUsers = editPlan.maxUsers ?? 3;
         userQuotaPerBranch = editPlan.userQuotaPerBranch ?? 0;
@@ -55,6 +57,7 @@
         billingCycle = "MONTHLY";
         pricingModel = "FLAT";
         price = 250000;
+        minBranches = 1;
         maxBranches = 1;
         maxUsers = 3;
         userQuotaPerBranch = 0;
@@ -73,6 +76,7 @@
             name,
             pricingModel,
             price: Number(price),
+            minBranches: Number(minBranches),
             maxBranches: Number(maxBranches),
             maxUsers: Number(maxUsers),
             userQuotaPerBranch: Number(userQuotaPerBranch),
@@ -85,6 +89,7 @@
             billingCycle,
             pricingModel,
             price: Number(price),
+            minBranches: Number(minBranches),
             maxBranches: Number(maxBranches),
             maxUsers: Number(maxUsers),
             userQuotaPerBranch: Number(userQuotaPerBranch),
@@ -126,7 +131,7 @@
 
         <div>
           <label class="block font-semibold text-slate-700 mb-1" for="p-name">Nama Paket</label>
-          <input id="p-name" required bind:value={name} placeholder="Pro (Bulanan / Cabang)" class="w-full px-3 py-2 rounded-lg border border-slate-200" />
+          <input id="p-name" required bind:value={name} placeholder="Pro (Per Cabang)" class="w-full px-3 py-2 rounded-lg border border-slate-200" />
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -157,13 +162,17 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1" for="p-minbranch">Min. Cabang</label>
+            <input id="p-minbranch" type="number" min="1" max="100" required bind:value={minBranches} class="w-full px-2.5 py-2 rounded-lg border border-slate-200" />
+          </div>
           <div>
             <label class="block font-semibold text-slate-700 mb-1" for="p-branch">Maks. Cabang (0=∞)</label>
             <input id="p-branch" type="number" min="0" max="500" required bind:value={maxBranches} class="w-full px-2.5 py-2 rounded-lg border border-slate-200" />
           </div>
           <div>
-            <label class="block font-semibold text-slate-700 mb-1" for="p-users">Maks. User Total</label>
+            <label class="block font-semibold text-slate-700 mb-1" for="p-users">Maks. User (0=∞)</label>
             <input id="p-users" type="number" min="0" max="5000" required bind:value={maxUsers} class="w-full px-2.5 py-2 rounded-lg border border-slate-200" />
           </div>
           <div>

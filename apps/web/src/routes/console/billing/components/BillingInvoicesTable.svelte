@@ -1,6 +1,10 @@
 <script lang="ts">
   import { Printer, QrCode } from "lucide-svelte";
-  import { formatRupiah, getInvoiceAgingBadgeMeta } from "@apoteku/core";
+  import {
+    formatRupiah,
+    getInvoiceAgingBadgeMeta,
+    resolveInvoiceBreakdown
+  } from "@apoteku/core";
   import DataTable from "$lib/components/ui/DataTable.svelte";
   import SortableTh from "$lib/components/ui/SortableTh.svelte";
   import Select from "$lib/components/ui/Select.svelte";
@@ -118,6 +122,7 @@
   {#snippet rows()}
     {#each pagedInvoices.paged as inv (inv.id)}
       {@const aging = getInvoiceAgingBadgeMeta(inv.status, inv.createdAt)}
+      {@const bd = resolveInvoiceBreakdown(inv)}
       <tr class="hover:bg-slate-50/70 text-xs">
         <td class="py-3 px-3 sm:px-4 max-w-[140px] sm:max-w-none">
           <div class="font-mono font-semibold text-slate-900 truncate">{inv.invoiceNo}</div>
@@ -129,13 +134,37 @@
           {new Date(inv.createdAt).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })}
         </td>
         <td class="hidden sm:table-cell py-3 px-3 font-medium text-slate-800">{inv.tenantName}</td>
-        <td class="hidden lg:table-cell py-3 px-3 text-slate-600 max-w-[220px] truncate">{inv.notes || inv.paymentMethod}</td>
-        <td class="py-3 px-2 sm:px-3 text-right font-semibold text-slate-900 whitespace-nowrap">
-          <div>{formatRupiah(Number(inv.amount || 0))}</div>
-          {#if Number(inv.discountAmount || 0) > 0}
-            <div class="hidden sm:block text-[10px] text-emerald-600 font-normal">
-              Hemat {formatRupiah(Number(inv.discountAmount))}{inv.voucherCode ? ` (${inv.voucherCode})` : ""}
+        <td class="hidden lg:table-cell py-3 px-3 text-slate-600 max-w-[220px] truncate">
+          <div>{inv.notes || inv.paymentMethod}</div>
+          {#if inv.payerName || inv.proofImageUrl}
+            <div class="text-[10px] text-indigo-600 flex items-center gap-1.5 mt-0.5">
+              {#if inv.payerName}<span>Pengirim: {inv.payerName}</span>{/if}
+              {#if inv.proofImageUrl}
+                <a href={inv.proofImageUrl} target="_blank" rel="noopener" class="underline font-semibold">Lihat Bukti</a>
+              {/if}
             </div>
+          {/if}
+        </td>
+        <td class="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
+          {#if bd.hasDeductions}
+            <div class="text-[10px] text-slate-400 line-through">
+              <span class="hidden sm:inline">Normal: </span>{formatRupiah(bd.normalAmount)}
+            </div>
+            {#if bd.hasDiscount}
+              <div class="text-[10px] text-emerald-600 font-medium">
+                Diskon{bd.discountPercent !== null ? ` (${bd.discountPercent}%)` : ""}: -{formatRupiah(bd.discountAmount)}{bd.voucherCode ? ` [${bd.voucherCode}]` : ""}
+              </div>
+            {/if}
+            {#if bd.hasProration}
+              <div class="text-[10px] text-indigo-600 font-medium">
+                Kredit: -{formatRupiah(bd.prorationCredit)}
+              </div>
+            {/if}
+            <div class="font-bold text-slate-900">
+              <span class="hidden sm:inline text-[10px] font-semibold text-slate-500 mr-1">Total:</span>{formatRupiah(bd.totalBilled)}
+            </div>
+          {:else}
+            <div class="font-semibold text-slate-900">{formatRupiah(bd.totalBilled)}</div>
           {/if}
         </td>
         <td class="py-3 px-2 sm:px-3 whitespace-nowrap">

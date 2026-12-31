@@ -50,6 +50,7 @@
     shiftNumber: number;
     shiftName: string;
     date: string;
+    rawDate?: string;
     startTimeFormatted: string;
     endTimeFormatted: string;
     cashierName: string;
@@ -74,6 +75,7 @@
   interface StockOpnameAuditRow {
     id: string;
     date: string;
+    rawDate?: string;
     productId: string;
     productName: string;
     sku: string;
@@ -90,7 +92,9 @@
     differenceQty: number; // actual - system
     costPerUnit: number;
     lostAmount: number;
-    status: "SESUAI" | "DEFISIT" | "SURPLUS";
+    status: "SESUAI" | "DEFISIT" | "SURPLUS" | "KOREKSI_SISTEM";
+    isSystemCorrection?: boolean;
+    docNumber?: string;
     notes?: string;
     inspectorName: string;
   }
@@ -105,6 +109,7 @@
   interface FraudCorrelationRow {
     id: string;
     date: string;
+    rawDate?: string;
     branchId: string;
     branchCode?: string;
     branchName: string;
@@ -138,6 +143,7 @@
     transactionId: string;
     invoiceNo: string;
     createdAt: string;
+    rawDate?: string;
     cashierName: string;
     branchId?: string;
     branchCode?: string;
@@ -159,6 +165,7 @@
     branchCode: string;
     branchName: string;
     date: string;
+    rawDate?: string;
     timeFormatted: string;
     type: "IN" | "OUT";
     category: string;
@@ -190,7 +197,7 @@
     }
   });
   let searchQuery = $state("");
-  let stockFilterStatus = $state<"ALL" | "DIFF" | "DEFICIT" | "SURPLUS" | "MATCHED">("ALL");
+  let stockFilterStatus = $state<"ALL" | "DIFF" | "DEFICIT" | "SURPLUS" | "MATCHED" | "SYSTEM">("ALL");
   let currentPage = $state(1);
   let pageSize = $state(10);
 
@@ -215,6 +222,88 @@
   let financeStatusFilter = $state<"ALL" | "ANOMALY" | "NEED_REVIEW" | "VERIFIED">("ALL");
   let verifiedFinanceIds = $state<Set<string>>(new Set());
   let financeAuditNotes = $state<Record<string, string>>({});
+
+  // Filter Periode Tanggal & Arsip Verifikasi Temuan Audit
+  let datePreset = $state<"ALL" | "TODAY" | "7D" | "30D" | "CUSTOM">("ALL");
+  let startDate = $state<string>("");
+  let endDate = $state<string>("");
+  let showArchivedFindings = $state(false);
+  let archivedFindingIds = $state<Set<string>>(new Set());
+  let findingAuditNotes = $state<Record<string, string>>({});
+
+  const AUDIT_STORAGE_KEY = "apoteku_audit_resolved_v1";
+
+  function loadAuditPersistence() {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = localStorage.getItem(AUDIT_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed.archivedFindingIds)) {
+        archivedFindingIds = new Set(parsed.archivedFindingIds);
+      }
+      if (parsed.findingAuditNotes && typeof parsed.findingAuditNotes === "object") {
+        findingAuditNotes = parsed.findingAuditNotes;
+      }
+      if (Array.isArray(parsed.verifiedFinanceIds)) {
+        verifiedFinanceIds = new Set(parsed.verifiedFinanceIds);
+      }
+      if (parsed.financeAuditNotes && typeof parsed.financeAuditNotes === "object") {
+        financeAuditNotes = parsed.financeAuditNotes;
+      }
+    } catch (_) {}
+  }
+
+  function saveAuditPersistence() {
+    if (typeof window === "undefined") return;
+    try {
+      localStorage.setItem(
+        AUDIT_STORAGE_KEY,
+        JSON.stringify({
+          archivedFindingIds: Array.from(archivedFindingIds),
+          findingAuditNotes,
+          verifiedFinanceIds: Array.from(verifiedFinanceIds),
+          financeAuditNotes
+        })
+      );
+    } catch (_) {}
+  }
+
+  function toLocalYmd(input?: string): string | null {
+    if (!input || input === "-") return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(input)) return input;
+    const d = new Date(input);
+    if (Number.isNaN(d.getTime())) return null;
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function isWithinDateRange(rawDate?: string): boolean {
+    if (!startDate && !endDate) return true;
+    const ymd = toLocalYmd(rawDate);
+    if (!ymd) return true;
+    if (startDate && ymd < startDate) return false;
+    if (endDate && ymd > endDate) return false;
+    return true;
+  }
+
+  function applyDatePreset(preset: "ALL" | "TODAY" | "7D" | "30D") {
+    datePreset = preset;
+    if (preset === "ALL") {
+      startDate = "";
+      endDate = "";
+      return;
+    }
+    const now = new Date();
+    const endYmd = toLocalYmd(now.toISOString()) || "";
+    const start = new Date(now);
+    if (preset === "7D") start.setDate(start.getDate() - 6);
+    else if (preset === "30D") start.setDate(start.getDate() - 29);
+    startDate = toLocalYmd(start.toISOString()) || "";
+    endDate = endYmd;
+  }
 
   // Helper pemeriksa item void yang valid
   function isItemTrulyVoided(it: any): boolean {
@@ -286,6 +375,7 @@
               transactionId: s.id,
               invoiceNo: s.invoiceNo || s.invoiceNumber || "-",
               createdAt: s.createdAt || "-",
+              rawDate: s.createdAt || undefined,
               cashierName: s.cashierName || "Kasir Utama",
               branchId: s.branchId,
               branchCode: resolveBranchCode(s.branchId, s.branchName, s.branchCode),
@@ -317,6 +407,7 @@
                   transactionId: s.id,
                   invoiceNo: s.invoiceNo || s.invoiceNumber || "-",
                   createdAt: s.createdAt || "-",
+                  rawDate: s.createdAt || undefined,
                   cashierName: s.cashierName || "Kasir Utama",
                   branchId: s.branchId,
                   branchCode: resolveBranchCode(s.branchId, s.branchName, s.branchCode),
@@ -354,6 +445,7 @@
                   transactionId: ps.id || "LOKAL",
                   invoiceNo: ps.invoiceNo || p.invoiceNumber || "INV-LOKAL",
                   createdAt: ps.createdAt ? new Date(ps.createdAt).toLocaleString("id-ID") : "Baru saja",
+                  rawDate: ps.createdAt ? new Date(ps.createdAt).toISOString() : undefined,
                   cashierName: p.cashierName || "Kasir Utama",
                   branchId: p.branchId,
                   branchCode: resolveBranchCode(p.branchId, p.branchName, p.branchCode),
@@ -408,6 +500,7 @@
             shiftNumber: sh.shiftNumber || 1,
             shiftName: sh.shiftLabel || `Shift ${sh.shiftNumber || 1}`,
             date: startFormatted,
+            rawDate: sh.startTime || undefined,
             startTimeFormatted: startFormatted,
             endTimeFormatted: endFormatted,
             cashierName: sh.cashierName || sh.userName || sh.performedByName || "Kasir Utama",
@@ -441,18 +534,24 @@
       if (rawOpnames.length > 0) {
         for (const adj of rawOpnames) {
           const adjDate = adj.adjustmentDate || adj.date ? new Date(adj.adjustmentDate || adj.date).toLocaleDateString("id-ID") : "-";
+          const docNum = String(adj.docNumber || adj.adjustmentNumber || "");
+          const reasonText = String(adj.reason || "");
+          const isSystemCorrection =
+            reasonText.startsWith("[KOREKSI_SISTEM]") || docNum.startsWith("SO-20261230");
           for (const item of (adj.items || [])) {
             const sys = Number(item.systemQty || 0);
             const act = Number(item.actualQty || 0);
             const diff = Number(item.differenceQty !== undefined ? item.differenceQty : act - sys);
             const cost = Number(item.costPerUnit || 0);
             let st: StockOpnameAuditRow["status"] = "SESUAI";
-            if (diff < 0) st = "DEFISIT";
+            if (isSystemCorrection && diff !== 0) st = "KOREKSI_SISTEM";
+            else if (diff < 0) st = "DEFISIT";
             else if (diff > 0) st = "SURPLUS";
 
             compiledStockList.push({
               id: item.id,
               date: adjDate,
+              rawDate: adj.adjustmentDate || adj.date || undefined,
               productId: item.productId,
               productName: item.productName || "Obat",
               sku: item.sku || "-",
@@ -470,6 +569,8 @@
               costPerUnit: cost,
               lostAmount: Math.abs(diff) * cost,
               status: st,
+              isSystemCorrection,
+              docNumber: docNum || undefined,
               notes: item.notes || adj.reason || undefined,
               inspectorName: adj.performedByName || adj.operator || "Petugas Apotek"
             });
@@ -524,6 +625,7 @@
           branchCode: bCode,
           branchName: cf.branchName || "Apotek Hafidz Farma",
           date: cf.time || "-",
+          rawDate: cf.time || undefined,
           timeFormatted: cf.time || "-",
           type: cf.type as "IN" | "OUT",
           category: cf.category || "Operasional",
@@ -545,8 +647,9 @@
       // ----------------------------------------------------
       const compiledAuditFindings: FraudCorrelationRow[] = [];
 
-      // 1. Temuan Defisit Stok Fisik pada Stock Opname
+      // 1. Temuan Defisit Stok Fisik pada Stock Opname (kecuali koreksi sistem/migrasi awal)
       for (const so of stockAudits) {
+        if (so.isSystemCorrection) continue;
         if (so.differenceQty < 0 && !compiledAuditFindings.some((f) => f.productId === so.productId)) {
           // Cari apakah ada korelasi dengan item kasir yang dinolkan atau nota VOID
           const relatedVoid = voidItems.find(
@@ -556,7 +659,7 @@
           const absDiff = Math.abs(so.differenceQty);
           const hasVoidCorrelation = !!relatedVoid;
           const category = hasVoidCorrelation ? ("KORELASI_KASIR_OPNAME" as const) : ("DEFISIT_OPNAME" as const);
-          const catLabel = hasVoidCorrelation ? "Korelasi Kasir & Fisik Minus" : "Selisih Defisit Opname";
+          const catLabel = hasVoidCorrelation ? "Korelasi Kasir & Fisik Minus" : "Penyesuaian Stok Minus";
           const severity = (so.lostAmount >= 100000 || absDiff >= 10 || hasVoidCorrelation ? "TINGGI" : "SEDANG") as "TINGGI" | "SEDANG" | "RENDAH";
 
           const steps: AuditTrailStep[] = [
@@ -576,8 +679,8 @@
             },
             {
               stepNo: 3,
-              title: "Dampak Finansial (Beban Nilai HPP)",
-              description: `Estimasi kerugian HPP akibat barang belum tercatat keluar adalah ${formatRupiah(so.lostAmount)} (berdasarkan HPP satuan @${formatRupiah(so.costPerUnit)}).`,
+              title: "Dampak Valuasi HPP",
+              description: `Penyesuaian valuasi HPP untuk menyelaraskan saldo sistem dengan fisik rak sebesar ${formatRupiah(so.lostAmount)} (berdasarkan HPP satuan @${formatRupiah(so.costPerUnit)}).`,
               status: "INFO"
             }
           ];
@@ -601,6 +704,7 @@
           compiledAuditFindings.push({
             id: `finding-stock-${so.id}`,
             date: so.date,
+            rawDate: so.rawDate,
             branchId: so.branchId,
             branchCode: so.branchCode || resolveBranchCode(so.branchId, so.branchName),
             branchName: so.branchName,
@@ -666,6 +770,7 @@
           compiledAuditFindings.push({
             id: `finding-shift-${sh.id}`,
             date: sh.date,
+            rawDate: sh.rawDate,
             branchId: sh.branchId,
             branchCode: sh.branchCode || resolveBranchCode(sh.branchId, sh.branchName),
             branchName: sh.branchName,
@@ -723,6 +828,7 @@
           compiledAuditFindings.push({
             id: `finding-finance-${fn.id}`,
             date: fn.date,
+            rawDate: fn.rawDate,
             branchId: fn.branchId,
             branchCode: fn.branchCode,
             branchName: fn.branchName,
@@ -764,6 +870,7 @@
   }
 
   onMount(async () => {
+    loadAuditPersistence();
     try {
       const branchRes = await api.erp.getBranches().catch(() => null);
       const bList = branchRes?.data || (Array.isArray(branchRes) ? branchRes : []);
@@ -780,45 +887,61 @@
   });
 
   // ----------------------------------------------------
+  // DATA TERFILTER PERIODE & ARSIP
+  // ----------------------------------------------------
+  let periodShiftAudits = $derived(shiftAudits.filter((s) => isWithinDateRange(s.rawDate)));
+  let periodStockAudits = $derived(stockAudits.filter((s) => isWithinDateRange(s.rawDate)));
+  let operationalStockAudits = $derived(periodStockAudits.filter((s) => !s.isSystemCorrection));
+  let systemCorrectionStockCount = $derived(
+    periodStockAudits.filter((s) => s.isSystemCorrection && s.differenceQty !== 0).length
+  );
+  let periodVoidItems = $derived(voidItems.filter((v) => isWithinDateRange(v.rawDate)));
+  let periodFinanceAudits = $derived(financeAudits.filter((f) => isWithinDateRange(f.rawDate)));
+  let periodFraudCasesAll = $derived(fraudCases.filter((c) => isWithinDateRange(c.rawDate)));
+  let activeFraudCases = $derived(periodFraudCasesAll.filter((c) => !archivedFindingIds.has(c.id)));
+  let archivedFraudCases = $derived(periodFraudCasesAll.filter((c) => archivedFindingIds.has(c.id)));
+  let visibleFraudCases = $derived(showArchivedFindings ? archivedFraudCases : activeFraudCases);
+
+  // ----------------------------------------------------
   // METRIK RINGKASAN HASIL AKHIR (Top Cards)
   // ----------------------------------------------------
   let totalCashDiscrepancy = $derived(
-    shiftAudits.reduce((acc, s) => acc + s.cashDifference, 0)
+    periodShiftAudits.reduce((acc, s) => acc + s.cashDifference, 0)
   );
 
   let totalDeficitUnits = $derived(
-    stockAudits.filter((s) => s.differenceQty < 0).reduce((acc, s) => acc + Math.abs(s.differenceQty), 0)
+    operationalStockAudits.filter((s) => s.differenceQty < 0).reduce((acc, s) => acc + Math.abs(s.differenceQty), 0)
   );
 
   let totalSurplusUnits = $derived(
-    stockAudits.filter((s) => s.differenceQty > 0).reduce((acc, s) => acc + s.differenceQty, 0)
+    operationalStockAudits.filter((s) => s.differenceQty > 0).reduce((acc, s) => acc + s.differenceQty, 0)
   );
 
   let totalDiscrepantItemsCount = $derived(
-    stockAudits.filter((s) => s.differenceQty !== 0).length
+    operationalStockAudits.filter((s) => s.differenceQty !== 0).length
   );
 
   let totalMatchedItemsCount = $derived(
-    stockAudits.filter((s) => s.differenceQty === 0).length
+    operationalStockAudits.filter((s) => s.differenceQty === 0).length
   );
 
   let totalStockLossValue = $derived(
-    stockAudits.filter((s) => s.differenceQty < 0).reduce((acc, s) => acc + s.lostAmount, 0)
+    operationalStockAudits.filter((s) => s.differenceQty < 0).reduce((acc, s) => acc + s.lostAmount, 0)
   );
 
   let highRiskCasesCount = $derived(
-    fraudCases.filter((c) => (c.severityLevel || c.riskLevel) === "TINGGI").length
+    activeFraudCases.filter((c) => (c.severityLevel || c.riskLevel) === "TINGGI").length
   );
 
   let totalAuditAccuracyPercent = $derived.by(() => {
-    const totalChecks = stockAudits.length + shiftAudits.length;
+    const totalChecks = operationalStockAudits.length + periodShiftAudits.length;
     if (totalChecks === 0) return 100;
-    const cleanChecks = stockAudits.filter((s) => s.differenceQty === 0).length + shiftAudits.filter((s) => Math.abs(s.cashDifference) <= 500).length;
+    const cleanChecks = operationalStockAudits.filter((s) => s.differenceQty === 0).length + periodShiftAudits.filter((s) => Math.abs(s.cashDifference) <= 500).length;
     return Math.round((cleanChecks / totalChecks) * 1000) / 10;
   });
 
   let auditIntegrityStatus = $derived.by(() => {
-    const totalChecks = stockAudits.length + shiftAudits.length;
+    const totalChecks = operationalStockAudits.length + periodShiftAudits.length;
     if (totalChecks === 0) {
       return {
         label: "Belum Ada Audit",
@@ -867,7 +990,7 @@
 
   // Filtered views
   let filteredShiftAudits = $derived(
-    shiftAudits.filter((s) => {
+    periodShiftAudits.filter((s) => {
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase();
       return (
@@ -882,12 +1005,16 @@
   );
 
   let filteredStockAudits = $derived(
-    stockAudits.filter((s) => {
+    periodStockAudits.filter((s) => {
       // Filter status tab
-      if (stockFilterStatus === "DIFF" && s.differenceQty === 0) return false;
-      if (stockFilterStatus === "DEFICIT" && s.differenceQty >= 0) return false;
-      if (stockFilterStatus === "SURPLUS" && s.differenceQty <= 0) return false;
-      if (stockFilterStatus === "MATCHED" && s.differenceQty !== 0) return false;
+      if (stockFilterStatus === "SYSTEM") {
+        if (!s.isSystemCorrection || s.differenceQty === 0) return false;
+      } else {
+        if (stockFilterStatus === "DIFF" && (s.differenceQty === 0 || s.isSystemCorrection)) return false;
+        if (stockFilterStatus === "DEFICIT" && (s.differenceQty >= 0 || s.isSystemCorrection)) return false;
+        if (stockFilterStatus === "SURPLUS" && (s.differenceQty <= 0 || s.isSystemCorrection)) return false;
+        if (stockFilterStatus === "MATCHED" && s.differenceQty !== 0) return false;
+      }
 
       // Filter search
       if (!searchQuery.trim()) return true;
@@ -904,7 +1031,7 @@
   );
 
   let filteredFraudCases = $derived(
-    fraudCases.filter((c) => {
+    visibleFraudCases.filter((c) => {
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase();
       return (
@@ -920,7 +1047,7 @@
   );
 
   let filteredVoidItems = $derived(
-    voidItems.filter((v) => {
+    periodVoidItems.filter((v) => {
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase();
       return (
@@ -935,7 +1062,7 @@
   );
 
   let filteredFinanceAudits = $derived(
-    financeAudits.filter((f) => {
+    periodFinanceAudits.filter((f) => {
       // Filter Akun
       if (financeAccountFilter !== "ALL") {
         const acc = f.account.toUpperCase();
@@ -971,11 +1098,50 @@
   );
   let financeNet = $derived(financeTotalIn - financeTotalOut);
   let unverifiedFinanceCount = $derived(
-    financeAudits.filter((f) => f.auditStatus !== "VERIFIED").length
+    periodFinanceAudits.filter((f) => f.auditStatus !== "VERIFIED").length
   );
   let anomalyFinanceCount = $derived(
-    financeAudits.filter((f) => f.auditStatus === "ANOMALY").length
+    periodFinanceAudits.filter((f) => f.auditStatus === "ANOMALY").length
   );
+
+  function handleArchiveFinding(id: string, note?: string) {
+    archivedFindingIds.add(id);
+    if (note && note.trim()) findingAuditNotes[id] = note.trim();
+    archivedFindingIds = new Set(archivedFindingIds);
+    saveAuditPersistence();
+    if (selectedFraudCase?.id === id) {
+      isFraudModalOpen = false;
+    }
+    alertStore.toast("Temuan ditandai selesai & dipindahkan ke arsip.", "success", "Arsip Audit");
+  }
+
+  function handleRestoreFinding(id: string) {
+    archivedFindingIds.delete(id);
+    archivedFindingIds = new Set(archivedFindingIds);
+    saveAuditPersistence();
+    alertStore.toast("Temuan dipulihkan ke daftar audit aktif.", "info", "Pulihkan Temuan");
+  }
+
+  async function handleBulkArchiveFiltered() {
+    const targets = filteredFraudCases;
+    if (targets.length === 0) return;
+    const confirmed = await alertStore.confirm({
+      title: "Arsipkan Temuan Terfilter?",
+      message: `Sebanyak ${targets.length} temuan pada periode & filter saat ini akan ditandai selesai dan dipindahkan ke arsip. Anda tetap dapat melihat atau memulihkannya kapan saja lewat tombol Arsip.`,
+      confirmText: `Arsipkan (${targets.length})`,
+      cancelText: "Batal"
+    });
+    if (!confirmed) return;
+    for (const c of targets) {
+      archivedFindingIds.add(c.id);
+      if (!findingAuditNotes[c.id]) {
+        findingAuditNotes[c.id] = "Diarsipkan massal (rekonsiliasi / periode testing).";
+      }
+    }
+    archivedFindingIds = new Set(archivedFindingIds);
+    saveAuditPersistence();
+    alertStore.toast(`${targets.length} temuan berhasil diarsipkan.`, "success", "Arsip Massal");
+  }
 
   function openFinanceDetail(row: FinanceAuditRow) {
     selectedFinanceAudit = row;
@@ -986,6 +1152,7 @@
     verifiedFinanceIds.add(id);
     if (note) financeAuditNotes[id] = note;
     verifiedFinanceIds = new Set(verifiedFinanceIds);
+    saveAuditPersistence();
     financeAudits = financeAudits.map((f) => {
       if (f.id === id) {
         return {
@@ -1064,6 +1231,73 @@
     {/snippet}
   </PageHeader>
 
+  <!-- FILTER PERIODE TANGGAL & ARSIP -->
+  <div class="bg-white rounded-2xl border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="text-xs font-bold text-slate-600 flex items-center gap-1.5 mr-1">
+        <Clock class="w-3.5 h-3.5 text-brand-blue" />
+        <span>Periode:</span>
+      </span>
+      {#each [
+        { key: "ALL", label: "Semua" },
+        { key: "TODAY", label: "Hari Ini" },
+        { key: "7D", label: "7 Hari" },
+        { key: "30D", label: "30 Hari" }
+      ] as preset}
+        <button
+          type="button"
+          onclick={() => applyDatePreset(preset.key as "ALL" | "TODAY" | "7D" | "30D")}
+          class="px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer {datePreset === preset.key ? 'bg-[#2b5394] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}"
+        >
+          {preset.label}
+        </button>
+      {/each}
+
+      <div class="flex items-center gap-1.5 ml-1">
+        <input
+          type="date"
+          bind:value={startDate}
+          onchange={() => (datePreset = "CUSTOM")}
+          class="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 bg-slate-50 focus:outline-none focus:border-brand-blue"
+          aria-label="Tanggal mulai audit"
+        />
+        <span class="text-xs text-slate-400">s/d</span>
+        <input
+          type="date"
+          bind:value={endDate}
+          onchange={() => (datePreset = "CUSTOM")}
+          class="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 bg-slate-50 focus:outline-none focus:border-brand-blue"
+          aria-label="Tanggal akhir audit"
+        />
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button
+        type="button"
+        onclick={() => {
+          showArchivedFindings = !showArchivedFindings;
+          if (activeTab !== "FRAUD") activeTab = "FRAUD";
+        }}
+        class="px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 {showArchivedFindings ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}"
+      >
+        <CheckCircle2 class="w-3.5 h-3.5 {showArchivedFindings ? 'text-emerald-600' : 'text-slate-400'}" />
+        <span>{showArchivedFindings ? `Temuan Aktif (${activeFraudCases.length})` : `Arsip (${archivedFraudCases.length})`}</span>
+      </button>
+
+      {#if activeTab === "FRAUD" && !showArchivedFindings && filteredFraudCases.length > 0}
+        <button
+          type="button"
+          onclick={handleBulkArchiveFiltered}
+          class="px-3 py-1.5 rounded-lg bg-[#2b5394] hover:bg-[#3f639b] text-white text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5"
+        >
+          <CheckCircle2 class="w-3.5 h-3.5" />
+          <span>Arsipkan ({filteredFraudCases.length})</span>
+        </button>
+      {/if}
+    </div>
+  </div>
+
   <!-- 2. HASIL AKHIR (RINGKAS & HUMANIS - JANGAN OVERTEXT) -->
   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
     <!-- Card 1: Selisih Kas Kasir -->
@@ -1110,12 +1344,15 @@
               <span class="text-amber-600 font-semibold">+{totalSurplusUnits} surplus</span>
             {/if}
           {:else}
-            Semua {stockAudits.length} item fisik sesuai sistem
+            Semua {operationalStockAudits.length} item fisik sesuai sistem
+          {/if}
+          {#if systemCorrectionStockCount > 0}
+            <span class="block text-[10px] text-slate-400 mt-0.5">{systemCorrectionStockCount} koreksi sistem migrasi dipisahkan</span>
           {/if}
         </div>
       </div>
       <div class="mt-3 pt-2.5 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
-        <span class="text-slate-500 font-medium">Beban Kerugian HPP</span>
+        <span class="text-slate-500 font-medium">Nilai Penyesuaian HPP</span>
         <span class="font-bold {totalStockLossValue > 0 ? 'text-rose-600' : 'text-emerald-600'}">
           {totalStockLossValue > 0 ? formatRupiah(totalStockLossValue) : 'Rp 0'}
         </span>
@@ -1132,7 +1369,7 @@
       </div>
       <div class="mt-2">
         <div class="text-2xl font-black font-mono tracking-tight {highRiskCasesCount > 0 ? 'text-purple-800' : 'text-emerald-700'}">
-          {fraudCases.length} Temuan
+          {activeFraudCases.length} Temuan
         </div>
         <div class="text-[11px] text-slate-500 mt-0.5">
           {#if highRiskCasesCount > 0}
@@ -1151,7 +1388,7 @@
     </div>
 
     <!-- Card 4: Akurasi Pembukuan Sistem -->
-    <div class="p-4 rounded-2xl border {stockAudits.length + shiftAudits.length === 0 ? 'bg-slate-50/40 border-slate-200' : totalAuditAccuracyPercent >= 80 ? 'bg-blue-50/40 border-blue-200' : totalAuditAccuracyPercent >= 50 ? 'bg-amber-50/40 border-amber-200' : 'bg-rose-50/40 border-rose-200'} flex flex-col justify-between">
+    <div class="p-4 rounded-2xl border {periodStockAudits.length + periodShiftAudits.length === 0 ? 'bg-slate-50/40 border-slate-200' : totalAuditAccuracyPercent >= 80 ? 'bg-blue-50/40 border-blue-200' : totalAuditAccuracyPercent >= 50 ? 'bg-amber-50/40 border-amber-200' : 'bg-rose-50/40 border-rose-200'} flex flex-col justify-between">
       <div class="flex items-center justify-between">
         <span class="text-xs font-bold text-slate-600">Akurasi Pembukuan</span>
         <div class="p-1.5 rounded-lg {auditIntegrityStatus.bgBadgeClass}">
@@ -1160,7 +1397,7 @@
       </div>
       <div class="mt-2">
         <div class="text-2xl font-black font-mono tracking-tight {auditIntegrityStatus.colorClass}">
-          {stockAudits.length + shiftAudits.length === 0 ? "-" : `${totalAuditAccuracyPercent}%`}
+          {periodStockAudits.length + periodShiftAudits.length === 0 ? "-" : `${totalAuditAccuracyPercent}%`}
         </div>
         <div class="text-[11px] text-slate-500 mt-0.5">
           {auditIntegrityStatus.desc}
@@ -1186,8 +1423,8 @@
       <div class="flex items-center gap-2">
         <ShieldAlert class="w-4 h-4" />
         <span>Temuan & Audit</span>
-        {#if fraudCases.length > 0}
-          <span class="px-2 py-0.5 rounded-full text-[10px] bg-purple-100 text-purple-700 font-bold">{fraudCases.length}</span>
+        {#if activeFraudCases.length > 0}
+          <span class="px-2 py-0.5 rounded-full text-[10px] bg-purple-100 text-purple-700 font-bold">{activeFraudCases.length}</span>
         {/if}
       </div>
       {#if activeTab === "FRAUD"}
@@ -1248,7 +1485,7 @@
       <div class="flex items-center gap-2">
         <Ban class="w-4 h-4" />
         <span>Log Kasir</span>
-        <span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-700 font-bold">{voidItems.length}</span>
+        <span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-700 font-bold">{periodVoidItems.length}</span>
       </div>
       {#if activeTab === "VOID"}
         <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-slate-900 rounded-full"></div>
@@ -1360,14 +1597,37 @@
               {/if}
             </td>
             <td class="py-3 px-4 text-center">
-              <button
-                type="button"
-                onclick={() => openFraudDetail(c)}
-                class="px-2.5 py-1.5 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-800 text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-              >
-                <Eye class="w-3.5 h-3.5" />
-                <span>Lihat Alur</span>
-              </button>
+              <div class="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onclick={() => openFraudDetail(c)}
+                  class="px-2.5 py-1.5 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-800 text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                >
+                  <Eye class="w-3.5 h-3.5" />
+                  <span>Alur</span>
+                </button>
+                {#if showArchivedFindings}
+                  <button
+                    type="button"
+                    onclick={() => handleRestoreFinding(c.id)}
+                    class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                    title="Pulihkan ke daftar aktif"
+                  >
+                    <RotateCcw class="w-3.5 h-3.5" />
+                    <span>Pulihkan</span>
+                  </button>
+                {:else}
+                  <button
+                    type="button"
+                    onclick={() => handleArchiveFinding(c.id)}
+                    class="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                    title="Tandai selesai / arsipkan"
+                  >
+                    <CheckCircle2 class="w-3.5 h-3.5" />
+                    <span>Selesai</span>
+                  </button>
+                {/if}
+              </div>
             </td>
           </tr>
         {/each}
@@ -1481,14 +1741,14 @@
         onclick={() => (stockFilterStatus = "DEFICIT")}
         class="px-3 py-1.5 rounded-xl border transition-colors cursor-pointer shrink-0 {stockFilterStatus === 'DEFICIT' ? 'bg-rose-700 text-white border-rose-700' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}"
       >
-        Defisit / Hilang ({stockAudits.filter((s) => s.differenceQty < 0).length})
+        Penyesuaian Minus ({operationalStockAudits.filter((s) => s.differenceQty < 0).length})
       </button>
       <button
         type="button"
         onclick={() => (stockFilterStatus = "SURPLUS")}
         class="px-3 py-1.5 rounded-xl border transition-colors cursor-pointer shrink-0 {stockFilterStatus === 'SURPLUS' ? 'bg-amber-600 text-white border-amber-600' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}"
       >
-        Surplus / Lebih ({stockAudits.filter((s) => s.differenceQty > 0).length})
+        Surplus / Lebih ({operationalStockAudits.filter((s) => s.differenceQty > 0).length})
       </button>
       <button
         type="button"
@@ -1497,6 +1757,15 @@
       >
         Sesuai / Klop ({totalMatchedItemsCount})
       </button>
+      {#if systemCorrectionStockCount > 0}
+        <button
+          type="button"
+          onclick={() => (stockFilterStatus = "SYSTEM")}
+          class="px-3 py-1.5 rounded-xl border transition-colors cursor-pointer shrink-0 {stockFilterStatus === 'SYSTEM' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white border-slate-200 text-blue-700 hover:bg-blue-50'}"
+        >
+          Koreksi Sistem ({systemCorrectionStockCount})
+        </button>
+      {/if}
     </div>
 
     <DataTable
@@ -1550,8 +1819,10 @@
             <td class="py-3 px-4 text-center">
               {#if st.status === "SESUAI"}
                 <Badge type="SUCCESS" label="SESUAI" />
+              {:else if st.status === "KOREKSI_SISTEM"}
+                <Badge type="INFO" label="KOREKSI SISTEM" />
               {:else if st.status === "DEFISIT"}
-                <Badge type="DANGER" label="DEFISIT / HILANG" />
+                <Badge type="DANGER" label="PENYESUAIAN MINUS" />
               {:else}
                 <Badge type="WARNING" label="SURPLUS" />
               {/if}
@@ -1981,19 +2252,43 @@
       </div>
 
       <!-- Modal Footer -->
-      <div class="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between shrink-0">
+      <div class="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2 shrink-0">
         {#if selectedFraudCase.referenceDoc || selectedFraudCase.invoiceRef}
           <div class="font-mono text-[11px] text-slate-500">Ref: {selectedFraudCase.referenceDoc || selectedFraudCase.invoiceRef}</div>
         {:else}
           <div></div>
         {/if}
-        <button
-          type="button"
-          onclick={() => (isFraudModalOpen = false)}
-          class="px-4 py-2 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 transition-colors cursor-pointer"
-        >
-          Tutup
-        </button>
+        <div class="flex items-center gap-2">
+          {#if archivedFindingIds.has(selectedFraudCase.id)}
+            <button
+              type="button"
+              onclick={() => {
+                handleRestoreFinding(selectedFraudCase!.id);
+                isFraudModalOpen = false;
+              }}
+              class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 font-bold text-xs hover:bg-slate-100 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <RotateCcw class="w-3.5 h-3.5" />
+              <span>Pulihkan ke Aktif</span>
+            </button>
+          {:else}
+            <button
+              type="button"
+              onclick={() => handleArchiveFinding(selectedFraudCase!.id)}
+              class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <CheckCircle2 class="w-3.5 h-3.5" />
+              <span>Tandai Selesai / Arsipkan</span>
+            </button>
+          {/if}
+          <button
+            type="button"
+            onclick={() => (isFraudModalOpen = false)}
+            class="px-4 py-2 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            Tutup
+          </button>
+        </div>
       </div>
     </div>
   </div>

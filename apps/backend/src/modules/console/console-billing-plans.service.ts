@@ -15,6 +15,7 @@ export async function createSubscriptionPlan(
     billingCycle: string;
     pricingModel?: string;
     price: number;
+    minBranches?: number;
     maxBranches: number;
     maxUsers?: number;
     userQuotaPerBranch?: number;
@@ -28,6 +29,7 @@ export async function createSubscriptionPlan(
   if (!cleanCode) throw new Error("Kode paket wajib diisi.");
 
   const pricingModel = String(body.pricingModel || "FLAT").toUpperCase() === "PER_BRANCH" ? "PER_BRANCH" : "FLAT";
+  const minBranches = Math.max(1, Number(body.minBranches ?? 1));
   const maxBranches = Math.max(0, Number(body.maxBranches ?? 1));
   const maxUsers = Math.max(0, Number(body.maxUsers ?? 3));
   const userQuotaPerBranch = Math.max(0, Number(body.userQuotaPerBranch ?? 0));
@@ -40,6 +42,7 @@ export async function createSubscriptionPlan(
       billingCycle: body.billingCycle.toUpperCase(),
       pricingModel,
       price: String(Math.max(0, Number(body.price) || 0)),
+      minBranches,
       maxBranches,
       maxUsers,
       userQuotaPerBranch,
@@ -65,6 +68,7 @@ export async function updateSubscriptionPlan(
     name?: string;
     pricingModel?: string;
     price?: number;
+    minBranches?: number;
     maxBranches?: number;
     maxUsers?: number;
     userQuotaPerBranch?: number;
@@ -80,6 +84,7 @@ export async function updateSubscriptionPlan(
         ? { pricingModel: String(body.pricingModel).toUpperCase() === "PER_BRANCH" ? "PER_BRANCH" : "FLAT" }
         : {}),
       ...(body.price !== undefined ? { price: String(Math.max(0, Number(body.price) || 0)) } : {}),
+      ...(body.minBranches !== undefined ? { minBranches: Math.max(1, Number(body.minBranches) || 1) } : {}),
       ...(body.maxBranches !== undefined ? { maxBranches: Math.max(0, Number(body.maxBranches) || 0) } : {}),
       ...(body.maxUsers !== undefined ? { maxUsers: Math.max(0, Number(body.maxUsers) || 0) } : {}),
       ...(body.userQuotaPerBranch !== undefined

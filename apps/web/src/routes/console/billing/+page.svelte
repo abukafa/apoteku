@@ -1,17 +1,19 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import { page } from "$app/stores";
-  import { AlertCircle, Plus, QrCode, RefreshCw, Sparkles, Settings2 } from "lucide-svelte";
+  import { AlertCircle, Plus, QrCode, RefreshCw, Sparkles, Settings2, Tag } from "lucide-svelte";
   import { formatRupiah } from "@apoteku/core";
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
   import ModalCreateInvoice from "../modals/ModalCreateInvoice.svelte";
   import ModalPayQris from "../modals/ModalPayQris.svelte";
   import ModalManagePlan from "../modals/ModalManagePlan.svelte";
+  import ModalCheckoutPlan from "../modals/ModalCheckoutPlan.svelte";
   import BillingOwnerPlans from "./components/BillingOwnerPlans.svelte";
   import BillingInvoicesTable from "./components/BillingInvoicesTable.svelte";
   import BillingPlansTable from "./components/BillingPlansTable.svelte";
   import BillingQrisSettings from "./components/BillingQrisSettings.svelte";
+  import BillingVouchersTab from "./components/BillingVouchersTab.svelte";
   import { BillingController } from "./billingController.svelte";
 
   const isSuperAdmin = $derived(authStore.user?.role === "SUPERADMIN");
@@ -133,7 +135,7 @@
         <button
           type="button"
           disabled={ctrl.busyId === unpaidInvoices[0].id}
-          onclick={() => void ctrl.handleOpenQris(unpaidInvoices[0], isSuperAdmin)}
+          onclick={() => (ctrl.checkoutInvoiceTarget = unpaidInvoices[0])}
           class="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0 shadow-xs"
         >
           <QrCode class="w-3.5 h-3.5" />
@@ -149,7 +151,9 @@
       isLoading={ctrl.isLoading}
       busyId={ctrl.busyId}
       highlightedPlanCode={ctrl.highlightedPlanCode}
-      onUpgradePlan={(plan) => void ctrl.handleUpgradePlan(plan, isSuperAdmin)}
+      onUpgradePlan={(plan) => {
+        ctrl.checkoutPlanTarget = plan;
+      }}
       onCancelScheduledDowngrade={() => void ctrl.handleCancelScheduledDowngrade()}
     />
   {/if}
@@ -175,6 +179,15 @@
       </button>
       <button
         type="button"
+        onclick={() => (ctrl.activeTab = "vouchers")}
+        class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors {ctrl.activeTab === 'vouchers' ? 'bg-[#4F46E5] text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}"
+      >
+        <Tag class="w-3.5 h-3.5" />
+        <span class="sm:hidden">Voucher</span>
+        <span class="hidden sm:inline">Voucher &amp; Diskon</span>
+      </button>
+      <button
+        type="button"
         onclick={() => (ctrl.activeTab = "qris")}
         class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors {ctrl.activeTab === 'qris' ? 'bg-[#4F46E5] text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}"
       >
@@ -194,7 +207,13 @@
       bind:search={ctrl.search}
       bind:statusFilter={ctrl.statusFilter}
       onSearchOrFilterChange={() => void ctrl.loadData()}
-      onOpenQris={(inv) => void ctrl.handleOpenQris(inv, isSuperAdmin)}
+      onOpenQris={(inv) => {
+        if (isSuperAdmin) {
+          void ctrl.handleOpenQris(inv, true);
+        } else {
+          ctrl.checkoutInvoiceTarget = inv;
+        }
+      }}
       onVerify={(id) => void ctrl.handleVerify(id)}
     />
   {/if}
@@ -211,6 +230,10 @@
         ctrl.showPlanModal = true;
       }}
     />
+  {/if}
+
+  {#if isSuperAdmin && ctrl.activeTab === "vouchers"}
+    <BillingVouchersTab />
   {/if}
 
   {#if isSuperAdmin && ctrl.activeTab === "qris"}
@@ -254,9 +277,34 @@
   onSuccess={() => void ctrl.loadData()}
 />
 
+<ModalCheckoutPlan
+  open={Boolean(ctrl.checkoutPlanTarget || ctrl.checkoutInvoiceTarget)}
+  plan={ctrl.checkoutPlanTarget}
+  invoice={ctrl.checkoutInvoiceTarget}
+  branchCount={Number(ctrl.currentSub?.branchCount || 1)}
+  enabledPaymentChannels={ctrl.qrisConfig.enabledPaymentChannels}
+  manualBankAccounts={ctrl.qrisConfig.manualBankAccounts}
+  isSubmitting={Boolean(ctrl.busyId)}
+  onClose={() => {
+    ctrl.checkoutPlanTarget = null;
+    ctrl.checkoutInvoiceTarget = null;
+  }}
+  onProceed={(opts) => {
+    if (ctrl.checkoutPlanTarget) {
+      void ctrl.handleUpgradePlan(ctrl.checkoutPlanTarget, isSuperAdmin, opts);
+    } else if (ctrl.checkoutInvoiceTarget) {
+      void ctrl.handlePayInvoiceWithChannel(ctrl.checkoutInvoiceTarget, opts.paymentChannel, isSuperAdmin);
+    }
+  }}
+/>
+
 <ModalPayQris
   open={ctrl.qrisModal.open}
   invoiceNo={ctrl.qrisModal.invoiceNo}
+  baseAmount={ctrl.qrisModal.baseAmount}
+  discountAmount={ctrl.qrisModal.discountAmount}
+  prorationCredit={ctrl.qrisModal.prorationCredit}
+  voucherCode={ctrl.qrisModal.voucherCode}
   amount={ctrl.qrisModal.amount}
   merchantName={ctrl.qrisModal.merchantName}
   paymentChannel={ctrl.qrisModal.paymentChannel}
@@ -287,8 +335,8 @@
       );
     }
   }}
-  onConfirmPayment={() => {
+  onConfirmPayment={(proof) => {
     ctrl.stopQrisPolling();
-    void ctrl.handleConfirmQrisFromModal();
+    void ctrl.handleConfirmQrisFromModal(proof);
   }}
 />

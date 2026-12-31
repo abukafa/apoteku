@@ -20,6 +20,7 @@ export const subscriptionPlans = pgTable("subscription_plans", {
   billingCycle: varchar("billing_cycle", { length: 30 }).notNull(), // MONTHLY | ANNUAL | LIFETIME | TRIAL
   pricingModel: varchar("pricing_model", { length: 30 }).default("FLAT").notNull(), // FLAT | PER_BRANCH
   price: numeric("price", { precision: 14, scale: 2 }).default("0.00").notNull(),
+  minBranches: integer("min_branches").default(1).notNull(),
   maxBranches: integer("max_branches").default(1).notNull(), // <= 0 berarti Unlimited cabang
   maxUsers: integer("max_users").default(3).notNull(), // <= 0 menggunakan userQuotaPerBranch atau unlimited
   userQuotaPerBranch: integer("user_quota_per_branch").default(0).notNull(), // > 0 (mis. Pro = 3 sub-akun per cabang)
@@ -47,6 +48,8 @@ export const tenantSubscriptions = pgTable(
     userQuotaPerBranch: integer("user_quota_per_branch").default(0).notNull(),
     discountType: varchar("discount_type", { length: 20 }).default("NONE").notNull(), // NONE | PERCENT | FIXED
     discountValue: numeric("discount_value", { precision: 14, scale: 2 }).default("0.00").notNull(),
+    discountDuration: varchar("discount_duration", { length: 30 }).default("FIRST_MONTH").notNull(), // FIRST_MONTH | RECURRING | ONCE
+    discountRemainingCycles: integer("discount_remaining_cycles").default(0).notNull(),
     voucherCode: varchar("voucher_code", { length: 60 }),
     discountNotes: text("discount_notes"),
     currentPeriodStart: timestamp("current_period_start", { withTimezone: true }).defaultNow().notNull(),
@@ -87,6 +90,10 @@ export const billingInvoices = pgTable(
     qrString: text("qr_string"),
     qrUrl: text("qr_url"),
     qrExpiresAt: timestamp("qr_expires_at", { withTimezone: true }),
+    payerName: varchar("payer_name", { length: 120 }),
+    paymentRef: varchar("payment_ref", { length: 120 }),
+    proofImageUrl: text("proof_image_url"),
+    dueDate: timestamp("due_date", { withTimezone: true }),
     paidAt: timestamp("paid_at", { withTimezone: true }),
     verifiedBy: uuid("verified_by").references(() => users.id, { onDelete: "set null" }),
     notes: text("notes"),
@@ -142,3 +149,18 @@ export const platformAuditLogs = pgTable(
     index("idx_platform_audit_created").on(t.createdAt)
   ]
 );
+
+// 6. BILLING VOUCHERS (Kode Promo & Diskon Langganan)
+export const billingVouchers = pgTable("billing_vouchers", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  code: varchar("code", { length: 50 }).notNull().unique(),
+  description: text("description"),
+  discountType: varchar("discount_type", { length: 20 }).default("PERCENT").notNull(), // PERCENT | FIXED
+  discountValue: numeric("discount_value", { precision: 14, scale: 2 }).default("0.00").notNull(),
+  duration: varchar("duration", { length: 30 }).default("FIRST_MONTH").notNull(), // FIRST_MONTH | RECURRING | ONCE
+  maxUses: integer("max_uses").default(0).notNull(), // 0 = Unlimited
+  usedCount: integer("used_count").default(0).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+});

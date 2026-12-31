@@ -7,7 +7,7 @@ import {
 } from "./billingPaymentState.svelte";
 
 export class BillingController {
-  activeTab = $state<"invoices" | "plans" | "qris">("invoices");
+  activeTab = $state<"invoices" | "plans" | "vouchers" | "qris">("invoices");
   isLoading = $state(true);
   search = $state("");
   statusFilter = $state("ALL");
@@ -35,6 +35,8 @@ export class BillingController {
   showCreateModal = $state(false);
   showPlanModal = $state(false);
   editPlanTarget = $state<ConsolePlan | null>(null);
+  checkoutPlanTarget = $state<ConsolePlan | null>(null);
+  checkoutInvoiceTarget = $state<any | null>(null);
   busyId = $state<string | null>(null);
   isAutoGenerating = $state(false);
   isSavingQris = $state(false);
@@ -120,6 +122,32 @@ export class BillingController {
     }
   }
 
+  async handlePayInvoiceWithChannel(inv: any, channel: string, isSuperAdmin: boolean) {
+    this.busyId = inv.id;
+    try {
+      const res = await api.console.switchInvoiceChannel(inv.id, channel);
+      if (res?.success && res.data) {
+        this.checkoutInvoiceTarget = null;
+        this.qrisModal = applyPaymentDataToModal(this.qrisModal, res.data, {
+          invoiceId: inv.id,
+          amount: Number(inv.amount || 0),
+          canConfirm: !isSuperAdmin && inv.status === "UNPAID",
+          open: true,
+          fallbackMerchant: this.qrisConfig.qrisMerchantName
+        });
+        this.startQrisPolling();
+      } else {
+        await this.handleOpenQris(inv, isSuperAdmin);
+        this.checkoutInvoiceTarget = null;
+      }
+    } catch {
+      await this.handleOpenQris(inv, isSuperAdmin);
+      this.checkoutInvoiceTarget = null;
+    } finally {
+      this.busyId = null;
+    }
+  }
+
   async handleOpenQris(inv: any, isSuperAdmin: boolean) {
     this.busyId = inv.id;
     try {
@@ -127,6 +155,11 @@ export class BillingController {
       if (res?.success && res.data) {
         this.qrisModal = applyPaymentDataToModal(this.qrisModal, res.data, {
           invoiceId: inv.id,
+          baseAmount: Number(inv.baseAmount || 0),
+          discountAmount: Number(inv.discountAmount || 0),
+          prorationCredit: Number(inv.prorationCredit || 0),
+          voucherCode: inv.voucherCode || null,
+          amount: Number(inv.amount || 0),
           canConfirm: !isSuperAdmin && inv.status === "UNPAID",
           open: true,
           fallbackMerchant: this.qrisConfig.qrisMerchantName
@@ -162,11 +195,21 @@ export class BillingController {
     }
   }
 
-  async handleUpgradePlan(plan: ConsolePlan, isSuperAdmin: boolean) {
+  async handleUpgradePlan(
+    plan: ConsolePlan,
+    isSuperAdmin: boolean,
+    options?: { paymentChannel?: string; voucherCode?: string }
+  ) {
     this.busyId = plan.id;
     try {
-      const res = await api.console.upgradePlan({ planId: plan.id, paymentMethod: "QRIS" });
+      const res = await api.console.upgradePlan({
+        planId: plan.id,
+        paymentMethod: options?.paymentChannel || "QRIS",
+        paymentChannel: options?.paymentChannel,
+        voucherCode: options?.voucherCode
+      });
       if (res?.success && res.data) {
+        this.checkoutPlanTarget = null;
         if (res.data.activatedImmediately) {
           alertStore.success("Paket Diaktifkan", `Paket ${plan.name} kini aktif.`);
           await this.loadData();
@@ -183,6 +226,10 @@ export class BillingController {
           await this.loadData();
           this.qrisModal = applyPaymentDataToModal(this.qrisModal, res.data, {
             invoiceId: res.data.invoice.id,
+            baseAmount: Number(res.data.invoice.baseAmount || 0),
+            discountAmount: Number(res.data.invoice.discountAmount || 0),
+            prorationCredit: Number(res.data.invoice.prorationCredit || 0),
+            voucherCode: res.data.invoice.voucherCode || null,
             amount: Number(res.data.invoice.amount || 0),
             canConfirm: !isSuperAdmin,
             open: true,
@@ -214,12 +261,15 @@ export class BillingController {
     }
   }
 
-  async handleConfirmQrisFromModal() {
+  async handleConfirmQrisFromModal(proof?: { payerName: string; paymentRef: string; proofImageUrl?: string }) {
     if (!this.qrisModal.invoiceId) return;
     this.busyId = this.qrisModal.invoiceId;
     try {
       const res = await api.console.submitInvoicePayment(this.qrisModal.invoiceId, {
-        paymentMethod: this.qrisModal.paymentChannel || "QRIS"
+        paymentMethod: this.qrisModal.paymentChannel || "QRIS",
+        payerName: proof?.payerName,
+        paymentRef: proof?.paymentRef,
+        proofImageUrl: proof?.proofImageUrl
       });
       if (res?.success) {
         alertStore.success("Konfirmasi Terkirim", "Menunggu verifikasi pembayaran oleh tim Apoteku.");

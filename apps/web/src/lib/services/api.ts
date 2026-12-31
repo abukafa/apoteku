@@ -1852,7 +1852,14 @@ export const api = {
     },
     async submitInvoicePayment(
       invoiceId: string,
-      payload: { paymentMethod?: string; gatewayRef?: string; notes?: string }
+      payload: {
+        paymentMethod?: string;
+        gatewayRef?: string;
+        payerName?: string;
+        paymentRef?: string;
+        proofImageUrl?: string;
+        notes?: string;
+      }
     ) {
       return await apiFetch<{ success: boolean; message?: string; data?: any; error?: string }>(
         `/api/console/billing/invoices/${invoiceId}/submit-payment`,
@@ -1871,6 +1878,7 @@ export const api = {
       billingCycle: string;
       pricingModel?: string;
       price: number;
+      minBranches?: number;
       maxBranches: number;
       maxUsers?: number;
       userQuotaPerBranch?: number;
@@ -1887,6 +1895,7 @@ export const api = {
         name?: string;
         pricingModel?: string;
         price?: number;
+        minBranches?: number;
         maxBranches?: number;
         maxUsers?: number;
         userQuotaPerBranch?: number;
@@ -1927,6 +1936,7 @@ export const api = {
       planId: string;
       paymentMethod?: string;
       paymentChannel?: string;
+      voucherCode?: string;
     }) {
       return await apiFetch<{ success: boolean; data?: any; error?: string }>(
         "/api/console/billing/upgrade",
@@ -1954,6 +1964,55 @@ export const api = {
       return await apiFetch<{ success: boolean; data?: any; error?: string }>(
         `/api/console/billing/invoices/${invoiceId}/status`
       );
+    },
+    async listVouchers() {
+      return await apiFetch<{ success: boolean; data?: any[]; error?: string }>(
+        "/api/console/billing/vouchers"
+      );
+    },
+    async createVoucher(payload: {
+      code: string;
+      description?: string;
+      discountType: string;
+      discountValue: number;
+      duration?: string;
+      maxUses?: number;
+      expiresAt?: string | null;
+    }) {
+      return await apiFetch<{ success: boolean; message?: string; data?: any; error?: string }>(
+        "/api/console/billing/vouchers",
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+    async toggleVoucher(voucherId: string, isActive: boolean) {
+      return await apiFetch<{ success: boolean; data?: any; error?: string }>(
+        `/api/console/billing/vouchers/${voucherId}`,
+        { method: "PATCH", body: JSON.stringify({ isActive }) }
+      );
+    },
+    async deleteVoucher(voucherId: string) {
+      return await apiFetch<{ success: boolean; message?: string; error?: string }>(
+        `/api/console/billing/vouchers/${voucherId}`,
+        { method: "DELETE" }
+      );
+    },
+    async validateVoucher(code: string, baseAmount: number) {
+      return await apiFetch<{ success: boolean; data?: any; error?: string }>(
+        "/api/console/billing/vouchers/validate",
+        { method: "POST", body: JSON.stringify({ code, baseAmount }) }
+      );
+    },
+    async getBillingGuardStatus() {
+      return await apiFetch<{
+        success: boolean;
+        data?: {
+          lockState: "NORMAL" | "GRACE_WARNING" | "LOCKED";
+          daysOverdue: number;
+          graceRemainingDays: number;
+          warnings: string[];
+        };
+        error?: string;
+      }>("/api/console/billing/guard-status");
     }
   }
 };

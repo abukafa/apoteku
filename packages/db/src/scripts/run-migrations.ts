@@ -397,12 +397,12 @@ const MIGRATIONS: SchemaMigration[] = [
           code, name, billing_cycle, pricing_model, price, max_branches, max_users, user_quota_per_branch, trial_days, is_active
         )
         VALUES
-          ('STARTER_MONTHLY', 'Starter (Bulanan)', 'MONTHLY', 'FLAT', 250000.00, 1, 3, 0, 0, true),
-          ('STARTER_ANNUAL', 'Starter (Tahunan)', 'ANNUAL', 'FLAT', 2500000.00, 1, 3, 0, 0, true),
-          ('GROWTH_MONTHLY', 'Growth (Bulanan)', 'MONTHLY', 'FLAT', 850000.00, 5, 15, 0, 0, true),
-          ('GROWTH_ANNUAL', 'Growth (Tahunan)', 'ANNUAL', 'FLAT', 8500000.00, 5, 15, 0, 0, true),
-          ('PRO_MONTHLY', 'Pro (Bulanan / Cabang)', 'MONTHLY', 'PER_BRANCH', 150000.00, 0, 0, 3, 0, true),
-          ('PRO_ANNUAL', 'Pro (Tahunan / Cabang)', 'ANNUAL', 'PER_BRANCH', 1500000.00, 0, 0, 3, 0, true)
+          ('STARTER_MONTHLY', 'Starter', 'MONTHLY', 'FLAT', 250000.00, 1, 3, 0, 0, true),
+          ('STARTER_ANNUAL', 'Starter', 'ANNUAL', 'FLAT', 2500000.00, 1, 3, 0, 0, true),
+          ('GROWTH_MONTHLY', 'Growth', 'MONTHLY', 'FLAT', 850000.00, 5, 15, 0, 0, true),
+          ('GROWTH_ANNUAL', 'Growth', 'ANNUAL', 'FLAT', 8500000.00, 5, 15, 0, 0, true),
+          ('PRO_MONTHLY', 'Pro (Per Cabang)', 'MONTHLY', 'PER_BRANCH', 150000.00, 0, 0, 3, 0, true),
+          ('PRO_ANNUAL', 'Pro (Per Cabang)', 'ANNUAL', 'PER_BRANCH', 1500000.00, 0, 0, 3, 0, true)
         ON CONFLICT (code) DO UPDATE SET
           name = EXCLUDED.name,
           billing_cycle = EXCLUDED.billing_cycle,
@@ -541,6 +541,41 @@ const MIGRATIONS: SchemaMigration[] = [
       await queryClient.unsafe(`
         ALTER TABLE platform_settings
           ADD COLUMN IF NOT EXISTS rbac_role_overrides jsonb;
+      `);
+    }
+  },
+  {
+    id: "20261230_01_subscription_rules_vouchers_manual_pay",
+    description:
+      "Add min_branches, tenant discount duration/cycles, manual payment proof columns, and billing_vouchers table",
+    up: async () => {
+      await queryClient.unsafe(`
+        ALTER TABLE subscription_plans
+          ADD COLUMN IF NOT EXISTS min_branches integer NOT NULL DEFAULT 1;
+
+        ALTER TABLE tenant_subscriptions
+          ADD COLUMN IF NOT EXISTS discount_duration varchar(30) NOT NULL DEFAULT 'FIRST_MONTH',
+          ADD COLUMN IF NOT EXISTS discount_remaining_cycles integer NOT NULL DEFAULT 0;
+
+        ALTER TABLE billing_invoices
+          ADD COLUMN IF NOT EXISTS payer_name varchar(120),
+          ADD COLUMN IF NOT EXISTS payment_ref varchar(120),
+          ADD COLUMN IF NOT EXISTS proof_image_url text,
+          ADD COLUMN IF NOT EXISTS due_date timestamptz;
+
+        CREATE TABLE IF NOT EXISTS billing_vouchers (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          code varchar(50) NOT NULL UNIQUE,
+          description text,
+          discount_type varchar(20) NOT NULL DEFAULT 'PERCENT',
+          discount_value numeric(14, 2) NOT NULL DEFAULT 0.00,
+          duration varchar(30) NOT NULL DEFAULT 'FIRST_MONTH',
+          max_uses integer NOT NULL DEFAULT 0,
+          used_count integer NOT NULL DEFAULT 0,
+          expires_at timestamptz,
+          is_active boolean NOT NULL DEFAULT true,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
       `);
     }
   }

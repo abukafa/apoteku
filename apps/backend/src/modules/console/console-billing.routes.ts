@@ -7,6 +7,14 @@ import {
   submitInvoicePayment
 } from "./console-modules.service.js";
 import {
+  createBillingVoucher,
+  deleteBillingVoucher,
+  getTenantSubscriptionGuardStatus,
+  listBillingVouchers,
+  toggleBillingVoucher,
+  validateVoucherForAmount
+} from "./console-vouchers.service.js";
+import {
   cancelScheduledDowngrade,
   createSubscriptionPlan,
   generateDueRenewalInvoices,
@@ -143,6 +151,9 @@ export const consoleBillingRoutes = new Elysia()
       body: t.Object({
         paymentMethod: t.Optional(t.String()),
         gatewayRef: t.Optional(t.String()),
+        payerName: t.Optional(t.String()),
+        paymentRef: t.Optional(t.String()),
+        proofImageUrl: t.Optional(t.String()),
         notes: t.Optional(t.String())
       })
     }
@@ -169,6 +180,7 @@ export const consoleBillingRoutes = new Elysia()
         billingCycle: t.String(),
         pricingModel: t.Optional(t.String()),
         price: t.Number(),
+        minBranches: t.Optional(t.Number()),
         maxBranches: t.Number(),
         maxUsers: t.Optional(t.Number()),
         userQuotaPerBranch: t.Optional(t.Number()),
@@ -197,6 +209,7 @@ export const consoleBillingRoutes = new Elysia()
         name: t.Optional(t.String()),
         pricingModel: t.Optional(t.String()),
         price: t.Optional(t.Number()),
+        minBranches: t.Optional(t.Number()),
         maxBranches: t.Optional(t.Number()),
         maxUsers: t.Optional(t.Number()),
         userQuotaPerBranch: t.Optional(t.Number()),
@@ -275,7 +288,8 @@ export const consoleBillingRoutes = new Elysia()
         tenantId: t.Optional(t.String()),
         planId: t.String(),
         paymentMethod: t.Optional(t.String()),
-        paymentChannel: t.Optional(t.String())
+        paymentChannel: t.Optional(t.String()),
+        voucherCode: t.Optional(t.String())
       })
     }
   )
@@ -358,4 +372,82 @@ export const consoleBillingRoutes = new Elysia()
       set.status = err.message === "FORBIDDEN_TENANT_SCOPE" ? 403 : 400;
       return { success: false, error: err.message };
     }
+  })
+
+  .get("/billing/vouchers", async () => {
+    const data = await listBillingVouchers();
+    return { success: true, data };
+  })
+
+  .post(
+    "/billing/vouchers",
+    async ({ currentUserId, currentUserRole, tenant, body, set }: any) => {
+      try {
+        const data = await createBillingVoucher(
+          toConsoleActor({ currentUserId, currentUserRole, tenant }),
+          body
+        );
+        return { success: true, message: "Voucher berhasil dibuat.", data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    {
+      body: t.Object({
+        code: t.String(),
+        description: t.Optional(t.String()),
+        discountType: t.String(),
+        discountValue: t.Number(),
+        duration: t.Optional(t.String()),
+        maxUses: t.Optional(t.Number()),
+        expiresAt: t.Optional(t.Nullable(t.String()))
+      })
+    }
+  )
+
+  .patch(
+    "/billing/vouchers/:id",
+    async ({ params, body, set }: any) => {
+      try {
+        const data = await toggleBillingVoucher(params.id, body.isActive);
+        return { success: true, data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    { body: t.Object({ isActive: t.Boolean() }) }
+  )
+
+  .delete("/billing/vouchers/:id", async ({ currentUserId, currentUserRole, tenant, params, set }: any) => {
+    try {
+      const data = await deleteBillingVoucher(
+        toConsoleActor({ currentUserId, currentUserRole, tenant }),
+        params.id
+      );
+      return { success: true, message: "Voucher berhasil dihapus.", data };
+    } catch (err: any) {
+      set.status = 400;
+      return { success: false, error: err.message };
+    }
+  })
+
+  .post(
+    "/billing/vouchers/validate",
+    async ({ body, set }: any) => {
+      try {
+        const data = await validateVoucherForAmount(body.code, body.baseAmount);
+        return { success: true, data };
+      } catch (err: any) {
+        set.status = 400;
+        return { success: false, error: err.message };
+      }
+    },
+    { body: t.Object({ code: t.String(), baseAmount: t.Number() }) }
+  )
+
+  .get("/billing/guard-status", async ({ tenant }: any) => {
+    const data = await getTenantSubscriptionGuardStatus(tenant?.tenantId || "");
+    return { success: true, data };
   });

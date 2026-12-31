@@ -61,7 +61,7 @@
           <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
             Diskon {currentSub.voucherCode ? `[${currentSub.voucherCode}] ` : ""}
             {currentSub.discountType === "PERCENT"
-              ? `${currentSub.discountValue}%`
+              ? `${Number(currentSub.discountValue || 0)}%`
               : formatRupiah(Number(currentSub.discountValue || 0))}
           </span>
         {/if}

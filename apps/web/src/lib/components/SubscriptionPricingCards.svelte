@@ -114,16 +114,16 @@
     if (isUnlimitedBranches) {
       highlights.push("Monitoring multi-cabang & prioritas dukungan");
     } else if (isMultiBranch) {
-      highlights.push("Laporan Keuangan, PBF, Konsinyasi & SIPNAP");
+      highlights.push("Laporan Keuangan, PBF & SIPNAP");
     } else {
       highlights.push("Kendali Stok FEFO, Opname QR & Resep");
     }
 
     const tagline = isUnlimitedBranches
-      ? "Skala enterprise fleksibel tanpa batas jumlah cabang"
+      ? "Skala enterprise tanpa batas jumlah cabang"
       : maxBranches === 1
-        ? "Ideal untuk apotek tunggal dengan operasional digital penuh"
-        : `Terbaik untuk apotek berkembang hingga ${maxBranches} cabang`;
+        ? "Apotek dengan operasional digital penuh"
+        : `Apotek berkembang hingga ${maxBranches} cabang`;
 
     const badge = isUnlimitedBranches
       ? "Unlimited Cabang"
@@ -401,7 +401,7 @@
             <div>
               <div class="flex items-center justify-between gap-2">
                 <h3 class="text-base font-black text-slate-900">{plan.name}</h3>
-                <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 shrink-0">
+                <span class="hidden text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 shrink-0">
                   {resolveCycleBadgeLabel(plan.billingCycle)}
                 </span>
               </div>
@@ -427,7 +427,7 @@
                 </div>
               {:else if est && est.discountAmount > 0}
                 <div class="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700">
-                  Tagihan Anda: {formatRupiah(est.finalAmount)} (Hemat {formatRupiah(est.discountAmount)})
+                  Tagihan: {formatRupiah(est.finalAmount)} (Hemat {formatRupiah(est.discountAmount)})
                 </div>
               {:else if est && String(plan.pricingModel || "FLAT").toUpperCase() === "PER_BRANCH"}
                 <div class="mt-1 text-[11px] text-slate-500 font-medium">

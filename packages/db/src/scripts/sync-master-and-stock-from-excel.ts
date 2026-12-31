@@ -273,27 +273,47 @@ async function main() {
     });
   }
 
+  function isNameCompatible(a: string, b: string): boolean {
+    const na = normalizeName(a);
+    const nb = normalizeName(b);
+    if (!na || !nb) return false;
+    if (na === nb || na.replace(/\s+/g, "") === nb.replace(/\s+/g, "")) return true;
+    const ta = new Set(na.split(" ").filter((t) => t.length > 1));
+    const tb = new Set(nb.split(" ").filter((t) => t.length > 1));
+    if (ta.size === 0 || tb.size === 0) return false;
+    let common = 0;
+    for (const t of ta) if (tb.has(t)) common++;
+    const jaccard = common / (ta.size + tb.size - common);
+    return jaccard >= 0.6;
+  }
+
   function findMatch(row: ExcelProductRow): { product: DbProductInfo; via: string } | null {
-    const pluUpper = row.cleanPlu.toUpperCase();
-    if (pluUpper && bySku.has(pluUpper)) {
-      return { product: bySku.get(pluUpper)!, via: "SKU" };
-    }
-    // Handle concatenated barcode+PLU in HF1 (e.g. 8999999568542000003 -> last 6 digits 000003)
-    if (pluUpper.length >= 13 && /^\d+$/.test(pluUpper)) {
-      const tail6 = pluUpper.slice(-6);
-      const hitTail = bySku.get(tail6);
-      if (hitTail && normalizeName(hitTail.name) === row.normName) {
-        return { product: hitTail, via: "SKU_TAIL6" };
-      }
-      if (byBarcode.has(pluUpper)) {
-        return { product: byBarcode.get(pluUpper)!, via: "BARCODE" };
-      }
-    }
     if (row.normName && byNormName.has(row.normName)) {
       return { product: byNormName.get(row.normName)!, via: "NAME" };
     }
     if (row.compactName && byCompactName.has(row.compactName)) {
       return { product: byCompactName.get(row.compactName)!, via: "COMPACT_NAME" };
+    }
+    const pluUpper = row.cleanPlu.toUpperCase();
+    if (pluUpper && bySku.has(pluUpper)) {
+      const hit = bySku.get(pluUpper)!;
+      if (isNameCompatible(hit.name, row.name)) {
+        return { product: hit, via: "SKU" };
+      }
+    }
+    // Handle concatenated barcode+PLU in HF1 (e.g. 8999999568542000003 -> last 6 digits 000003)
+    if (pluUpper.length >= 13 && /^\d+$/.test(pluUpper)) {
+      const tail6 = pluUpper.slice(-6);
+      const hitTail = bySku.get(tail6);
+      if (hitTail && isNameCompatible(hitTail.name, row.name)) {
+        return { product: hitTail, via: "SKU_TAIL6" };
+      }
+      if (byBarcode.has(pluUpper)) {
+        const hitBc = byBarcode.get(pluUpper)!;
+        if (isNameCompatible(hitBc.name, row.name)) {
+          return { product: hitBc, via: "BARCODE" };
+        }
+      }
     }
     return null;
   }
@@ -550,7 +570,7 @@ async function main() {
       const prev = qtyByProductId.get(product.id);
       qtyByProductId.set(product.id, {
         qty: (prev?.qty || 0) + row.stock,
-        buyPrice: product.referenceBuyPriceBase || row.buyPrice
+        buyPrice: row.buyPrice > 0 ? row.buyPrice : product.referenceBuyPriceBase
       });
       stat.totalQty += row.stock;
     }

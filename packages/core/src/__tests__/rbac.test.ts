@@ -554,4 +554,27 @@ describe("RBAC Engine - Navigation Menu Filtering", () => {
 
     expect(canAccessRoute("GUEST", "/store/manual", ["pos:access"]).allowed).toBe(true);
   });
+
+  it("allows FINANCE, OWNER, and SUPERADMIN to view /store/audit by default, while restricting PHARMACIST and INVENTORY unless explicitly granted", () => {
+    for (const role of ["SUPERADMIN", "OWNER", "FINANCE"] as UserRole[]) {
+      expect(canAccessRoute(role, "/store/audit").allowed).toBe(true);
+    }
+    for (const role of ["PHARMACIST", "INVENTORY", "CASHIER", "GUEST"] as UserRole[]) {
+      expect(canAccessRoute(role, "/store/audit").allowed).toBe(false);
+    }
+
+    // PHARMACIST & INVENTORY bisa akses jika diberi izin manual reports:financial:view
+    expect(canAccessRoute("PHARMACIST", "/store/audit", ["reports:financial:view"]).allowed).toBe(true);
+    expect(canAccessRoute("INVENTORY", "/store/audit", ["reports:financial:view"]).allowed).toBe(true);
+
+    // FINANCE dapat membaca seluruh data pendukung /store/audit tanpa 403
+    expect(canAccessApi("FINANCE", "/sales", "GET").allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/shifts", "GET").allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/finance/cashflow", "GET").allowed).toBe(true);
+    expect(canAccessApi("FINANCE", "/inventory/opname", "GET").allowed).toBe(true);
+
+    // FINANCE tetap DITOLAK melakukan mutasi/adjust opname tanpa izin khusus
+    expect(canAccessApi("FINANCE", "/inventory/opname", "POST").allowed).toBe(false);
+    expect(canAccessApi("FINANCE", "/inventory/opname/doc-1/approve", "POST").allowed).toBe(false);
+  });
 });

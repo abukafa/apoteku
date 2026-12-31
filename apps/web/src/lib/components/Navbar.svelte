@@ -189,19 +189,6 @@
 
   <!-- RIGHT: PWA Install, Notification, Profile, Date/Time -->
   <div class="flex items-center gap-2.5 sm:gap-3.5">
-    {#if pwaInstallStore.canInstall}
-      <button
-        type="button"
-        disabled={pwaInstallStore.isPrompting}
-        onclick={() => pwaInstallStore.promptInstall()}
-        class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
-        title="Install Aplikasi Apoteku ke Perangkat"
-      >
-        <Download class="w-3.5 h-3.5" />
-        <span class="hidden sm:inline">{pwaInstallStore.isPrompting ? "Memasang..." : "Install App"}</span>
-      </button>
-    {/if}
-
     <!-- Notification Bell Dropdown -->
     <div class="relative">
       <button

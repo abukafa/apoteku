@@ -326,6 +326,8 @@ export const PUBLIC_API_PREFIXES = [
   "/health",
   "/swagger",
   "/auth",
+  "/tenant/manifest.webmanifest",
+  "/tenant/pwa-icon",
   "/media/stream",
   "/uploads",
   "/console/billing/webhook",

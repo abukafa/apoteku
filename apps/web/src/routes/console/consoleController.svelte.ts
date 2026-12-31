@@ -1,7 +1,7 @@
 import { api } from "$lib/services/api";
 import { alertStore } from "$lib/stores/alertStore.svelte";
 import { authStore } from "$lib/stores/authStore.svelte";
-import { parseHostContext } from "@apoteku/core";
+import { buildTenantSubdomainUrl, parseHostContext } from "@apoteku/core";
 import type {
   ConsoleInvoice,
   ConsoleOverviewKpis,
@@ -152,11 +152,12 @@ export class ConsoleController {
       if (res?.success && res.data?.handoffCode) {
         const hostCtx = parseHostContext(window.location.host);
         const sub = res.data.targetSubdomain;
+        const targetPath = `/store?handoff=${encodeURIComponent(res.data.handoffCode)}&support_mode=1`;
         const targetUrl =
           hostCtx.rootDomain === "localhost"
-            ? `${window.location.origin}/store?handoff=${encodeURIComponent(res.data.handoffCode)}&support_mode=1`
-            : `${hostCtx.protocol}//${sub}.${hostCtx.rootDomain}/store?handoff=${encodeURIComponent(res.data.handoffCode)}&support_mode=1`;
-        window.open(targetUrl, "_blank", "noopener");
+            ? `${window.location.origin}${targetPath}`
+            : buildTenantSubdomainUrl(sub, targetPath, window.location.href);
+        window.open(targetUrl, "_blank", "noopener,noreferrer");
       } else {
         alertStore.danger("Gagal masuk Support Mode", res?.error || "Tidak dapat membuat sesi handoff");
       }

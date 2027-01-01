@@ -7,6 +7,55 @@ import {
   resolveActorUserIdForTenant
 } from "../auth/tenant-scope.js";
 
+export function computeApprovedOpnameBalance(params: {
+  currentTotal: number;
+  currentUnbatched: number;
+  diffQty: number;
+  actualQty: number;
+  hasExistingBranchStock: boolean;
+  sumBatchesPrev: number;
+  currentBatchQty: number | null;
+}) {
+  const {
+    currentTotal,
+    currentUnbatched,
+    diffQty,
+    actualQty,
+    hasExistingBranchStock,
+    sumBatchesPrev,
+    currentBatchQty
+  } = params;
+
+  const newTotal = hasExistingBranchStock
+    ? Math.max(0, currentTotal + diffQty)
+    : Math.max(0, actualQty);
+
+  const { newUnbatched, reconciledOffset } = hasExistingBranchStock
+    ? resolveUnbatchedAfterPhysicalAdjust(currentUnbatched, currentTotal, newTotal)
+    : { newUnbatched: 0, reconciledOffset: 0 };
+
+  const silentUnbatchedDrift = hasExistingBranchStock
+    ? Math.max(0, sumBatchesPrev - currentUnbatched - currentTotal)
+    : 0;
+
+  let newBatchQty: number | null = null;
+  if (currentBatchQty !== null) {
+    const absorbedDrift = Math.min(currentBatchQty, silentUnbatchedDrift);
+    newBatchQty = Math.max(0, currentBatchQty - absorbedDrift + diffQty - reconciledOffset);
+  }
+
+  const insertedBatchQty = Math.max(0, actualQty - reconciledOffset);
+
+  return {
+    newTotal,
+    newUnbatched,
+    reconciledOffset,
+    silentUnbatchedDrift,
+    newBatchQty,
+    insertedBatchQty
+  };
+}
+
 /**
  * Menyetujui dokumen SO Kilat menggunakan Delta Reconciliation agar stok mutasi pasca-hitung tetap akurat.
  */
@@ -101,38 +150,44 @@ export async function approveOpnameDocument(params: {
             )
           );
         const sumBatchesPrev = Number(batchSumBefore?.sumBatches || 0);
-        const silentUnbatchedDrift = existingBranchStock
-          ? Math.max(0, sumBatchesPrev - currentUnbatched - currentTotal)
-          : 0;
+
+        const existingBatchStock = item.batchId
+          ? (
+              await tx
+                .select({ id: schema.branchBatchStocks.id, qty: schema.branchBatchStocks.qtyBase })
+                .from(schema.branchBatchStocks)
+                .where(
+                  and(
+                    eq(schema.branchBatchStocks.branchId, adjustment.branchId),
+                    eq(schema.branchBatchStocks.locationId, adjustment.locationId),
+                    eq(schema.branchBatchStocks.productId, item.productId),
+                    eq(schema.branchBatchStocks.batchId, item.batchId)
+                  )
+                )
+                .limit(1)
+            )[0]
+          : undefined;
+
+        const computed = computeApprovedOpnameBalance({
+          currentTotal,
+          currentUnbatched,
+          diffQty,
+          actualQty: Number(item.actualQtyBase || 0),
+          hasExistingBranchStock: Boolean(existingBranchStock),
+          sumBatchesPrev,
+          currentBatchQty: existingBatchStock ? Number(existingBatchStock.qty || 0) : null
+        });
 
         if (item.batchId) {
-          const [existingBatchStock] = await tx
-            .select({ id: schema.branchBatchStocks.id, qty: schema.branchBatchStocks.qtyBase })
-            .from(schema.branchBatchStocks)
-            .where(
-              and(
-                eq(schema.branchBatchStocks.branchId, adjustment.branchId),
-                eq(schema.branchBatchStocks.locationId, adjustment.locationId),
-                eq(schema.branchBatchStocks.productId, item.productId),
-                eq(schema.branchBatchStocks.batchId, item.batchId)
-              )
-            )
-            .limit(1);
-
-          if (existingBatchStock) {
-            const currentBatchQty = Number(existingBatchStock.qty || 0);
-            const absorbedDrift = Math.min(currentBatchQty, silentUnbatchedDrift);
-            const newBatchQty = Math.max(0, currentBatchQty - absorbedDrift + diffQty);
-
+          if (existingBatchStock && computed.newBatchQty !== null) {
             await tx
               .update(schema.branchBatchStocks)
               .set({
-                qtyBase: String(newBatchQty),
+                qtyBase: String(computed.newBatchQty),
                 updatedAt: now
               })
               .where(eq(schema.branchBatchStocks.id, existingBatchStock.id));
           } else {
-            const actualQty = Math.max(0, Number(item.actualQtyBase || 0));
             await tx.insert(schema.branchBatchStocks).values({
               id: crypto.randomUUID(),
               tenantId: adjustment.tenantId,
@@ -140,7 +195,7 @@ export async function approveOpnameDocument(params: {
               locationId: adjustment.locationId,
               productId: item.productId,
               batchId: item.batchId,
-              qtyBase: String(actualQty),
+              qtyBase: String(computed.insertedBatchQty),
               buyPrice: String(costPerUnit),
               updatedAt: now
             });
@@ -148,8 +203,8 @@ export async function approveOpnameDocument(params: {
         }
 
         if (existingBranchStock) {
-          let newTotal = Math.max(0, currentTotal + diffQty);
-          if (item.batchId && silentUnbatchedDrift > 0) {
+          let newTotal = computed.newTotal;
+          if (item.batchId && computed.silentUnbatchedDrift > 0) {
             const [batchSumAfter] = await tx
               .select({
                 sumBatches: sql<number>`COALESCE(SUM(CAST(${schema.branchBatchStocks.qtyBase} AS numeric)), 0)`
@@ -163,25 +218,23 @@ export async function approveOpnameDocument(params: {
               );
             newTotal = Math.max(0, Number(batchSumAfter?.sumBatches || 0));
           }
-          const { newUnbatched } = resolveUnbatchedAfterPhysicalAdjust(currentUnbatched, currentTotal, newTotal);
 
           await tx
             .update(schema.branchStocks)
             .set({
               totalQtyBase: String(newTotal),
-              unbatchedQtyBase: String(newUnbatched),
+              unbatchedQtyBase: String(computed.newUnbatched),
               updatedAt: now
             })
             .where(eq(schema.branchStocks.id, existingBranchStock.id));
         } else {
-          const actualQty = Math.max(0, Number(item.actualQtyBase || 0));
           await tx.insert(schema.branchStocks).values({
             id: crypto.randomUUID(),
             tenantId: adjustment.tenantId,
             branchId: adjustment.branchId,
             locationId: adjustment.locationId,
             productId: item.productId,
-            totalQtyBase: String(actualQty),
+            totalQtyBase: String(computed.newTotal),
             unbatchedQtyBase: "0",
             updatedAt: now
           });

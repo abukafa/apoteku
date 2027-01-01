@@ -623,8 +623,12 @@ export const api = {
     async getBranches() {
       return await apiFetch<any>("/api/branches");
     },
-    async getProducts() {
-      return await apiFetch<any>("/api/products");
+    async getProducts(params?: { q?: string; limit?: number }) {
+      const qs = new URLSearchParams();
+      if (params?.q?.trim()) qs.set("q", params.q.trim());
+      if (params?.limit) qs.set("limit", String(params.limit));
+      const queryStr = qs.toString();
+      return await apiFetch<any>(`/api/products${queryStr ? `?${queryStr}` : ""}`);
     },
     async getPurchaseById(id: string) {
       return await apiFetch<any>(`/api/purchases/${id}`);

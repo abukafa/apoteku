@@ -1,30 +1,64 @@
 import { db, schema } from "@apoteku/db";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { emitPosCatalogStockChange } from "../pos/pos-realtime.js";
 import { requireTenantId, resolveBranchInTenant } from "../auth/tenant-scope.js";
 import { createErpRouter } from "./erp-context.js";
 import { ProductUnitValidationError, normalizeProductUnitsInput } from "./erp-product-units.js";
 
 export const erpProductsRoutes = createErpRouter()
-  // 1C. LIST PRODUK DENGAN SATUAN & HARGA
-  .get("/products", async ({ tenantId }: any) => {
+  // 1C. LIST PRODUK DENGAN SATUAN & HARGA (Mendukung server-side search ?q=...&limit=...)
+  .get("/products", async ({ tenantId, query }: any) => {
     try {
       const activeTenantId = requireTenantId(tenantId, "list produk");
+      const rawQ = String(query?.q || "").trim();
+      const words = rawQ ? rawQ.split(/\s+/).filter(Boolean).slice(0, 6) : [];
+      const defaultLimit = words.length > 0 ? 60 : 5000;
+      const parsedLimit = Number(query?.limit);
+      const effectiveLimit =
+        Number.isFinite(parsedLimit) && parsedLimit > 0
+          ? Math.min(Math.floor(parsedLimit), words.length > 0 ? 200 : 15000)
+          : defaultLimit;
+
+      const conditions = [
+        eq(schema.products.tenantId, activeTenantId),
+        eq(schema.products.isActive, true)
+      ];
+
+      for (const word of words) {
+        const pattern = `%${word}%`;
+        conditions.push(
+          or(
+            ilike(schema.products.name, pattern),
+            ilike(schema.products.sku, pattern),
+            ilike(schema.products.barcode, pattern),
+            ilike(schema.products.activeSubstance, pattern)
+          )!
+        );
+      }
+
       const prods = await db
         .select()
         .from(schema.products)
-        .where(and(eq(schema.products.tenantId, activeTenantId), eq(schema.products.isActive, true)))
+        .where(and(...conditions))
         .orderBy(schema.products.name)
-        .limit(5000);
+        .limit(effectiveLimit);
 
       const prodIds = prods.map((p) => p.id);
       const unitsMap = new Map<string, any[]>();
+      const priceMap = new Map<string, number>();
 
       if (prodIds.length > 0) {
-        const units = await db
-          .select()
-          .from(schema.productUnits)
-          .where(and(eq(schema.productUnits.tenantId, activeTenantId), inArray(schema.productUnits.productId, prodIds)));
+        const [units, latestPrices] = await Promise.all([
+          db
+            .select()
+            .from(schema.productUnits)
+            .where(and(eq(schema.productUnits.tenantId, activeTenantId), inArray(schema.productUnits.productId, prodIds))),
+          db
+            .select({ productId: schema.branchBatchStocks.productId, buyPrice: schema.branchBatchStocks.buyPrice })
+            .from(schema.branchBatchStocks)
+            .where(and(eq(schema.branchBatchStocks.tenantId, activeTenantId), inArray(schema.branchBatchStocks.productId, prodIds)))
+            .orderBy(desc(schema.branchBatchStocks.updatedAt))
+        ]);
 
         for (const u of units) {
           const list = unitsMap.get(u.productId) || [];
@@ -44,18 +78,11 @@ export const erpProductsRoutes = createErpRouter()
           });
           unitsMap.set(u.productId, list);
         }
-      }
 
-      const latestPrices = await db
-        .select({ productId: schema.branchBatchStocks.productId, buyPrice: schema.branchBatchStocks.buyPrice })
-        .from(schema.branchBatchStocks)
-        .where(eq(schema.branchBatchStocks.tenantId, activeTenantId))
-        .orderBy(desc(schema.branchBatchStocks.updatedAt));
-
-      const priceMap = new Map<string, number>();
-      for (const lp of latestPrices) {
-        const bp = Number(lp.buyPrice || 0);
-        if (!priceMap.has(lp.productId) && bp > 0) priceMap.set(lp.productId, bp);
+        for (const lp of latestPrices) {
+          const bp = Number(lp.buyPrice || 0);
+          if (!priceMap.has(lp.productId) && bp > 0) priceMap.set(lp.productId, bp);
+        }
       }
 
       return {

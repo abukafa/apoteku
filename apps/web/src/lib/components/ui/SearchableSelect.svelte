@@ -17,6 +17,9 @@
     align?: "left" | "right";
     minMenuWidth?: number;
     maxRenderedOptions?: number;
+    onsearch?: (query: string) => void | Promise<void>;
+    loading?: boolean;
+    debounceMs?: number;
     disabled?: boolean;
     class?: string;
     onchange?: (value: any) => void;
@@ -35,6 +38,9 @@
     align = "left",
     minMenuWidth = 280,
     maxRenderedOptions = 50,
+    onsearch,
+    loading = false,
+    debounceMs = 250,
     disabled = false,
     class: className = "",
     onchange
@@ -43,6 +49,7 @@
   let isOpen = $state(false);
   let searchQuery = $state("");
   let highlightedIndex = $state(0);
+  let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   let triggerEl = $state<HTMLButtonElement | null>(null);
   let menuEl = $state<HTMLDivElement | null>(null);
   let searchInputEl = $state<HTMLInputElement | null>(null);
@@ -117,10 +124,21 @@
     });
   }
 
+  function handleSearchInput() {
+    highlightedIndex = 0;
+    if (!onsearch) return;
+    if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+    const q = searchQuery;
+    searchDebounceTimer = setTimeout(() => {
+      onsearch(q);
+    }, debounceMs);
+  }
+
   async function openMenu() {
     if (disabled) return;
     isOpen = true;
     searchQuery = "";
+    onsearch?.("");
     const idx = normalizedOptions.findIndex((o) => o.value === value);
     highlightedIndex = idx >= 0 ? idx : 0;
     updatePosition();
@@ -268,7 +286,7 @@
             bind:this={searchInputEl}
             type="text"
             bind:value={searchQuery}
-            oninput={() => (highlightedIndex = 0)}
+            oninput={handleSearchInput}
             onkeydown={handleKeydown}
             placeholder={searchPlaceholder}
             class="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-200 rounded-xl text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#1d63d8] focus:ring-2 focus:ring-blue-500/20"
@@ -279,6 +297,8 @@
               onclick={() => {
                 searchQuery = "";
                 highlightedIndex = 0;
+                if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+                onsearch?.("");
                 searchInputEl?.focus();
               }}
               class="absolute right-2 p-0.5 text-slate-400 hover:text-slate-600 rounded-md hover:bg-slate-100"
@@ -290,9 +310,13 @@
         </div>
         <div class="flex items-center justify-between px-1 pt-1.5 text-[10px] text-slate-400 font-medium">
           <span>
-            Menampilkan {visibleOptions.length} dari {filteredOptions.length} hasil
-            {#if filteredOptions.length !== normalizedOptions.length}
-              (total {normalizedOptions.length})
+            {#if loading}
+              <span class="text-[#1d63d8] font-semibold">Mencari di server...</span>
+            {:else}
+              Menampilkan {visibleOptions.length} dari {filteredOptions.length} hasil
+              {#if filteredOptions.length !== normalizedOptions.length}
+                (total {normalizedOptions.length})
+              {/if}
             {/if}
           </span>
           <span class="font-mono text-[9px]">↑↓ Pilih • Enter</span>

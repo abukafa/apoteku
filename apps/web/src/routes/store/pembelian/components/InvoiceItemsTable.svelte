@@ -17,6 +17,7 @@
     calculateGrossBuyPriceFromNet
   } from "@apoteku/core";
   import { getSpCandidateUnits, resolvePurchaseUnitMeta } from "../utils";
+  import { buildPurchaseProductOption, createPembelianProductSearch } from "../remoteProductSearch.svelte";
   import type { InvoiceItemRow } from "../types";
 
   let {
@@ -29,8 +30,10 @@
     poNumber?: string;
   } = $props();
 
+  const productSearch = createPembelianProductSearch(() => products);
+
   function resolveItemUnitMeta(productIdOrName: string, unitName?: string) {
-    const prod = products.find((p) => p.id === productIdOrName || p.name === productIdOrName);
+    const prod = productSearch.products.find((p) => p.id === productIdOrName || p.name === productIdOrName);
     return resolvePurchaseUnitMeta(prod, unitName);
   }
 
@@ -194,7 +197,7 @@
                   value={item.productName}
                   onchange={(val) => {
                     item.productName = val;
-                    const p = products.find((prod) => prod.name === val);
+                    const p = productSearch.resolveAndRemember(val);
                     if (p) {
                       item.productId = p.id;
                       const m = resolveItemUnitMeta(p.id);
@@ -210,17 +213,12 @@
                       item.updateCatalogHnaTouched = false;
                     }
                   }}
+                  onsearch={(q) => productSearch.search(q)}
+                  loading={productSearch.isSearching}
                   variant="default"
                   size="sm"
-                  searchPlaceholder="Cari nama obat..."
-                  options={products.map((p) => {
-                    const invMeta = resolvePurchaseUnitMeta(p);
-                    return {
-                      value: p.name,
-                      label: p.name,
-                      sublabel: `Beli: ${invMeta.unit} (${invMeta.factor} ${p.baseUnit}) • HNA: ${formatRupiah(invMeta.buyPrice)}`
-                    };
-                  })}
+                  searchPlaceholder="Cari nama obat, SKU, atau barcode..."
+                  options={productSearch.products.map(buildPurchaseProductOption)}
                 />
               {/if}
             </td>

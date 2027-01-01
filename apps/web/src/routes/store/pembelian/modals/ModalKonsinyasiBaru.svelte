@@ -5,6 +5,7 @@
   import { alertStore } from "$lib/stores/alertStore.svelte";
   import { authStore } from "$lib/stores/authStore.svelte";
   import { formatRupiah } from "@apoteku/core";
+  import { createPembelianProductSearch } from "../remoteProductSearch.svelte";
   import type { PurchaseOrderRecord, KsnItemRow } from "../types";
   import { Truck, X, Plus, Trash2 } from "lucide-svelte";
   import Select from "$lib/components/ui/Select.svelte";
@@ -47,8 +48,9 @@
     [...suppliers].sort((a, b) => Number(Boolean(b.isConsignment)) - Number(Boolean(a.isConsignment)))
   );
 
+  const productSearch = createPembelianProductSearch(() => products);
   let sortedProductsForKsn = $derived(
-    [...products].sort((a, b) => Number(Boolean(b.isConsignment)) - Number(Boolean(a.isConsignment)))
+    [...productSearch.products].sort((a, b) => Number(Boolean(b.isConsignment)) - Number(Boolean(a.isConsignment)))
   );
 
   $effect(() => {
@@ -358,7 +360,7 @@
                         value={kItem.productName}
                         onchange={(val) => {
                           kItem.productName = val;
-                          const p = products.find((prod) => prod.name === val);
+                          const p = productSearch.resolveAndRemember(val);
                           if (p) {
                             kItem.productId = p.id;
                             const u0 = p.units?.[0];
@@ -369,13 +371,15 @@
                             kItem.sellingPrice = Math.round(buy * 1.3);
                           }
                         }}
+                        onsearch={(q) => productSearch.search(q)}
+                        loading={productSearch.isSearching}
                         variant="default"
                         size="sm"
-                        searchPlaceholder="Cari produk..."
+                        searchPlaceholder="Cari nama obat, SKU, atau barcode..."
                         options={sortedProductsForKsn.map((p) => ({
                           value: p.name,
                           label: p.name,
-                          sublabel: `${p.isConsignment ? "[Konsinyasi] • " : ""}${p.baseUnit} • Est. Beli: ${formatRupiah(p.buyPrice || 0)}`
+                          sublabel: `${p.isConsignment ? "[Konsinyasi] • " : ""}${p.sku ? `SKU: ${p.sku} • ` : ""}${p.baseUnit} • Est. Beli: ${formatRupiah(p.buyPrice || 0)}`
                         }))}
                       />
                     </td>

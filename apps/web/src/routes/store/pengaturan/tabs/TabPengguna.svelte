@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Plus, ShieldCheck, Trash2, Users } from "lucide-svelte";
+  import { Building2, Plus, ShieldCheck, Trash2, Users } from "lucide-svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import DataTable from "$lib/components/ui/DataTable.svelte";
@@ -94,8 +94,18 @@
               </span>
             {/if}
           </td>
-          <td class="py-3.5 px-4 text-slate-600 font-semibold max-w-[180px]">
-            {#if ctrl.canManageUsers && ctrl.branches.length > 0 && u.role !== "SUPERADMIN"}
+          <td class="py-3.5 px-4 text-slate-600 font-semibold max-w-[200px]">
+            {#if u.branchAssignmentMode === "MULTI" || (Array.isArray(u.allowedBranchIds) && u.allowedBranchIds.length >= 2)}
+              <button
+                type="button"
+                onclick={() => ctrl.canManageUsers && ctrl.openUserBranchesModal(u)}
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold hover:bg-indigo-100 cursor-pointer"
+                title="Klik untuk ubah penugasan multi-cabang"
+              >
+                <Building2 class="w-3 h-3 shrink-0" />
+                <span class="truncate">{u.branchName}</span>
+              </button>
+            {:else if ctrl.canManageUsers && ctrl.branches.length > 0 && u.role !== "SUPERADMIN"}
               <Select
                 size="sm"
                 minMenuWidth={230}
@@ -128,6 +138,17 @@
               >
                 Reset Password
               </button>
+              {#if ctrl.canManageUsers && u.role !== "SUPERADMIN"}
+                <button
+                  type="button"
+                  onclick={() => ctrl.openUserBranchesModal(u)}
+                  class="px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50/50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1"
+                  title="Atur Penugasan 1 Cabang / Multi-Cabang / Semua Cabang"
+                >
+                  <Building2 class="w-3.5 h-3.5" />
+                  <span>Cabang</span>
+                </button>
+              {/if}
               <button
                 type="button"
                 onclick={() => ctrl.openPermissionsModal(u)}

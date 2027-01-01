@@ -6,7 +6,7 @@ import {
   resolveTenantSubdomainSlug
 } from "./tenant-host.js";
 import { db, schema } from "@apoteku/db";
-import { asc, eq, or, and, sql } from "drizzle-orm";
+import { asc, eq, or, and, sql, inArray } from "drizzle-orm";
 import {
   getRolePermissionOverrides,
   getTrialRemainingInfo,
@@ -14,6 +14,7 @@ import {
   type UserRole
 } from "@apoteku/core";
 import { ensureRbacOverridesLoaded } from "../../middleware/rbac.guard.js";
+import { getUserAllowedBranches } from "./user-branches.helper.js";
 
 export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
   // 1. AUTH LOGIN (Username / Self-Domain Email + Password / PIN)
@@ -127,8 +128,10 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
           return { success: false, error: "Password atau PIN yang dimasukkan salah" };
         }
 
-        // Resolve active branch (gunakan branchId pilihan saat login jika valid, atau default user/cabang penugasan)
-        const isAllAssigned = !user.branchId || user.branchId === "ALL";
+        // Resolve active branch (mendukung user 1-cabang, multi-cabang spesifik, dan ALL)
+        const allowedBranches = await getUserAllowedBranches(user.id);
+        const isMultiSpecific = allowedBranches.length >= 2;
+        const isAllAssigned = !isMultiSpecific && (!user.branchId || user.branchId === "ALL");
         let activeBranchId = isAllAssigned ? "ALL" : user.branchId;
         let activeBranchName =
           user.role === "SUPERADMIN"
@@ -138,7 +141,75 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
               : (user.branchName || "Apotek Hafidz Farma");
         let activeBranchCode = isAllAssigned ? "ALL" : (user.branchCode || "PUSAT");
 
-        if (isAllAssigned && body.branchId && body.branchId !== "1" && body.branchId !== "ALL" && user.tenantId) {
+        if (isMultiSpecific) {
+          const requestedBranch = (body.branchId || "").trim();
+          const matchedAllowed = requestedBranch
+            ? allowedBranches.find((b) => b.id === requestedBranch)
+            : undefined;
+
+          if (!matchedAllowed) {
+            const openShifts = user.tenantId
+              ? await db
+                  .select({
+                    branchId: schema.cashierShifts.branchId,
+                    userId: schema.cashierShifts.userId,
+                    shiftNumber: schema.cashierShifts.shiftNumber,
+                    cashierName: schema.users.fullName
+                  })
+                  .from(schema.cashierShifts)
+                  .leftJoin(schema.users, eq(schema.cashierShifts.userId, schema.users.id))
+                  .where(
+                    and(
+                      eq(schema.cashierShifts.tenantId, user.tenantId),
+                      eq(schema.cashierShifts.isOpen, true),
+                      inArray(
+                        schema.cashierShifts.branchId,
+                        allowedBranches.map((b) => b.id)
+                      )
+                    )
+                  )
+              : [];
+
+            const openByBranch = new Map<string, { shiftNumber: number; cashierName: string; isMine: boolean }>();
+            for (const sh of openShifts) {
+              if (!openByBranch.has(sh.branchId) || sh.userId === user.id) {
+                openByBranch.set(sh.branchId, {
+                  shiftNumber: sh.shiftNumber,
+                  cashierName: sh.cashierName || "Kasir",
+                  isMine: sh.userId === user.id
+                });
+              }
+            }
+
+            return {
+              success: true,
+              requiresBranchSelection: true,
+              message: `Silakan pilih cabang penugasan untuk ${user.fullName}`,
+              data: {
+                userPreview: {
+                  fullName: user.fullName,
+                  role: user.role
+                },
+                branches: allowedBranches.map((b) => {
+                  const openInfo = openByBranch.get(b.id);
+                  return {
+                    id: b.id,
+                    code: b.code,
+                    name: b.name,
+                    isDefault: b.isDefault,
+                    hasOpenShift: Boolean(openInfo),
+                    openShiftByMe: Boolean(openInfo?.isMine),
+                    openShiftCashierName: openInfo?.cashierName || null
+                  };
+                })
+              }
+            };
+          }
+
+          activeBranchId = matchedAllowed.id;
+          activeBranchName = matchedAllowed.name;
+          activeBranchCode = matchedAllowed.code;
+        } else if (isAllAssigned && body.branchId && body.branchId !== "1" && body.branchId !== "ALL" && user.tenantId) {
           const [selectedBranch] = await db
             .select({
               id: schema.branches.id,
@@ -196,7 +267,8 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
               id: user.id,
               tenantId: user.tenantId,
               branchId: activeBranchId,
-              assignedBranchId: isAllAssigned ? "ALL" : user.branchId,
+              assignedBranchId: isMultiSpecific ? activeBranchId : isAllAssigned ? "ALL" : user.branchId,
+              allowedBranchIds: isMultiSpecific ? allowedBranches.map((b) => b.id) : undefined,
               branchName: activeBranchName,
               branchCode: activeBranchCode,
               username: user.username,
@@ -299,12 +371,19 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
         }
 
         const effectiveTenantId = tokenData.tenantId || user.tenantId;
-        const isAllAssigned = !user.branchId || user.branchId === "ALL";
+        const allowedBranches = await getUserAllowedBranches(user.id);
+        const isMultiSpecific = allowedBranches.length >= 2;
+        const isAllAssigned = !isMultiSpecific && (!user.branchId || user.branchId === "ALL");
         let activeBranchId = tokenData.activeBranchId || (isAllAssigned ? "ALL" : user.branchId);
         let activeBranchName = isAllAssigned ? "Semua Cabang" : (user.branchName || "Cabang Utama");
         let activeBranchCode = isAllAssigned ? "ALL" : (user.branchCode || "PUSAT");
 
-        if (activeBranchId && activeBranchId !== "ALL" && activeBranchId !== user.branchId && effectiveTenantId) {
+        if (isMultiSpecific) {
+          const matched = allowedBranches.find((b) => b.id === activeBranchId) || allowedBranches[0];
+          activeBranchId = matched.id;
+          activeBranchName = matched.name;
+          activeBranchCode = matched.code;
+        } else if (activeBranchId && activeBranchId !== "ALL" && activeBranchId !== user.branchId && effectiveTenantId) {
           const [br] = await db
             .select({ id: schema.branches.id, name: schema.branches.name, code: schema.branches.code })
             .from(schema.branches)
@@ -330,7 +409,8 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
               id: user.id,
               tenantId: effectiveTenantId,
               branchId: activeBranchId,
-              assignedBranchId: isAllAssigned ? "ALL" : user.branchId,
+              assignedBranchId: isMultiSpecific ? activeBranchId : isAllAssigned ? "ALL" : user.branchId,
+              allowedBranchIds: isMultiSpecific ? allowedBranches.map((b) => b.id) : undefined,
               branchName: activeBranchName,
               branchCode: activeBranchCode,
               username: user.username,

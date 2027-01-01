@@ -54,6 +54,7 @@ export interface ActiveUser {
   tenantId: string;
   branchId: string;
   assignedBranchId?: string;
+  allowedBranchIds?: string[];
   branchName: string;
   pin?: string;
   avatarUrl?: string;
@@ -424,6 +425,7 @@ export class AuthState {
       tenantId: u.tenantId || tenantStore.current.id || "",
       branchId: u.branchId || (isAll ? "ALL" : "1"),
       assignedBranchId: assignedBranch,
+      allowedBranchIds: Array.isArray(u.allowedBranchIds) ? u.allowedBranchIds : undefined,
       branchName: u.branchName || (isAll ? "Semua Cabang" : "Cabang Utama"),
       pin: u.pin || fallbackPin,
       avatarUrl: u.avatarUrl,
@@ -439,7 +441,23 @@ export class AuthState {
     secret: string,
     branchId?: string,
     redirectPath?: string
-  ): Promise<{ success: boolean; error?: string; redirectUrl?: string; fullName?: string }> {
+  ): Promise<{
+    success: boolean;
+    error?: string;
+    redirectUrl?: string;
+    fullName?: string;
+    requiresBranchSelection?: boolean;
+    availableBranches?: Array<{
+      id: string;
+      code: string;
+      name: string;
+      isDefault?: boolean;
+      hasOpenShift?: boolean;
+      openShiftByMe?: boolean;
+      openShiftCashierName?: string | null;
+    }>;
+    userPreview?: { fullName?: string; role?: string };
+  }> {
     try {
       const res = await api.auth.login({
         identifier: identifier.trim(),
@@ -447,6 +465,14 @@ export class AuthState {
         pin: secret.trim(),
         branchId
       });
+      if (res?.success && res.requiresBranchSelection && Array.isArray(res.data?.branches)) {
+        return {
+          success: false,
+          requiresBranchSelection: true,
+          availableBranches: res.data.branches,
+          userPreview: res.data.userPreview
+        };
+      }
       if (res?.success && res.data?.user) {
         syncRbacOverrides((res.data as any).rbacOverrides);
         const u = res.data.user;

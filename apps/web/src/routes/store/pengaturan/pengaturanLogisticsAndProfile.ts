@@ -63,6 +63,8 @@ export async function createUserAction(
     role: string;
     password: string;
     branchId: string;
+    branchMode?: "ALL" | "SINGLE" | "MULTI";
+    allowedBranchIds?: string[];
   },
   branches: any[]
 ): Promise<{ ok: true; createdUser: any } | { ok: false; error: string }> {
@@ -73,7 +75,26 @@ export async function createUserAction(
     return { ok: false, error: "Password minimal harus 6 karakter." };
   }
 
-  const targetBranch = !form.branchId || form.branchId === "ALL" ? undefined : form.branchId;
+  const mode = form.branchMode || (form.branchId === "ALL" ? "ALL" : "SINGLE");
+  const cleanAllowed =
+    mode === "MULTI" && Array.isArray(form.allowedBranchIds)
+      ? Array.from(new Set(form.allowedBranchIds.map((x) => x.trim()).filter(Boolean)))
+      : [];
+
+  if (mode === "MULTI" && cleanAllowed.length < 2) {
+    return { ok: false, error: "Mode Beberapa Cabang Tertentu wajib memilih minimal 2 cabang." };
+  }
+  if (mode === "SINGLE" && (!form.branchId || form.branchId === "ALL")) {
+    return { ok: false, error: "Mode Satu Cabang wajib memilih salah satu cabang." };
+  }
+
+  const targetBranch =
+    mode === "ALL"
+      ? undefined
+      : mode === "MULTI"
+        ? (form.branchId && cleanAllowed.includes(form.branchId) ? form.branchId : cleanAllowed[0])
+        : form.branchId;
+
   const res = await api.users.create({
     fullName: form.fullName.trim(),
     username: form.username.trim().toLowerCase(),
@@ -81,7 +102,8 @@ export async function createUserAction(
     phone: form.phone.trim() || undefined,
     role: form.role,
     password: form.password.trim(),
-    branchId: targetBranch
+    branchId: targetBranch,
+    allowedBranchIds: mode === "MULTI" ? cleanAllowed : []
   });
 
   if (!res.success) {
@@ -89,13 +111,22 @@ export async function createUserAction(
   }
 
   const branchObj = targetBranch ? branches.find((b) => b.id === targetBranch) : null;
+  const fallbackMultiCodes = cleanAllowed
+    .map((id) => branches.find((b) => b.id === id)?.code)
+    .filter(Boolean);
   return {
     ok: true,
     createdUser: {
       ...res.data,
       branchId: targetBranch || "ALL",
       assignedBranchId: targetBranch || "ALL",
-      branchName: branchObj?.name || "Semua Cabang"
+      allowedBranchIds: mode === "MULTI" ? cleanAllowed : [],
+      allowedBranchCodes: mode === "MULTI" ? (res.data?.allowedBranchCodes || fallbackMultiCodes) : [],
+      branchAssignmentMode: mode,
+      branchName:
+        mode === "MULTI"
+          ? (res.data?.branchName || `${cleanAllowed.length} Cabang (${fallbackMultiCodes.join(", ")})`)
+          : branchObj?.name || "Semua Cabang"
     }
   };
 }

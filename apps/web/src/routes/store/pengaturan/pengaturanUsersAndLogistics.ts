@@ -130,7 +130,15 @@ export async function updateUserBranchAction(
 
   const updatedUsers = users.map((u) =>
     u.id === userId
-      ? { ...u, branchId: normalizedBranchId, assignedBranchId: normalizedBranchId, branchName }
+      ? {
+          ...u,
+          branchId: normalizedBranchId,
+          assignedBranchId: normalizedBranchId,
+          allowedBranchIds: [],
+          allowedBranchCodes: [],
+          branchAssignmentMode: normalizedBranchId === "ALL" ? "ALL" : "SINGLE",
+          branchName
+        }
       : u
   );
 
@@ -139,11 +147,75 @@ export async function updateUserBranchAction(
       ...authStore.user,
       branchId: normalizedBranchId,
       assignedBranchId: normalizedBranchId,
+      allowedBranchIds: undefined,
       branchName
     });
   }
 
   const msg = `Cabang penugasan berhasil diubah ke ${branchName}`;
+  alertStore.toast(msg, "success");
+  return { ok: true, users: updatedUsers, message: msg };
+}
+
+export async function saveUserBranchesAction(
+  userId: string,
+  mode: "ALL" | "SINGLE" | "MULTI",
+  singleBranchId: string,
+  allowedBranchIds: string[],
+  users: any[],
+  branches: any[]
+): Promise<{ ok: boolean; users: any[]; message?: string; error?: string }> {
+  const cleanAllowed = Array.from(new Set(allowedBranchIds.map((x) => x.trim()).filter(Boolean)));
+  if (mode === "MULTI" && cleanAllowed.length < 2) {
+    return { ok: false, users, error: "Pilih minimal 2 cabang untuk mode Beberapa Cabang Tertentu." };
+  }
+  if (mode === "SINGLE" && (!singleBranchId || singleBranchId === "ALL")) {
+    return { ok: false, users, error: "Pilih cabang penugasan." };
+  }
+
+  const branchIdToSend =
+    mode === "ALL"
+      ? null
+      : mode === "MULTI"
+        ? (singleBranchId && cleanAllowed.includes(singleBranchId) ? singleBranchId : cleanAllowed[0])
+        : singleBranchId;
+
+  const res = await api.users.update(userId, {
+    branchId: branchIdToSend as any,
+    allowedBranchIds: mode === "MULTI" ? cleanAllowed : []
+  });
+  if (!res.success) {
+    return { ok: false, users, error: res.error || "Gagal menyimpan penugasan cabang pengguna." };
+  }
+
+  const nextAllowed = mode === "MULTI" ? cleanAllowed : [];
+  const nextCodes = nextAllowed
+    .map((id) => branches.find((b) => b.id === id)?.code)
+    .filter(Boolean);
+  const singleBranchObj = branchIdToSend ? branches.find((b) => b.id === branchIdToSend) : null;
+  const branchName =
+    mode === "MULTI"
+      ? res.data?.branchName || `${cleanAllowed.length} Cabang (${nextCodes.join(", ")})`
+      : mode === "ALL"
+        ? "Semua Cabang"
+        : singleBranchObj?.name || res.data?.branchName || "Cabang Apotek";
+
+  const normalizedBranchId = branchIdToSend || "ALL";
+  const updatedUsers = users.map((u) =>
+    u.id === userId
+      ? {
+          ...u,
+          branchId: normalizedBranchId,
+          assignedBranchId: normalizedBranchId,
+          allowedBranchIds: nextAllowed,
+          allowedBranchCodes: nextCodes,
+          branchAssignmentMode: mode,
+          branchName
+        }
+      : u
+  );
+
+  const msg = `Penugasan cabang berhasil diperbarui (${branchName})`;
   alertStore.toast(msg, "success");
   return { ok: true, users: updatedUsers, message: msg };
 }

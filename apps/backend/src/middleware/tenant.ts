@@ -1,8 +1,9 @@
 import { Elysia } from "elysia";
 import { db, schema } from "@apoteku/db";
 import { eq } from "drizzle-orm";
-import { evaluateTenantOperationalAccess, isUuidString } from "@apoteku/core";
+import { evaluateTenantOperationalAccess, isUuidString, resolveSessionBranchId } from "@apoteku/core";
 import { resolveRequestTenantContext } from "../modules/auth/tenant-host.js";
+import { getUserAllowedBranchIds } from "../modules/auth/user-branches.helper.js";
 
 export interface TenantContext {
   tenantId: string;
@@ -186,14 +187,27 @@ export const tenantMiddleware = new Elysia({ name: "tenant-context" })
 
     const dbRole = String(dbUser.role || "GUEST").toUpperCase();
     const isPlatformSuperAdmin = dbRole === "SUPERADMIN";
-    const normalizedAssignedBranch =
-      dbUser.branchId && dbUser.branchId.trim().toUpperCase() !== "ALL"
-        ? dbUser.branchId.trim()
-        : null;
+    const allowedBranchIds = await getUserAllowedBranchIds(dbUser.id);
+    const rawHeaderBranch = (headers["x-branch-id"] as string | undefined)?.trim() || "";
+    const sessionBranch = resolveSessionBranchId({
+      userBranchId: dbUser.branchId,
+      allowedBranchIds,
+      requestedBranchId: rawHeaderBranch
+    });
+
+    if (!isPlatformSuperAdmin && !sessionBranch.allowed) {
+      set.status = 403;
+      return {
+        success: false,
+        error: "FORBIDDEN_BRANCH_SCOPE",
+        message: "Akses ditolak: Anda tidak berwenang mengakses cabang di luar penugasan Anda."
+      };
+    }
+
     tenant.userId = dbUser.id;
     tenant.role = dbRole;
     tenant.isSuperAdmin = isPlatformSuperAdmin;
-    tenant.assignedBranchId = normalizedAssignedBranch;
+    tenant.assignedBranchId = sessionBranch.mode === "ALL" ? null : sessionBranch.branchId;
 
     if (isPlatformSuperAdmin) {
       const targetTenant =
@@ -236,8 +250,8 @@ export const tenantMiddleware = new Elysia({ name: "tenant-context" })
     }
 
     tenant.tenantId = dbUser.tenantId;
-    if (dbUser.branchId && dbUser.branchId !== "ALL") {
-      tenant.branchId = dbUser.branchId;
+    if (sessionBranch.mode !== "ALL" && sessionBranch.branchId) {
+      tenant.branchId = sessionBranch.branchId;
     }
 
     const tenantStatus = await getTenantAccessStatus(dbUser.tenantId);

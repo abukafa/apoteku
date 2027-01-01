@@ -12,7 +12,9 @@
     ShieldAlert,
     Eye,
     EyeOff,
-    BookOpen
+    BookOpen,
+    Building2,
+    AlertTriangle
   } from "lucide-svelte";
   import { buildRootDomainUrl, parseHostContext, resolveSafeBillingRedirect } from "@apoteku/core";
   import { authStore } from "$lib/stores/authStore.svelte";
@@ -59,6 +61,20 @@
   let inputIdentifier = $state("");
   let inputPassword = $state("");
   let showLoginPassword = $state(false);
+  let pendingBranchSelection = $state(false);
+  let availableLoginBranches = $state<
+    Array<{
+      id: string;
+      code: string;
+      name: string;
+      isDefault?: boolean;
+      hasOpenShift?: boolean;
+      openShiftByMe?: boolean;
+      openShiftCashierName?: string | null;
+    }>
+  >([]);
+  let selectedLoginBranchId = $state("");
+  let loginUserPreview = $state<{ fullName?: string; role?: string } | null>(null);
 
   let branches = $state<any[]>([]);
   let authStatus = $state<{ userCount: number; isInitialized: boolean } | null>(null);
@@ -236,14 +252,29 @@
       return;
     }
 
+    if (pendingBranchSelection && !selectedLoginBranchId) {
+      errorMessage = "Silakan pilih salah satu cabang penugasan Anda.";
+      return;
+    }
+
     isSubmitting = true;
     try {
       const res = await authStore.loginWithApi(
         identifier,
         secret,
-        undefined,
+        pendingBranchSelection ? selectedLoginBranchId : undefined,
         safeRedirectTarget || undefined
       );
+
+      if (res.requiresBranchSelection && res.availableBranches && res.availableBranches.length > 0) {
+        isSubmitting = false;
+        pendingBranchSelection = true;
+        availableLoginBranches = res.availableBranches;
+        loginUserPreview = res.userPreview || null;
+        const def = res.availableBranches.find((b) => b.isDefault) || res.availableBranches[0];
+        selectedLoginBranchId = def.id;
+        return;
+      }
 
       if (res.success) {
         if (res.redirectUrl) {
@@ -451,6 +482,82 @@
       </div>
     {:else if mode === "login"}
       <form onsubmit={handleLogin} class="space-y-4">
+        {#if pendingBranchSelection}
+          {@const otherOpenShifts = availableLoginBranches.filter(
+            (b) => b.id !== selectedLoginBranchId && b.hasOpenShift
+          )}
+          <div class="rounded-2xl bg-blue-50/70 border border-blue-200 p-3 text-xs space-y-1">
+            <div class="font-bold text-slate-900 flex items-center gap-1.5">
+              <Building2 class="w-4 h-4 text-[#1d63d8]" />
+              <span>Pilih Cabang Bertugas</span>
+            </div>
+            <p class="text-[11px] text-slate-600">
+              Halo <strong>{loginUserPreview?.fullName || inputIdentifier}</strong>, akun Anda ditugaskan di {availableLoginBranches.length} cabang. Pilih cabang untuk sesi ini:
+            </p>
+          </div>
+
+          <div class="space-y-2">
+            {#each availableLoginBranches as br (br.id)}
+              <button
+                type="button"
+                onclick={() => (selectedLoginBranchId = br.id)}
+                class="w-full text-left p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between {selectedLoginBranchId === br.id
+                  ? 'border-[#1d63d8] bg-blue-50/70 ring-2 ring-[#1d63d8]/20'
+                  : 'border-slate-200 bg-slate-50 hover:bg-white'}"
+              >
+                <div>
+                  <div class="text-xs font-bold text-slate-900">
+                    <span class="font-mono text-[#1d63d8] mr-1">{br.code}</span>
+                    {br.name}
+                  </div>
+                  {#if br.hasOpenShift}
+                    <div class="text-[10px] text-amber-700 font-semibold mt-0.5">
+                      Shift aktif: {br.openShiftCashierName || "Kasir"}
+                    </div>
+                  {/if}
+                </div>
+                <span
+                  class="w-4 h-4 rounded-full border-2 flex items-center justify-center {selectedLoginBranchId === br.id
+                    ? 'border-[#1d63d8]'
+                    : 'border-slate-300'}"
+                >
+                  {#if selectedLoginBranchId === br.id}
+                    <span class="w-2 h-2 rounded-full bg-[#1d63d8]"></span>
+                  {/if}
+                </span>
+              </button>
+            {/each}
+          </div>
+
+          <div class="flex gap-2 pt-1">
+            <button
+              type="button"
+              onclick={() => {
+                pendingBranchSelection = false;
+                availableLoginBranches = [];
+                selectedLoginBranchId = "";
+                errorMessage = "";
+              }}
+              class="px-3.5 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 cursor-pointer flex items-center gap-1"
+            >
+              <ArrowLeft class="w-3.5 h-3.5" />
+              <span>Ganti Akun</span>
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting || !selectedLoginBranchId}
+              class="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 bg-[#1d63d8] hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-all shadow-md shadow-blue-600/25 cursor-pointer"
+            >
+              {#if isSubmitting}
+                <span class="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
+                <span>Memasuki Cabang...</span>
+              {:else}
+                <span>Masuk ke Cabang Terpilih</span>
+                <ArrowRight class="w-4 h-4" />
+              {/if}
+            </button>
+          </div>
+        {:else}
         <div>
           <label for="login-identifier" class="block text-xs font-semibold text-slate-700 mb-1.5">
             {domainInfo.isRootDomain ? "Email Resmi Apotek" : "Username atau Email Apotek"}
@@ -519,6 +626,7 @@
             <ArrowRight class="w-4 h-4" />
           {/if}
         </button>
+        {/if}
       </form>
     {:else if mode === "register-tenant" && domainInfo.isRootDomain}
       <TenantRegisterForm

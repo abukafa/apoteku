@@ -241,6 +241,7 @@ export async function generateDueRenewalInvoices(actor?: ConsoleActor) {
         : "";
 
     const invNo = `INV-REN-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const invoiceDueDate = s.currentPeriodEnd ? new Date(s.currentPeriodEnd) : null;
     await db.insert(schema.billingInvoices).values({
       tenantId: s.tenantId,
       subscriptionId: s.id,
@@ -250,6 +251,7 @@ export async function generateDueRenewalInvoices(actor?: ConsoleActor) {
       voucherCode: s.voucherCode || null,
       amount: String(pricing.finalAmount),
       status: "UNPAID",
+      dueDate: invoiceDueDate,
       paymentMethod: "QRIS",
       paymentChannel: "QRIS",
       gatewayRef: `PLAN:${targetPlanId}`,

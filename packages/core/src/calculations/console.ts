@@ -493,36 +493,73 @@ export function calculateDiscountAmount(
   return 0;
 }
 
-export type BillingLockState = "NORMAL" | "GRACE_WARNING" | "LOCKED";
+export type BillingLockState = "NORMAL" | "DUE_REMINDER" | "GRACE_WARNING" | "LOCKED";
+
+/**
+ * Menghitung akhir periode langganan berbasis kalender (MONTHLY = +1 bulan, ANNUAL = +1 tahun)
+ * dan menetapkan akhir hari (23:59:59) agar jatuh tempo berlaku SETELAH tanggal tersebut berakhir.
+ */
+export function addBillingCycle(startDate: Date, billingCycle: string): Date {
+  const cycle = String(billingCycle || "MONTHLY").toUpperCase();
+  const next = new Date(startDate.getTime());
+  if (cycle === "ANNUAL") {
+    const origDay = next.getDate();
+    next.setFullYear(next.getFullYear() + 1);
+    if (next.getDate() < origDay) next.setDate(0);
+  } else {
+    const origDay = next.getDate();
+    next.setMonth(next.getMonth() + 1);
+    if (next.getDate() < origDay) next.setDate(0);
+  }
+  next.setHours(23, 59, 59, 999);
+  return next;
+}
 
 export function evaluateBillingGraceStatus(
   dueDate?: string | Date | null,
   subscriptionStatus?: string | null,
   graceDays = 3,
-  now: Date = new Date()
-): { state: BillingLockState; daysOverdue: number; graceRemainingDays: number } {
+  now: Date = new Date(),
+  reminderDays = 3
+): {
+  state: BillingLockState;
+  daysOverdue: number;
+  graceRemainingDays: number;
+  daysUntilDue: number | null;
+} {
   const st = String(subscriptionStatus || "ACTIVE").toUpperCase();
   if (st === "SUSPENDED" || st === "PAST_DUE") {
-    return { state: "LOCKED", daysOverdue: graceDays + 1, graceRemainingDays: 0 };
+    return { state: "LOCKED", daysOverdue: graceDays + 1, graceRemainingDays: 0, daysUntilDue: 0 };
   }
   if (!dueDate) {
-    return { state: "NORMAL", daysOverdue: 0, graceRemainingDays: graceDays };
+    return { state: "NORMAL", daysOverdue: 0, graceRemainingDays: graceDays, daysUntilDue: null };
   }
   const dueMs = new Date(dueDate).getTime();
   if (!Number.isFinite(dueMs)) {
-    return { state: "NORMAL", daysOverdue: 0, graceRemainingDays: graceDays };
+    return { state: "NORMAL", daysOverdue: 0, graceRemainingDays: graceDays, daysUntilDue: null };
   }
+  const DAY_MS = 24 * 60 * 60 * 1000;
   const diffMs = now.getTime() - dueMs;
-  if (diffMs < 0) {
-    return { state: "NORMAL", daysOverdue: 0, graceRemainingDays: graceDays };
+  if (diffMs <= 0) {
+    const daysUntilDue = Math.ceil(Math.abs(diffMs) / DAY_MS);
+    if (reminderDays > 0 && daysUntilDue <= reminderDays) {
+      return {
+        state: "DUE_REMINDER",
+        daysOverdue: 0,
+        graceRemainingDays: graceDays,
+        daysUntilDue
+      };
+    }
+    return { state: "NORMAL", daysOverdue: 0, graceRemainingDays: graceDays, daysUntilDue };
   }
-  const daysOverdue = Math.floor(diffMs / (24 * 60 * 60 * 1000));
+  const daysOverdue = Math.floor(diffMs / DAY_MS);
   if (daysOverdue > graceDays) {
-    return { state: "LOCKED", daysOverdue, graceRemainingDays: 0 };
+    return { state: "LOCKED", daysOverdue, graceRemainingDays: 0, daysUntilDue: 0 };
   }
   return {
     state: "GRACE_WARNING",
     daysOverdue,
-    graceRemainingDays: Math.max(0, graceDays - daysOverdue)
+    graceRemainingDays: Math.max(0, graceDays - daysOverdue),
+    daysUntilDue: 0
   };
 }

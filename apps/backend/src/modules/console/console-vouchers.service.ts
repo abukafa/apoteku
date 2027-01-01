@@ -106,7 +106,14 @@ export async function validateVoucherForAmount(code: string, baseAmount: number)
 
 export async function getTenantSubscriptionGuardStatus(tenantId: string) {
   if (!tenantId) {
-    return { lockState: "NORMAL" as const, daysOverdue: 0, graceRemainingDays: 3, warnings: [] as string[] };
+    return {
+      lockState: "NORMAL" as const,
+      daysOverdue: 0,
+      graceRemainingDays: 3,
+      daysUntilDue: null as number | null,
+      dueDate: null as string | null,
+      warnings: [] as string[]
+    };
   }
 
   const [[sub], [{ branchCount }], [{ userCount }], [oldestUnpaid]] = await Promise.all([
@@ -137,11 +144,19 @@ export async function getTenantSubscriptionGuardStatus(tenantId: string) {
   ]);
 
   if (!sub) {
-    return { lockState: "NORMAL" as const, daysOverdue: 0, graceRemainingDays: 3, warnings: [] as string[] };
+    return {
+      lockState: "NORMAL" as const,
+      daysOverdue: 0,
+      graceRemainingDays: 3,
+      daysUntilDue: null as number | null,
+      dueDate: null as string | null,
+      warnings: [] as string[]
+    };
   }
 
-  const dueRef = oldestUnpaid?.dueDate || oldestUnpaid?.createdAt || null;
-  const grace = evaluateBillingGraceStatus(dueRef, sub.status, 3);
+  // Prioritaskan dueDate pada invoice UNPAID -> fallback ke currentPeriodEnd langganan (JANGAN fallback ke createdAt invoice!)
+  const dueRef = oldestUnpaid ? (oldestUnpaid.dueDate || sub.currentPeriodEnd || null) : null;
+  const grace = evaluateBillingGraceStatus(dueRef, sub.status, 3, new Date(), 3);
 
   const warnings: string[] = [];
   const branchQuota = evaluateBranchQuota(branchCount, sub.maxBranches);
@@ -166,6 +181,8 @@ export async function getTenantSubscriptionGuardStatus(tenantId: string) {
     lockState: grace.state,
     daysOverdue: grace.daysOverdue,
     graceRemainingDays: grace.graceRemainingDays,
+    daysUntilDue: grace.daysUntilDue,
+    dueDate: dueRef ? new Date(dueRef).toISOString() : null,
     warnings
   };
 }

@@ -10,6 +10,7 @@ import {
   evaluateUserQuota,
   validatePlanSelection,
   calculateDiscountAmount,
+  addBillingCycle,
   evaluateBillingGraceStatus,
   getInvoiceAgingBadgeMeta,
   getTrialRemainingInfo,
@@ -172,6 +173,32 @@ describe("Console Calculations & RBAC", () => {
     expect(evaluateBillingGraceStatus("2026-12-28T12:00:00Z", "ACTIVE", 3, now).state).toBe("GRACE_WARNING");
     expect(evaluateBillingGraceStatus("2026-12-25T12:00:00Z", "ACTIVE", 3, now).state).toBe("LOCKED");
     expect(evaluateBillingGraceStatus(null, "SUSPENDED", 3, now).state).toBe("LOCKED");
+
+    // Reminder H-3 & belum jatuh tempo: bayar 9 Des -> jatuh tempo setelah 9 Jan (9 Jan 23:59:59+07)
+    const dueJan9 = new Date("2027-01-09T23:59:59+07:00");
+    // 1 Jan (H-8) -> NORMAL (tidak tampil peringatan jatuh tempo)
+    expect(evaluateBillingGraceStatus(dueJan9, "ACTIVE", 3, new Date("2027-01-01T10:00:00+07:00"), 3).state).toBe("NORMAL");
+    // 7 Jan (H-3) -> DUE_REMINDER
+    const h3 = evaluateBillingGraceStatus(dueJan9, "ACTIVE", 3, new Date("2027-01-07T10:00:00+07:00"), 3);
+    expect(h3.state).toBe("DUE_REMINDER");
+    expect(h3.daysUntilDue).toBe(3);
+    // 9 Jan siang (hari H sebelum 23:59:59) -> masih DUE_REMINDER, belum jatuh tempo
+    expect(evaluateBillingGraceStatus(dueJan9, "ACTIVE", 3, new Date("2027-01-09T15:00:00+07:00"), 3).state).toBe("DUE_REMINDER");
+    // 10 Jan (setelah tgl 9) -> baru masuk GRACE_WARNING (masa tenggang 3 hari)
+    const after9 = evaluateBillingGraceStatus(dueJan9, "ACTIVE", 3, new Date("2027-01-10T08:00:00+07:00"), 3);
+    expect(after9.state).toBe("GRACE_WARNING");
+    expect(after9.graceRemainingDays).toBe(3);
+
+    // Kalender bulanan: 9 Des -> 9 Jan (bukan 8 Jan) & clamp 31 Jan -> 28 Feb
+    const dec9Next = addBillingCycle(new Date(2026, 11, 9, 10, 0, 0), "MONTHLY");
+    expect(dec9Next.getFullYear()).toBe(2027);
+    expect(dec9Next.getMonth()).toBe(0);
+    expect(dec9Next.getDate()).toBe(9);
+    expect(dec9Next.getHours()).toBe(23);
+
+    const jan31Next = addBillingCycle(new Date(2027, 0, 31, 10, 0, 0), "MONTHLY");
+    expect(jan31Next.getMonth()).toBe(1);
+    expect(jan31Next.getDate()).toBe(28);
   });
 
   it("evaluates invoice aging badge (warning <= 10 days, danger > 10 days)", () => {

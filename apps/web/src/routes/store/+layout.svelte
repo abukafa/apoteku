@@ -36,11 +36,27 @@
       : null;
 
   let billingGuard = $state<{
-    lockState: "NORMAL" | "GRACE_WARNING" | "LOCKED";
+    lockState: "NORMAL" | "DUE_REMINDER" | "GRACE_WARNING" | "LOCKED";
     daysOverdue: number;
     graceRemainingDays: number;
+    daysUntilDue?: number | null;
+    dueDate?: string | null;
     warnings: string[];
-  }>({ lockState: "NORMAL", daysOverdue: 0, graceRemainingDays: 3, warnings: [] });
+  }>({
+    lockState: "NORMAL",
+    daysOverdue: 0,
+    graceRemainingDays: 3,
+    daysUntilDue: null,
+    dueDate: null,
+    warnings: []
+  });
+
+  function formatDueDateId(iso?: string | null): string {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+  }
 
   let isExchangingHandoff = $state(Boolean(initialHandoffCode));
   let blockedDomain = $state<{
@@ -336,6 +352,20 @@
           </span>
           <a href="/console/billing" class="px-2.5 py-1 rounded bg-amber-600 text-white font-semibold hover:bg-amber-700 text-[11px]">
             Bayar Sekarang
+          </a>
+        </div>
+      {:else if billingGuard.lockState === "DUE_REMINDER"}
+        <div class="bg-sky-50 border-b border-sky-200 px-4 py-2 text-xs text-sky-900 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <strong>Pengingat Tagihan:</strong>
+            {#if (billingGuard.daysUntilDue ?? 0) <= 1}
+              Tagihan langganan akan jatuh tempo {#if billingGuard.dueDate}pada <strong>{formatDueDateId(billingGuard.dueDate)}</strong>{:else}segera{/if}.
+            {:else}
+              Tagihan langganan akan jatuh tempo dalam <strong>{billingGuard.daysUntilDue} hari</strong>{#if billingGuard.dueDate} ({formatDueDateId(billingGuard.dueDate)}){/if}.
+            {/if}
+          </span>
+          <a href="/console/billing" class="px-2.5 py-1 rounded bg-sky-600 text-white font-semibold hover:bg-sky-700 text-[11px]">
+            Lihat Tagihan
           </a>
         </div>
       {:else if billingGuard.warnings.length > 0}

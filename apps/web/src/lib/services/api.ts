@@ -2006,9 +2006,11 @@ export const api = {
       return await apiFetch<{
         success: boolean;
         data?: {
-          lockState: "NORMAL" | "GRACE_WARNING" | "LOCKED";
+          lockState: "NORMAL" | "DUE_REMINDER" | "GRACE_WARNING" | "LOCKED";
           daysOverdue: number;
           graceRemainingDays: number;
+          daysUntilDue?: number | null;
+          dueDate?: string | null;
           warnings: string[];
         };
         error?: string;

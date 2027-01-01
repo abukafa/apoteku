@@ -1,5 +1,6 @@
 import { db, schema } from "@apoteku/db";
 import { desc, eq } from "drizzle-orm";
+import { addBillingCycle } from "@apoteku/core";
 import { invalidateTenantStatusCache } from "../../middleware/tenant.js";
 import {
   isSuperAdmin,
@@ -106,8 +107,7 @@ export async function activatePaidBillingInvoice(
               isEarlyRenewal && curSub?.currentPeriodEnd && new Date(curSub.currentPeriodEnd).getTime() > now.getTime()
                 ? new Date(curSub.currentPeriodEnd)
                 : now;
-            baseDate.setDate(baseDate.getDate() + (cycle === "ANNUAL" ? 365 : 30));
-            nextPeriodEnd = baseDate;
+            nextPeriodEnd = addBillingCycle(baseDate, cycle);
           }
         }
       }

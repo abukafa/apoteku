@@ -320,13 +320,20 @@ export async function createBillingInvoice(
   body: { tenantId: string; amount: number; paymentMethod?: string; notes?: string }
 ) {
   const [sub] = await db
-    .select({ id: schema.tenantSubscriptions.id })
+    .select({
+      id: schema.tenantSubscriptions.id,
+      currentPeriodEnd: schema.tenantSubscriptions.currentPeriodEnd
+    })
     .from(schema.tenantSubscriptions)
     .where(eq(schema.tenantSubscriptions.tenantId, body.tenantId))
     .limit(1);
 
   const amountVal = Math.max(0, Number(body.amount) || 0);
   const invNo = `INV-SAAS-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const defaultDueDate =
+    sub?.currentPeriodEnd && new Date(sub.currentPeriodEnd).getTime() > Date.now()
+      ? new Date(sub.currentPeriodEnd)
+      : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
   const [created] = await db
     .insert(schema.billingInvoices)
     .values({
@@ -337,6 +344,7 @@ export async function createBillingInvoice(
       discountAmount: "0",
       amount: String(amountVal),
       status: "UNPAID",
+      dueDate: defaultDueDate,
       paymentMethod: body.paymentMethod || "QRIS",
       notes: body.notes?.trim() || null
     })

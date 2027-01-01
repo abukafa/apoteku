@@ -165,6 +165,18 @@ describe("Multi-Branch Specific User E2E", () => {
     const blockedAll = await reqApi("/api/branches", { userId: MULTI_USER_ID, branchId: "ALL" });
     expect(blockedAll.status).toBe(403);
     expect(blockedAll.json.error).toBe("FORBIDDEN_BRANCH_SCOPE");
+
+    // GET /api/auth/me harus mempertahankan cabang sesi aktif B2 (tidak me-reset ke default B1)
+    const meB2 = await reqApi("/api/auth/me", { userId: MULTI_USER_ID, branchId: B2_ID });
+    expect(meB2.status).toBe(200);
+    expect(meB2.json.data.user.branchId).toBe(B2_ID);
+    expect(meB2.json.data.user.assignedBranchId).toBe(B2_ID);
+    expect(meB2.json.data.user.allowedBranchIds.sort()).toEqual([B1_ID, B2_ID].sort());
+
+    // GET /api/auth/me dengan cabang tak diizinkan B3 harus ditolak 403 oleh tenantMiddleware
+    const meB3 = await reqApi("/api/auth/me", { userId: MULTI_USER_ID, branchId: B3_ID });
+    expect(meB3.status).toBe(403);
+    expect(meB3.json.error).toBe("FORBIDDEN_BRANCH_SCOPE");
   });
 
   it("allows Owner to inspect and update multi-branch assignment via /api/users", async () => {

@@ -507,7 +507,23 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
         const role = user.role as UserRole;
         const customUserPerms = (user.customPermissions as string[]) || [];
         const permissions = resolveEffectivePermissions(role, customUserPerms);
-        const isAllAssigned = !user.branchId || user.branchId === "ALL";
+        const allowedBranches = await getUserAllowedBranches(user.id);
+        const isMultiSpecific = allowedBranches.length >= 2;
+        const isAllAssigned = !isMultiSpecific && (!user.branchId || user.branchId === "ALL");
+        const requestedHeaderBranch = String(headers["x-branch-id"] || "").trim();
+        let activeBranchId = isAllAssigned ? "ALL" : user.branchId;
+        let activeBranchName = isAllAssigned ? "Semua Cabang" : (user.branchName || "Apotek Hafidz Farma Pusat");
+        let activeBranchCode = isAllAssigned ? "ALL" : (user.branchCode || "PUSAT");
+
+        if (isMultiSpecific) {
+          const matched =
+            allowedBranches.find((b) => b.id === requestedHeaderBranch) ||
+            allowedBranches.find((b) => b.id === user.branchId) ||
+            allowedBranches[0];
+          activeBranchId = matched.id;
+          activeBranchName = matched.name;
+          activeBranchCode = matched.code;
+        }
 
         let subscriptionMeta: {
           status: string;
@@ -551,9 +567,11 @@ export const authSessionRoutes = new Elysia({ name: "auth-session-routes" })
           data: {
             user: {
               ...user,
-              branchId: isAllAssigned ? "ALL" : user.branchId,
-              assignedBranchId: isAllAssigned ? "ALL" : user.branchId,
-              branchName: isAllAssigned ? "Semua Cabang" : (user.branchName || "Apotek Hafidz Farma Pusat"),
+              branchId: activeBranchId,
+              assignedBranchId: isMultiSpecific ? activeBranchId : isAllAssigned ? "ALL" : user.branchId,
+              allowedBranchIds: isMultiSpecific ? allowedBranches.map((b) => b.id) : undefined,
+              branchName: activeBranchName,
+              branchCode: activeBranchCode,
               customPermissions: customUserPerms,
               permissions
             },

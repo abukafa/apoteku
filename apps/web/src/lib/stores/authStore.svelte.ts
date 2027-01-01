@@ -392,6 +392,7 @@ export class AuthState {
           role: (u.role || this.user.role) as UserRole,
           branchId: u.branchId || this.user.branchId,
           assignedBranchId: assignedBranch,
+          allowedBranchIds: Array.isArray(u.allowedBranchIds) ? u.allowedBranchIds : this.user.allowedBranchIds,
           branchName: u.branchName || this.user.branchName,
           avatarUrl: u.avatarUrl || this.user.avatarUrl,
           customPermissions: customUserPerms,

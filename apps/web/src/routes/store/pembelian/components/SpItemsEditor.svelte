@@ -6,6 +6,7 @@
   import { generateUuid } from "$lib/utils/uuid";
   import { formatRupiah } from "@apoteku/core";
   import { resolvePurchaseUnitMeta, getSpCandidateUnits, type LastOrderResult } from "../utils";
+  import { buildPurchaseProductOption, createPembelianProductSearch } from "../remoteProductSearch.svelte";
   import type { SpItemRow } from "../types";
   import NumberInput from "$lib/components/ui/NumberInput.svelte";
 
@@ -27,8 +28,10 @@
   let draftSpHna = $state(0);
   let showAllSpUnits = $state(false);
 
+  const productSearch = createPembelianProductSearch(() => products);
+
   let currentSpProduct = $derived(
-    products.find((p) => p.name === draftSpProductName)
+    productSearch.products.find((p) => p.name === draftSpProductName)
   );
 
   let availableSpUnits = $derived.by(() => {
@@ -69,7 +72,7 @@
 
   function handleSpProductChange(val: string) {
     draftSpProductName = val;
-    const prod = products.find((p) => p.name === val);
+    const prod = productSearch.resolveAndRemember(val);
     if (prod) {
       const meta = resolvePurchaseUnitMeta(prod);
       draftSpUnit = meta.unit;
@@ -103,7 +106,7 @@
       alertStore.warning("Obat Belum Dipilih", "Pilih nama obat dan tentukan jumlah pesanan.");
       return;
     }
-    const prod = products.find((p) => p.name === draftSpProductName);
+    const prod = productSearch.resolveAndRemember(draftSpProductName);
     const existingIdx = items.findIndex(
       (it) =>
         it.productName.toLowerCase() === draftSpProductName.trim().toLowerCase() &&
@@ -191,15 +194,10 @@
           id="sp-item-prod"
           value={draftSpProductName}
           onchange={handleSpProductChange}
-          searchPlaceholder="Pilih atau cari nama obat..."
-          options={products.map((p) => {
-            const spMeta = resolvePurchaseUnitMeta(p);
-            return {
-              value: p.name,
-              label: p.name,
-              sublabel: `Beli: ${spMeta.unit} (${spMeta.factor} ${p.baseUnit}) • HNA: ${formatRupiah(spMeta.buyPrice)}`
-            };
-          })}
+          onsearch={(q) => productSearch.search(q)}
+          loading={productSearch.isSearching}
+          searchPlaceholder="Cari nama obat, SKU, atau barcode..."
+          options={productSearch.products.map(buildPurchaseProductOption)}
         />
       </div>
       <div class="col-span-2">

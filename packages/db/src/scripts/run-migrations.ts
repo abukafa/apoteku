@@ -578,6 +578,29 @@ const MIGRATIONS: SchemaMigration[] = [
         );
       `);
     }
+  },
+  {
+    id: "20270101_01_user_branches_multi_outlet",
+    description:
+      "Tambah tabel relasi user_branches untuk penugasan multi-cabang spesifik per karyawan",
+    up: async () => {
+      await queryClient.unsafe(`
+        CREATE TABLE IF NOT EXISTS user_branches (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+          user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          branch_id uuid NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+          is_default boolean NOT NULL DEFAULT false,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_user_branch
+          ON user_branches (user_id, branch_id);
+
+        CREATE INDEX IF NOT EXISTS idx_user_branches_user
+          ON user_branches (user_id);
+      `);
+    }
   }
 ];
 

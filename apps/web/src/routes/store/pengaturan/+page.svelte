@@ -36,6 +36,7 @@
   import ModalConfirmSipnap from "./modals/ModalConfirmSipnap.svelte";
   import ModalUserManagement from "./modals/ModalUserManagement.svelte";
   import ModalUserPermissions from "./modals/ModalUserPermissions.svelte";
+  import ModalUserBranches from "./modals/ModalUserBranches.svelte";
   import ModalServiceCourier from "./modals/ModalServiceCourier.svelte";
 
   const ctrl = new PengaturanState();
@@ -258,6 +259,7 @@
 <ModalBankAccount {ctrl} />
 <ModalUserManagement {ctrl} />
 <ModalUserPermissions {ctrl} />
+<ModalUserBranches {ctrl} />
 <ModalServiceCourier {ctrl} />
 
 <!-- LEMBAR CETAK FISIK UNTUK UJI PRINTER -->

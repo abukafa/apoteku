@@ -39,6 +39,7 @@ import {
 import {
   readOfflineDiagnosticsSnapshot,
   saveUserPermissionsAction,
+  saveUserBranchesAction,
   updateUserBranchAction,
   updateUserRoleAction
 } from "./pengaturanUsersAndLogistics";
@@ -112,7 +113,24 @@ export class PengaturanState {
   selectedUserForPassword = $state<any>(null);
   newPasswordValue = $state("");
   userModalError = $state("");
-  newUserForm = $state({ fullName: "", username: "", email: "", phone: "", role: "CASHIER", password: "", branchId: "ALL" });
+  newUserForm = $state({
+    fullName: "",
+    username: "",
+    email: "",
+    phone: "",
+    role: "CASHIER",
+    password: "",
+    branchId: "ALL",
+    branchMode: "ALL" as "ALL" | "SINGLE" | "MULTI",
+    allowedBranchIds: [] as string[]
+  });
+
+  isUserBranchesModalOpen = $state(false);
+  selectedUserForBranches = $state<any>(null);
+  userBranchMode = $state<"ALL" | "SINGLE" | "MULTI">("SINGLE");
+  userSingleBranchId = $state("");
+  userAllowedBranchIds = $state<string[]>([]);
+  isSavingUserBranches = $state(false);
 
   isPermissionsModalOpen = $state(false);
   selectedUserForPermissions = $state<any>(null);
@@ -608,7 +626,7 @@ export class PengaturanState {
   async handleUpdateUserBranch(userId: string, newBranchId: string) {
     if (!this.canManageUsers) return alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang memindahkan cabang staf (settings:users:manage).");
     const norm = newBranchId && newBranchId !== "ALL" ? newBranchId : "ALL";
-    if ((this.users.find((u) => u.id === userId)?.branchId || "ALL") === norm) return;
+    if ((this.users.find((u) => u.id === userId)?.branchId || "ALL") === norm && (this.users.find((u) => u.id === userId)?.branchAssignmentMode || "SINGLE") !== "MULTI") return;
     try {
       const res = await updateUserBranchAction(userId, norm, this.users, this.branches);
       this.users = res.users;
@@ -616,6 +634,72 @@ export class PengaturanState {
     } catch (e: any) {
       this.users = this.users.map((u) => ({ ...u }));
       alertStore.danger("Gagal Mengubah Cabang", e.message || "Terjadi kesalahan sistem saat memindahkan cabang.");
+    }
+  }
+
+  openUserBranchesModal(u: any) {
+    if (!this.canManageUsers) return alertStore.danger("Akses Ditolak", "Anda tidak memiliki wewenang mengatur cabang staf (settings:users:manage).");
+    this.selectedUserForBranches = u;
+    this.userModalError = "";
+    const existingMulti = Array.isArray(u.allowedBranchIds) ? u.allowedBranchIds : [];
+    if (existingMulti.length >= 2 || u.branchAssignmentMode === "MULTI") {
+      this.userBranchMode = "MULTI";
+      this.userAllowedBranchIds = [...existingMulti];
+      this.userSingleBranchId = u.branchId && existingMulti.includes(u.branchId) ? u.branchId : existingMulti[0] || "";
+    } else if (!u.branchId || u.branchId === "ALL") {
+      this.userBranchMode = "ALL";
+      this.userAllowedBranchIds = [];
+      this.userSingleBranchId = this.branches[0]?.id || "";
+    } else {
+      this.userBranchMode = "SINGLE";
+      this.userAllowedBranchIds = [];
+      this.userSingleBranchId = u.branchId;
+    }
+    this.isUserBranchesModalOpen = true;
+  }
+
+  toggleUserAllowedBranch(branchId: string, isNewUser = false) {
+    const list = isNewUser ? this.newUserForm.allowedBranchIds : this.userAllowedBranchIds;
+    const exists = list.includes(branchId);
+    const next = exists ? list.filter((id) => id !== branchId) : [...list, branchId];
+    if (isNewUser) {
+      this.newUserForm.allowedBranchIds = next;
+      if (!next.includes(this.newUserForm.branchId)) {
+        this.newUserForm.branchId = next[0] || "ALL";
+      }
+    } else {
+      this.userAllowedBranchIds = next;
+      if (!next.includes(this.userSingleBranchId)) {
+        this.userSingleBranchId = next[0] || "";
+      }
+    }
+  }
+
+  async handleSaveUserBranches() {
+    if (!this.selectedUserForBranches) return;
+    if (!this.canManageUsers) return (this.userModalError = "Akses Ditolak (settings:users:manage).");
+    this.userModalError = "";
+    this.isSavingUserBranches = true;
+    try {
+      const res = await saveUserBranchesAction(
+        this.selectedUserForBranches.id,
+        this.userBranchMode,
+        this.userSingleBranchId,
+        this.userAllowedBranchIds,
+        this.users,
+        this.branches
+      );
+      if (!res.ok) {
+        this.userModalError = res.error || "Gagal menyimpan penugasan cabang.";
+        return;
+      }
+      this.users = res.users;
+      this.isUserBranchesModalOpen = false;
+      if (res.message) this.flashSuccess(res.message);
+    } catch (e: any) {
+      this.userModalError = e.message || "Gagal menyimpan penugasan cabang.";
+    } finally {
+      this.isSavingUserBranches = false;
     }
   }
 
@@ -664,7 +748,17 @@ export class PengaturanState {
       if (!res.ok) return (this.userModalError = res.error);
       this.users = [...this.users, res.createdUser];
       this.isAddUserModalOpen = false;
-      this.newUserForm = { fullName: "", username: "", email: "", phone: "", role: "CASHIER", password: "", branchId: "ALL" };
+      this.newUserForm = {
+        fullName: "",
+        username: "",
+        email: "",
+        phone: "",
+        role: "CASHIER",
+        password: "",
+        branchId: "ALL",
+        branchMode: "ALL",
+        allowedBranchIds: []
+      };
       this.flashSuccess("Pengguna baru berhasil ditambahkan");
     } catch (e: any) {
       this.userModalError = e.message || "Gagal menambahkan pengguna baru";

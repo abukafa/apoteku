@@ -113,6 +113,28 @@ export const users = pgTable(
   ]
 );
 
+export const userBranches = pgTable(
+  "user_branches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    branchId: uuid("branch_id")
+      .references(() => branches.id, { onDelete: "cascade" })
+      .notNull(),
+    isDefault: boolean("is_default").default(false).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+  },
+  (t) => [
+    uniqueIndex("uq_user_branch").on(t.userId, t.branchId),
+    index("idx_user_branches_user").on(t.userId)
+  ]
+);
+
 export const inventoryLocations = pgTable(
   "inventory_locations",
   {

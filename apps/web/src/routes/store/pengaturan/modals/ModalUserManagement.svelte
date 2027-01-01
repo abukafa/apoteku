@@ -142,20 +142,50 @@
             />
           </div>
           <div>
-            <label for="nu-branch" class="block font-bold text-slate-700 mb-1">Cabang Penugasan</label>
+            <label for="nu-branch-mode" class="block font-bold text-slate-700 mb-1">Mode Penugasan Cabang</label>
             <Select
-              id="nu-branch"
-              bind:value={ctrl.newUserForm.branchId}
+              id="nu-branch-mode"
+              bind:value={ctrl.newUserForm.branchMode}
               options={[
                 { value: "ALL", label: "🌐 ALL (Semua Cabang)" },
-                ...ctrl.branches.map((b: any) => ({
-                  value: b.id,
-                  label: `${b.code} - ${b.name}`
-                }))
+                { value: "SINGLE", label: "Satu Cabang" },
+                { value: "MULTI", label: "Beberapa Cabang Tertentu" }
               ]}
             />
           </div>
         </div>
+
+        {#if ctrl.newUserForm.branchMode === "SINGLE"}
+          <div>
+            <label for="nu-branch" class="block font-bold text-slate-700 mb-1">Cabang Penugasan</label>
+            <Select
+              id="nu-branch"
+              bind:value={ctrl.newUserForm.branchId}
+              options={ctrl.branches.map((b: any) => ({
+                value: b.id,
+                label: `${b.code} - ${b.name}`
+              }))}
+            />
+          </div>
+        {:else if ctrl.newUserForm.branchMode === "MULTI"}
+          <div class="space-y-1.5">
+            <div class="font-bold text-slate-700">Pilih Cabang Penugasan (Minimal 2)</div>
+            <div class="max-h-32 overflow-y-auto space-y-1 border border-slate-200 rounded-xl p-2 bg-slate-50">
+              {#each ctrl.branches as b (b.id)}
+                <label class="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-white cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={ctrl.newUserForm.allowedBranchIds.includes(b.id)}
+                    onchange={() => ctrl.toggleUserAllowedBranch(b.id, true)}
+                    class="rounded border-slate-300 text-brand-blue focus:ring-brand-blue"
+                  />
+                  <span class="font-mono font-bold text-brand-blue">{b.code}</span>
+                  <span class="text-slate-700">{b.name}</span>
+                </label>
+              {/each}
+            </div>
+          </div>
+        {/if}
 
         <div>
           <label for="nu-email" class="block font-bold text-slate-700 mb-1">Email Resmi (Self-Domain Apotek)</label>

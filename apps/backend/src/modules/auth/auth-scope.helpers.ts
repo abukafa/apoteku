@@ -1,6 +1,7 @@
 import { db, schema } from "@apoteku/db";
 import { and, eq } from "drizzle-orm";
-import { PERMISSION_DEFINITIONS } from "@apoteku/core";
+import { isBranchAllowedForUser, PERMISSION_DEFINITIONS, resolveUserBranchMode } from "@apoteku/core";
+import { getUserAllowedBranchIds } from "./user-branches.helper.js";
 import {
   getConfiguredRootDomains,
   resolveRequestTenantContext,
@@ -85,7 +86,9 @@ export async function verifyBranchScopeAccess(
     }
   }
 
-  const isAllBranches = !assignedBranchId || assignedBranchId.toUpperCase() === "ALL";
+  const allowedBranchIds = await getUserAllowedBranchIds(callerId);
+  const branchMode = resolveUserBranchMode(assignedBranchId, allowedBranchIds);
+  const isAllBranches = branchMode === "ALL";
   if (requireAllBranches && !isAllBranches) {
     return {
       allowed: false,
@@ -94,7 +97,15 @@ export async function verifyBranchScopeAccess(
     };
   }
 
-  if (targetBranchId && !isAllBranches && assignedBranchId !== targetBranchId) {
+  if (
+    targetBranchId &&
+    !isAllBranches &&
+    !isBranchAllowedForUser({
+      userBranchId: assignedBranchId,
+      allowedBranchIds,
+      requestedBranchId: targetBranchId
+    })
+  ) {
     return {
       allowed: false,
       status: 403,
